@@ -79,6 +79,20 @@ class ProgressSyncService {
     }
   }
 
+  /// Keep a finish the server could not be told about (a work firewall, say)
+  /// so the next flush delivers it.
+  Future<void> saveFinishedOffline(String itemId, double duration) async {
+    final existing = await getLocal(itemId);
+    debugPrint('[Sync] Finished $itemId offline - queued for the next sync');
+    await saveLocal(
+      itemId: itemId,
+      currentTime: duration,
+      duration: duration,
+      speed: (existing?['speed'] as num?)?.toDouble() ?? 1.0,
+      isFinished: true,
+    );
+  }
+
   /// Cache server-known progress locally without marking it as a pending sync.
   /// Skips items with a pending sync so unsynced local writes (e.g. a finished
   /// state saved while offline) are not clobbered by a stale server snapshot.
@@ -293,7 +307,9 @@ class ProgressSyncService {
         final localTime = (data['currentTime'] as num?)?.toDouble() ?? 0;
         final localDuration = (data['duration'] as num?)?.toDouble() ?? 0;
         final localTimestamp = (data['timestamp'] as num?)?.toInt() ?? 0;
-        if (localTime <= 0) {
+        // A finish queued for a book with no audio (an EPUB) sits at 0 and
+        // still has to reach the server.
+        if (localTime <= 0 && data['isFinished'] != true) {
           final updated = await ScopedPrefs.getStringList('pending_syncs');
           updated.remove(itemId);
           await ScopedPrefs.setStringList('pending_syncs', updated);

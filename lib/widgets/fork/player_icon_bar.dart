@@ -80,7 +80,7 @@ extension ForkPlayerBar on CardActionDelegate {
     final fg = cs.onSurface.withValues(alpha: _inkAlpha(0.8, 1.0));
     final isEpisode = episodeId != null || isPodcastEpisode;
     final items = <Widget>[
-      PlayerSpeedPill(player: player, accent: accent, isActive: isActive, itemId: itemId),
+      PlayerSpeedPill(player: player, accent: accent, isActive: isActive, itemId: itemId, libraryId: libraryId),
       _PlainIconButton(
         icon: Icons.format_list_numbered_rounded, color: fg,
         tooltip: AppLocalizations.of(context)!.chapters,
@@ -361,7 +361,9 @@ class PlayerSpeedPill extends StatefulWidget {
   final Color accent;
   final bool isActive;
   final String itemId;
-  const PlayerSpeedPill({super.key, required this.player, required this.accent, required this.isActive, required this.itemId});
+  /// The book's library, for its per-library default speed.
+  final String? libraryId;
+  const PlayerSpeedPill({super.key, required this.player, required this.accent, required this.isActive, required this.itemId, this.libraryId});
 
   /// Fixed so the icon row can space around it; fits "1.75x".
   static const width = 72.0;
@@ -380,13 +382,19 @@ class _PlayerSpeedPillState extends State<PlayerSpeedPill> {
   }
 
   @override
+  void didUpdateWidget(PlayerSpeedPill old) {
+    super.didUpdateWidget(old);
+    if (old.itemId != widget.itemId || old.libraryId != widget.libraryId) _loadSavedSpeed();
+  }
+
+  @override
   void dispose() {
     PlayerSettings.settingsChanged.removeListener(_loadSavedSpeed);
     super.dispose();
   }
 
   Future<void> _loadSavedSpeed() async {
-    final speed = await PlayerSettings.getBookSpeed(widget.itemId) ?? await PlayerSettings.getDefaultSpeed();
+    final speed = await PlayerSettings.getBookSpeed(widget.itemId) ?? await PlayerSettings.defaultSpeedFor(libraryId: widget.libraryId);
     if (mounted && speed != _savedSpeed) setState(() => _savedSpeed = speed);
   }
 
@@ -412,7 +420,7 @@ class _PlayerSpeedPillState extends State<PlayerSpeedPill> {
           child: Pressable(
             onTap: () => showModalBottomSheet(context: context, backgroundColor: Colors.transparent,
               useSafeArea: true,
-              builder: (_) => CardSpeedSheet(player: widget.player, accent: widget.accent, itemId: widget.itemId)),
+              builder: (_) => CardSpeedSheet(player: widget.player, accent: widget.accent, itemId: widget.itemId, libraryId: widget.libraryId)),
             child: Container(
               width: PlayerSpeedPill.width,
               height: 48,
