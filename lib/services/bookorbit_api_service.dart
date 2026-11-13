@@ -1128,8 +1128,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final n = s.length;
     String at(int i) => i < n ? s[i] : '';
     if (n == 2 && method == 'GET') {
-      final me = Map<String, dynamic>.from(BookOrbitMapper.user(
-          await _boGet('/auth/me') as Map<String, dynamic>));
+      final me = Map<String, dynamic>.from(BookOrbitMapper.user(await _accountMe()));
       return _json(me);
     }
     switch (at(2)) {
@@ -1237,7 +1236,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   Future<bool> _can(String permission) async {
     if (_permissions == null) {
       try {
-        _readPermissions(await _boGet('/auth/me') as Map<String, dynamic>);
+        _readPermissions(await _accountMe());
       } catch (e) {
         debugPrint('[BookOrbit] Could not read permissions: $e');
         return false;
@@ -4911,10 +4910,13 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     return s.startsWith('bo-session-') ? int.tryParse(s.substring('bo-session-'.length)) : null;
   }
 
-  void _forgetListeningStats() {
-    _recent.removeWhere((k, _) =>
-        k == _key('listening-stats') || k.startsWith(_key('activity-day-')) || k.startsWith(_key('year-stats-')));
-    unawaited(_forkStatsSessionsChanged());
+  Future<void> _forgetListeningStats({Iterable<DateTime> times = const [], bool allWeeks = false}) async {
+    void dropNumbers() => _recent.removeWhere((k, _) =>
+        k == _key('listening-stats') || k == _key('activity-day-daily') ||
+        k.startsWith(_key('stats-route-')) || k.startsWith(_key('year-stats-')));
+    dropNumbers();
+    await _forkStatsSessionsChanged(times, allWeeks: allWeeks);
+    dropNumbers();
   }
 
   /// The file a listen is logged against: the audiobook's first file, or
@@ -4955,7 +4957,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   }) async {
     try {
       await _saveListen(itemId, startedAt, seconds);
-      _forgetListeningStats();
+      await _forgetListeningStats(times: [startedAt, startedAt.add(Duration(seconds: seconds))]);
       return true;
     } catch (e) {
       debugPrint('[BookOrbit] Adding a listening session failed: $e');
@@ -5003,7 +5005,10 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
           rethrow;
         }
       }
-      _forgetListeningStats();
+      await _forgetListeningStats(times: [
+        DateTime.fromMillisecondsSinceEpoch(origStart), DateTime.fromMillisecondsSinceEpoch(origEnd),
+        start, start.add(Duration(seconds: newSeconds)),
+      ]);
       return true;
     } catch (e) {
       debugPrint('[BookOrbit] Editing listening session $id failed: $e');
@@ -5016,8 +5021,11 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final id = _boSessionNumber(sessionId);
     if (id == null || itemId == null) return false;
     try {
+      final known = _recent[_key('activity-day-session-$id')];
+      final times = known == null ? const <DateTime>[] : await known.value as List<DateTime>;
       await _boDelete('/books/$itemId/sessions/$id');
-      _forgetListeningStats();
+      await _forgetListeningStats(times: times);
+      _recent.remove(_key('activity-day-session-$id'));
       return true;
     } catch (e) {
       debugPrint('[BookOrbit] Deleting listening session $id failed: $e');
@@ -5789,6 +5797,15 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   /// `bookOrbit` block with what only BookOrbit keeps: listening and reading
   /// apart, time of day, where the time was spent, books finished by month,
   /// and session habits. See `_forkListeningStats` for where each comes from.
+  @override
+  Future<Map<String, dynamic>?> getListeningStats() async {
+    try {
+      return await _cached('listening-stats', const Duration(minutes: 5), _listeningStats);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>> _listeningStats() => _forkListeningStats();
 
   /// One day's sessions as BookOrbit lists them. Today keeps changing, so it
@@ -5822,6 +5839,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   /// A session from an activity day in the Stats screen's session shape.
   Map<String, dynamic> _activitySession(
       Map<String, dynamic> s, Map<String, dynamic> items, Map<String, Map<String, String>> devices) {
+    _forkRememberSessionTimes(s);
     final bookId = '${s['bookId']}';
     final meta = (items[bookId] as Map?)?['mediaMetadata'] as Map?;
     final title = s['bookTitle'] as String? ?? meta?['title'] as String?;
@@ -5895,6 +5913,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final sessions = [
       for (final s in newestFirst().skip(page * perPage).take(perPage)) _activitySession(s, items, devices),
     ];
+    await _forkAddSessionAuthors(sessions);
     return {
       'sessions': sessions,
       'page': page,
@@ -5909,7 +5928,8 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       final res = await _activityDay(key);
       Map<String, dynamic> items = const {};
       try {
-        items = (await _cached('listening-stats', const Duration(minutes: 5), _listeningStats))['items']
+        items = (await _cached('listening-stats', const Duration(minutes: 5), _listeningStats)
+            .timeout(const Duration(seconds: 3)))['items']
                 as Map<String, dynamic>? ??
             const {};
       } catch (_) {}
@@ -5933,7 +5953,8 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       await _boPatch('/users/me/settings', {
         'settings': {'timezone': zone},
       });
-      _forgetListeningStats();
+      _recent.remove(_key('auth-me'));
+      await _forgetListeningStats(allWeeks: true);
       return true;
     } catch (e) {
       debugPrint('[BookOrbit] Setting the time zone to $zone failed: $e');
@@ -5941,11 +5962,13 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     }
   }
 
+  Future<Map<String, dynamic>> _accountMe() => _cached('auth-me', const Duration(minutes: 10),
+      () async => await _boGet('/auth/me') as Map<String, dynamic>);
+
   /// The account's own settings, as /auth/me returns them.
   Future<Map<String, dynamic>> _mySettings({bool fresh = false}) async {
     if (fresh) _recent.remove(_key('auth-me'));
-    final me = await _cached('auth-me', const Duration(seconds: 30),
-        () async => await _boGet('/auth/me') as Map<String, dynamic>);
+    final me = await _accountMe();
     final settings = me['settings'];
     return settings is Map ? Map<String, dynamic>.from(settings) : <String, dynamic>{};
   }

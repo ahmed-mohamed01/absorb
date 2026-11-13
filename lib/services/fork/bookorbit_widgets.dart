@@ -72,6 +72,7 @@ extension ForkDashboardWidgetsApi on BookOrbitApiService {
       });
       BookOrbitApiService._recent.remove(_key(_forkDashboardConfigKey));
       BookOrbitApiService._recent.remove(_key(_forkWidgetsKey));
+      BookOrbitApiService._recent.remove(_key('auth-me'));
       return true;
     } catch (_) {
       return false;

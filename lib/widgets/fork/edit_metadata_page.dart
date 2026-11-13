@@ -176,17 +176,32 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
     for (final c in _ctrl.values) {
       c.dispose();
     }
-    _disposeSeries();
-    super.dispose();
-  }
-
-  void _disposeSeries() {
+    // The page's boxes are gone by now, so these go at once; a post-frame
+    // callback might not run on an idle app.
     for (final r in _seriesCtrl) {
       r.name.dispose();
       r.index.dispose();
       r.total.dispose();
     }
     _seriesCtrl.clear();
+    super.dispose();
+  }
+
+  void _disposeSeries() {
+    _disposeAfterFrame(_seriesCtrl.toList());
+    _seriesCtrl.clear();
+  }
+
+  /// Series boxes leave the tree on the next build, so they are disposed after it.
+  void _disposeAfterFrame(List<({TextEditingController name, TextEditingController index, TextEditingController total})> rows) {
+    if (rows.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final r in rows) {
+        r.name.dispose();
+        r.index.dispose();
+        r.total.dispose();
+      }
+    });
   }
 
   Future<void> _load() async {
@@ -491,25 +506,8 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
   }
 
   Future<void> _coverFromUrl() async {
-    final ctrl = TextEditingController();
-    final url = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(_kFromUrlTitle),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(labelText: _kImageUrl, hintText: 'https://'),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text(_kCancel)),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text(_kUse)),
-        ],
-      ),
-    );
-    ctrl.dispose();
+    // The dialog owns its text box, so nothing is disposed while it animates out.
+    final url = await showDialog<String>(context: context, builder: (_) => const _CoverUrlDialog());
     final u = url?.trim() ?? '';
     if (u.isNotEmpty && mounted) _edit(() => _staged[_slot] = (file: null, url: u, remove: false));
   }
@@ -906,10 +904,7 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
     final style = Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14.5);
     void remove(int i) => _edit(() {
           _form.series.removeAt(i);
-          final c = _seriesCtrl.removeAt(i);
-          c.name.dispose();
-          c.index.dispose();
-          c.total.dispose();
+          _disposeAfterFrame([_seriesCtrl.removeAt(i)]);
         });
     Widget number(TextEditingController ctrl, String label, String? hint, TextInputType keyboard, ValueChanged<String> onChanged) =>
         SizedBox(
@@ -1845,4 +1840,37 @@ class _CoverSearchSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CoverUrlDialog extends StatefulWidget {
+  const _CoverUrlDialog();
+
+  @override
+  State<_CoverUrlDialog> createState() => _CoverUrlDialogState();
+}
+
+class _CoverUrlDialogState extends State<_CoverUrlDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text(_kFromUrlTitle),
+        content: TextField(
+          controller: _ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(labelText: _kImageUrl, hintText: 'https://'),
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text(_kCancel)),
+          FilledButton(onPressed: () => Navigator.pop(context, _ctrl.text), child: const Text(_kUse)),
+        ],
+      );
 }

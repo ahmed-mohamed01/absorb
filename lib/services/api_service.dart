@@ -34,6 +34,7 @@ import 'fork/perf_caches.dart';
 import 'fork/dashboard_widgets_model.dart';
 import 'fork/account_zone.dart';
 import 'fork/open_routes_model.dart';
+import 'fork/history_model.dart';
 import 'fork/metadata_edit_form.dart';
 
 part 'bookorbit_api_service.dart';
@@ -46,6 +47,7 @@ part 'fork/bookorbit_perf.dart';
 part 'fork/bookorbit_timing_index.dart';
 part 'fork/bookorbit_library_picker.dart';
 part 'fork/bookorbit_open_routes.dart';
+part 'fork/bookorbit_history.dart';
 part 'fork/bookorbit_metadata_edit.dart';
 part 'fork/bookorbit_finish_once.dart';
 part 'bookorbit_email_api.dart';
