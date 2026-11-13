@@ -48,6 +48,7 @@ import 'widgets/auth_loading_screen.dart';
 import 'widgets/beta_logging_notice.dart';
 import 'widgets/setup_link_login.dart';
 import 'services/fork/fork_settings.dart';
+import 'services/fork/unattended_listening.dart';
 
 /// Global notifier so any widget (e.g. settings) can change the theme instantly.
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.dark);
@@ -211,6 +212,7 @@ void main() async {
   HttpOverrides.global = _CertOverrides();
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   ReadListenSync.instance.start();
+  ForkAttention.instance.start(); // Fork
   BookOrbitApiService.placeReadingSpot = NarrationService.readingSpotSeconds;
   BookOrbitApiService.keptNarration = NarrationService.instance.localOverlay;
   ApiService.pageReadElsewhere = NarrationService.pageReadElsewhere;
@@ -458,6 +460,7 @@ class AbsorbApp extends StatelessWidget {
 
             return MaterialApp(
               navigatorKey: rootNavigatorKey,
+              builder: forkAttentionBuilder, // Fork
               title: 'Absorb',
               debugShowCheckedModeBanner: false,
               locale: overrideLocale,

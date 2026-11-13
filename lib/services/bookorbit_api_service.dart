@@ -4702,7 +4702,8 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   Future<void> _patchProgress(String bookId, Map<String, dynamic> body) async {
     if (bookId.length > 36) return;
     final isFinished = body['isFinished'];
-    if (isFinished == true) {
+    final repeatsFinish = isFinished == true && body['finishedAt'] == null && await _forkFinishAlreadyHeld(bookId);
+    if (isFinished == true && !repeatsFinish) {
       // List items carry no duration here, so the caller's end-of-book
       // position can be 0. The end comes from the track list instead.
       final manifest = await _manifest(bookId);
@@ -4718,7 +4719,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       await _saveEbookProgress(bookId, body['ebookLocation'] as String?, (body['ebookProgress'] as num?)?.toDouble());
     }
     if (isFinished == true) {
-      await _setStatus(bookId, {
+      if (!repeatsFinish) await _setStatus(bookId, {
         'status': 'read',
         if (_dateParam(body['finishedAt']) != null) 'finishedAt': _dateParam(body['finishedAt']),
       });
