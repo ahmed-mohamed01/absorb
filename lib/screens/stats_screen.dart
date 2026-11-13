@@ -9,14 +9,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/auth_provider.dart';
 import '../providers/library_provider.dart';
 import '../services/audio_player_service.dart';
+import '../services/api_service.dart'; // Fork: BookOrbit cache invalidation.
 import '../services/device_time_zone.dart';
 import '../services/scoped_prefs.dart';
 import '../services/user_account_service.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/finished_books_this_year_sheet.dart';
+import '../widgets/book_detail_sheet.dart';
 import '../widgets/stats_charts.dart';
+import 'fork/history_screen.dart';
+import '../widgets/fork/stats_media_pill.dart';
+import '../widgets/fork/activity_figures.dart';
 import '../widgets/day_sessions_sheet.dart';
-import '../widgets/listening_session_card.dart';
+import '../widgets/fork/stats_session_row.dart';
 import '../widgets/overlay_toast.dart';
 import '../main.dart' show flatNotifier, gradientIntensityNotifier;
 import 'app_shell.dart';
@@ -66,6 +71,38 @@ class _StatsScreenState extends State<StatsScreen>
   bool _zoneSaving = false;
   static const _kZoneDismissed = 'stats_zone_note_dismissed';
   late AnimationController _animController;
+
+  // Fork: cache derived values until their inputs change, including midnight.
+  final Map<String, Object?> _derived = {};
+  Object? _derivedStats;
+  Object? _derivedSessions;
+  String? _derivedKey;
+  int _statsLiveRevision = 0;
+
+  T _memo<T>(String key, T Function() compute) {
+    if (!_derived.containsKey(key)) _derived[key] = compute();
+    return _derived[key] as T;
+  }
+
+  Widget _animate(Widget Function() build) => AnimatedBuilder(
+        animation: _animValue,
+        builder: (_, __) => build(),
+      );
+
+  // Fork: keep the current content visible while Stats catches up.
+  void _tabsChanged() {
+    setState(() {});
+    if (!forkStatsActivity.value && _statsLiveRevision != forkActivityLiveRevision) {
+      unawaited(_refreshLiveStats());
+    }
+  }
+
+  Future<void> _refreshLiveStats() async {
+    final api = context.read<AuthProvider>().apiService;
+    if (api is! BookOrbitApiService) return;
+    await api.forkHistoryForgetStats();
+    if (mounted) await _loadStats();
+  }
 
   // Recent sessions stays out of the reorderable sections: it loads more as
   // you scroll, so anything placed under it would never be reachable.
@@ -394,6 +431,8 @@ class _StatsScreenState extends State<StatsScreen>
     }
 
     // Phase 1: load core stats from network and cache them.
+    // Fork: a day refreshed during this request still needs a later Stats load.
+    final liveRevision = forkActivityLiveRevision;
     final stats = await api.getListeningStats();
     if (!mounted || !isActiveAccount()) return;
     final finishedBooks = lib.finishedBooksCount;
@@ -401,8 +440,18 @@ class _StatsScreenState extends State<StatsScreen>
     final finishedBooksYear = lib.finishedBooksThisYearCount;
     final finishedEpisodesYear = lib.finishedEpisodesThisYearCount;
 
+    // Fork: encode after paint and avoid rewriting an unchanged cache.
     if (stats != null) {
-      prefs.setString(statsCacheKey, jsonEncode(stats));
+      _statsLiveRevision = liveRevision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(Future<void>(() async {
+          if (!isActiveAccount()) return;
+          final encoded = jsonEncode(stats);
+          if (prefs.getString(statsCacheKey) != encoded) {
+            await prefs.setString(statsCacheKey, encoded);
+          }
+        }));
+      });
     }
 
     if (stats != null) unawaited(_checkTimeZone(stats));
@@ -470,18 +519,20 @@ class _StatsScreenState extends State<StatsScreen>
                       color: cs.onSurface.withValues(alpha: 0.24)))
               : _stats == null
                   ? _errorState(tt, cs, l)
-                  : RefreshIndicator(
+                  : Stack(children: [
+                      RefreshIndicator(
                       onRefresh: () async {
                         setState(() => _isLoading = true);
                         await _loadStats();
                       },
                       color: cs.primary,
                       backgroundColor: cs.surfaceContainerHigh,
-                      child: AnimatedBuilder(
-                        animation: _animValue,
-                        builder: (_, __) => _buildContent(cs, tt, l),
-                      ),
+                      // Fork: only animated figures rebuild on each tick.
+                      child: _buildContent(cs, tt, l),
                     ),
+                      if (_stats!['bookOrbit'] != null && !forkStatsActivity.value)
+                        Positioned(left: 0, right: 0, bottom: 12, child: _mediaPill(l)),
+                    ]),
         ),
       ),
     );
@@ -508,24 +559,37 @@ class _StatsScreenState extends State<StatsScreen>
 
   Widget _buildContent(ColorScheme cs, TextTheme tt, AppLocalizations l) {
     final bo = _stats!['bookOrbit'] as Map<String, dynamic>?;
-    final dailyMap = _countedDays(_stats!);
-    final totalSeconds = bo != null
+    // Fork: Activity does not construct any Stats sections.
+    if (bo != null && forkStatsActivity.value) {
+      return ForkActivityView(stats: _stats!, tabs: ForkStatsTabs(onChanged: _tabsChanged), onChanged: _loadStats);
+    }
+    final derivedKey = '$_media/$_chartRange/$_weekStart/${_dateKey(DateTime.now())}/${Localizations.localeOf(context)}';
+    if (!identical(_derivedStats, _stats) || !identical(_derivedSessions, _sessions) || _derivedKey != derivedKey) {
+      _derived.clear();
+      _derivedStats = _stats;
+      _derivedSessions = _sessions;
+      _derivedKey = derivedKey;
+    }
+    final dailyMap = _memo('days', () => _countedDays(_stats!));
+    final totalSeconds = _memo('total', () => bo != null
         ? dailyMap.values.fold<double>(0, (sum, v) => sum + _safeNum(v))
-        : _safeNum(_stats!['totalTime']);
-    final hourValues = bo == null ? const <double>[] : _hourValues(bo['hours'] as List<dynamic>? ?? const []);
-    final finishedMonths = bo == null ? const <({DateTime month, int count})>[] : _finishedMonths(bo);
+        : _safeNum(_stats!['totalTime']));
+    final hourValues = _memo('hourValues', () => bo == null ? const <double>[] : _hourValues(bo['hours'] as List<dynamic>? ?? const []));
+    final finishedMonths = _memo('finishedMonths', () => bo == null ? const <({DateTime month, int count})>[] : _finishedMonths(bo));
     final sources = (bo?['sources'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>().toList();
     final habits = bo == null ? const <Widget>[] : _habitRows(cs, tt, l, bo);
     final genres = (bo?['genres'] as List<dynamic>? ?? const []).whereType<Map>().take(5).toList();
-    final today = _todaySeconds(dailyMap);
-    final thisWeek = _weekSeconds(dailyMap);
-    final thisMonth = _monthSeconds(dailyMap);
-    final streak = _currentStreak(dailyMap);
-    final longestStreak = _longestStreak(dailyMap);
-    final chartData = _lastNDays(dailyMap, _chartRange);
-    final activeDays = _activeDayCount(dailyMap);
-    final avgDaily = _averageDailySeconds(dailyMap);
-    final topItems = _topItems();
+    final today = _memo('today', () => _todaySeconds(dailyMap));
+    final thisWeek = _memo('thisWeek', () => _weekSeconds(dailyMap));
+    final thisMonth = _memo('thisMonth', () => _monthSeconds(dailyMap));
+    // Fork: BookOrbit's own streak for All, so it matches its web app.
+    final boStreak = _media == 'all' && bo != null ? bo['streak'] as Map? : null;
+    final streak = _memo('streak', () => (boStreak?['current'] as num?)?.toInt() ?? _currentStreak(dailyMap));
+    final longestStreak = _memo('longestStreak', () => (boStreak?['longest'] as num?)?.toInt() ?? _longestStreak(dailyMap));
+    final chartData = _memo('chartData', () => _lastNDays(dailyMap, _chartRange));
+    final activeDays = _memo('activeDays', () => _activeDayCount(dailyMap));
+    final avgDaily = _memo('avgDaily', () => _averageDailySeconds(dailyMap));
+    final topItems = _memo('topItems', () => _topItems());
 
     if (!_statsHidden.contains('yearreview') &&
         _yirLoadedYear != _yirYear &&
@@ -537,7 +601,7 @@ class _StatsScreenState extends State<StatsScreen>
 
     final sections = <String, List<Widget>>{
       'hero': [
-        _heroStat(tt, cs, l, totalSeconds, bookOrbit: bo != null),
+        _animate(() => _heroStat(tt, cs, l, totalSeconds, bookOrbit: bo != null)),
         const SizedBox(height: 16),
       ],
       'goals': [
@@ -547,103 +611,73 @@ class _StatsScreenState extends State<StatsScreen>
         ],
       ],
       'periods': [
+        // Fork: plain figures, no tiles.
         Row(children: [
           Expanded(child: _periodCard(tt, cs, l.statsToday, today)),
-          const SizedBox(width: 8),
-          Expanded(child: _periodCard(tt, cs, l.statsThisWeek, thisWeek)),
-          const SizedBox(width: 8),
-          Expanded(child: _periodCard(tt, cs, l.statsThisMonth, thisMonth)),
+          Expanded(child: _periodCard(tt, cs, 'This week', thisWeek)),
+          Expanded(child: _periodCard(tt, cs, 'This month', thisMonth)),
         ]),
-        const SizedBox(height: 24),
+        const SizedBox(height: 28),
       ],
       'activity': [
         _sectionTitle(tt, cs, l.statsActivity),
         const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-              child: _accentStatCard(
-                  tt,
-                  cs,
-                  Icons.local_fire_department_rounded,
-                  Colors.orange,
-                  l.statsScreenStreakDays(streak),
-                  l.statsCurrentStreak)),
-          const SizedBox(width: 8),
-          Expanded(
-              child: _accentStatCard(tt, cs, Icons.emoji_events_rounded,
-                  Colors.amber.shade600, l.statsScreenStreakDays(longestStreak), l.statsBestStreak)),
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-              child: _accentStatCard(tt, cs, Icons.menu_book_rounded,
-                  Colors.green, '$_booksFinished', l.statsBooksFinished)),
-          if (_episodesFinished > 0) ...[
-            const SizedBox(width: 8),
-            Expanded(
-                child: _accentStatCard(tt, cs, Icons.podcasts_rounded,
-                    Colors.purple, '$_episodesFinished', l.statsEpisodesFinished)),
+        // Fork: plain centred figures instead of a card per number.
+        ForkActivityFigures(
+          streak: streak,
+          best: longestStreak,
+          lastSevenDays: [
+            for (var i = 6; i >= 0; i--)
+              _daySeconds(dailyMap, _dateKey(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day - i))) > 0,
           ],
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-              child: _accentStatCard(tt, cs, Icons.auto_stories_rounded,
-                  Colors.teal, '$_booksFinishedThisYear', l.statsBooksThisYear,
-                  onTap: _booksFinishedThisYear > 0
-                      ? () async {
-                          await showFinishedBooksThisYearSheet(context);
-                          if (mounted) {
-                            setState(() => _booksFinishedThisYear = context
-                                .read<LibraryProvider>()
-                                .finishedBooksThisYearCount);
-                          }
-                        }
-                      : null)),
-          if (_episodesFinishedThisYear > 0) ...[
-            const SizedBox(width: 8),
-            Expanded(
-                child: _accentStatCard(tt, cs, Icons.graphic_eq_rounded,
-                    Colors.deepPurple, '$_episodesFinishedThisYear',
-                    l.statsEpisodesThisYear)),
+          figures: [
+            (value: '$_booksFinished', label: l.statsBooksFinished, onTap: null),
+            (
+              value: '$_booksFinishedThisYear',
+              label: 'This year',
+              onTap: _booksFinishedThisYear > 0
+                  ? () async {
+                      await showFinishedBooksThisYearSheet(context);
+                      if (mounted) {
+                        setState(() => _booksFinishedThisYear = context.read<LibraryProvider>().finishedBooksThisYearCount);
+                      }
+                    }
+                  : null,
+            ),
+            if (_episodesFinished > 0) (value: '$_episodesFinished', label: l.statsEpisodesFinished, onTap: null),
+            if (_episodesFinishedThisYear > 0)
+              (value: '$_episodesFinishedThisYear', label: l.statsEpisodesThisYear, onTap: null),
+            (value: '$activeDays', label: 'Days active', onTap: null),
+            (value: _formatDuration(avgDaily), label: 'Per day', onTap: null),
           ],
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-              child: _accentStatCard(tt, cs, Icons.calendar_today_rounded,
-                  cs.primary, '$activeDays', l.statsDaysActive)),
-          const SizedBox(width: 8),
-          Expanded(
-              child: _accentStatCard(tt, cs, Icons.speed_rounded, cs.tertiary,
-                  _formatDuration(avgDaily), l.statsDailyAverage)),
-        ]),
-        if (_timeSavedSeconds >= 60) ...[
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-                child: _accentStatCard(tt, cs, Icons.fast_forward_rounded,
-                    Colors.cyan, _formatDuration(_timeSavedSeconds),
-                    l.statsTimeSavedLabel,
-                    subtitle: _timeSavedSince != null
-                        ? l.statsTimeSavedSince(
-                            MaterialLocalizations.of(context).formatMediumDate(_timeSavedSince!))
-                        : null,
-                    trailing: IconButton(
-                      icon: Icon(Icons.restart_alt_rounded,
-                          size: 20, color: cs.onSurfaceVariant),
-                      tooltip: l.statsTimeSavedReset,
-                      onPressed: _confirmResetTimeSaved,
-                    ))),
-          ]),
-        ],
+          footer: _timeSavedSeconds >= 60
+              ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Flexible(
+                    child: Text(
+                      [
+                        '${_formatDuration(_timeSavedSeconds)} ${l.statsTimeSavedLabel}',
+                        if (_timeSavedSince != null)
+                          l.statsTimeSavedSince(MaterialLocalizations.of(context).formatMediumDate(_timeSavedSince!)),
+                      ].join(' · '),
+                      textAlign: TextAlign.center,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.restart_alt_rounded, size: 18, color: cs.onSurfaceVariant),
+                    tooltip: l.statsTimeSavedReset,
+                    onPressed: _confirmResetTimeSaved,
+                  ),
+                ])
+              : null,
+        ),
         const SizedBox(height: 28),
       ],
       'chart': [
         _sectionTitle(tt, cs,
             _chartRange == 30 ? l.statsLast30Days : l.statsLast7Days),
         const SizedBox(height: 10),
-        _chartCard(cs, tt, chartData),
+        _animate(() => _chartCard(cs, tt, chartData)),
         _dayDetailSlot(cs, tt, 'chart'),
         const SizedBox(height: 28),
       ],
@@ -657,14 +691,14 @@ class _StatsScreenState extends State<StatsScreen>
       'dayofweek': [
         _sectionTitle(tt, cs, l.statsDayOfWeek),
         const SizedBox(height: 10),
-        _dayOfWeekChart(cs, tt, l, dailyMap),
+        _animate(() => _dayOfWeekChart(cs, tt, l, dailyMap)),
         const SizedBox(height: 28),
       ],
       'timeofday': [
         if (hourValues.any((v) => v > 0)) ...[
           _sectionTitle(tt, cs, l.statsTimeOfDay),
           const SizedBox(height: 10),
-          _timeOfDayChart(cs, tt, l, hourValues),
+          _animate(() => _timeOfDayChart(cs, tt, l, hourValues)),
           const SizedBox(height: 28),
         ],
       ],
@@ -673,6 +707,7 @@ class _StatsScreenState extends State<StatsScreen>
           // BookOrbit's per-book totals take in reading as well.
           _sectionTitle(tt, cs, bo != null ? l.statsTopBooks : l.statsMostListened),
           const SizedBox(height: 10),
+          // Fork: rows like Activity's, not a card per book.
           ...topItems.map((item) => _topItemCard(tt, cs, l, item)),
           SizedBox(height: genres.isEmpty ? 28 : 14),
         ],
@@ -685,7 +720,7 @@ class _StatsScreenState extends State<StatsScreen>
         if (finishedMonths.any((m) => m.count > 0)) ...[
           _sectionTitle(tt, cs, l.statsFinishedByMonth),
           const SizedBox(height: 10),
-          _finishedChart(cs, tt, l, finishedMonths),
+          _animate(() => _finishedChart(cs, tt, l, finishedMonths)),
           const SizedBox(height: 28),
         ],
       ],
@@ -693,7 +728,7 @@ class _StatsScreenState extends State<StatsScreen>
         if (sources.isNotEmpty) ...[
           _sectionTitle(tt, cs, l.statsWhereTitle),
           const SizedBox(height: 10),
-          _sourcesCard(cs, tt, l, sources),
+          _animate(() => _sourcesCard(cs, tt, l, sources)),
           const SizedBox(height: 28),
         ],
       ],
@@ -717,44 +752,50 @@ class _StatsScreenState extends State<StatsScreen>
       ..._defaultSectionOrder.where((id) => !_statsOrder.contains(id)),
     ];
 
-    return ListView(
-      controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-      children: [
-        AbsorbPageHeader(
-          title: l.statsTitle,
-          padding: const EdgeInsets.only(top: 12),
-        ),
-        const SizedBox(height: 24),
-        if (bo != null) _mediaPicker(cs, tt, l, bo),
-        for (final id in order)
-          if (!_statsHidden.contains(id)) ...sections[id]!,
-        if (_sessions.isNotEmpty) ...[
-          _sectionTitle(tt, cs, l.statsRecentSessions),
-          const SizedBox(height: 10),
-          ..._buildSessions(),
-          if (_isLoadingMoreSessions)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: cs.onSurface.withValues(alpha: 0.24)),
-                ),
-              ),
-            ),
-        ],
+    // Fork: session rows are created only as they scroll into view.
+    final children = <Widget>[
+      AbsorbPageHeader(
+        title: l.statsTitle,
+        padding: const EdgeInsets.only(top: 12),
+      ),
+      const SizedBox(height: 24),
+      if (bo != null) ForkStatsTabs(onChanged: _tabsChanged),
+      if (bo != null) _mediaPicker(cs, tt, l, bo),
+      for (final id in order)
+        if (!_statsHidden.contains(id)) ...sections[id]!,
+      if (_sessions.isNotEmpty) ...[
+        _sectionTitle(tt, cs, l.statsRecentSessions),
+        const SizedBox(height: 10),
       ],
+    ];
+    return ListView.builder(
+      controller: _scrollController,
+      padding: EdgeInsets.fromLTRB(20, 0, 20, bo != null ? 32 + forkStatsMediaPillClearance : 32),
+      itemCount: children.length + _sessions.length + (_isLoadingMoreSessions ? 1 : 0),
+      itemBuilder: (_, index) {
+        if (index < children.length) return children[index];
+        final sessionIndex = index - children.length;
+        if (sessionIndex < _sessions.length) return _buildSession(_sessions[sessionIndex]);
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Center(
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: cs.onSurface.withValues(alpha: 0.24)),
+            ),
+          ),
+        );
+      },
     );
   }
 
   /// Shared card background used by the line chart and the heatmap.
   BoxDecoration _cardDeco(ColorScheme cs) => BoxDecoration(
         color: cs.onSurface.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10), // Fork: less rounded
         border: Border.all(color: cs.onSurface.withValues(alpha: 0.05)),
       );
 
@@ -797,19 +838,22 @@ class _StatsScreenState extends State<StatsScreen>
       l.statsScreenDaySat,
       l.statsScreenDaySun,
     ];
-    final sums = List.filled(7, 0.0);
-    final counts = List.filled(7, 0);
-    for (final e in dailyMap.entries) {
-      final d = DateTime.tryParse(e.key);
-      if (d == null) continue;
-      final v = _safeNum(e.value);
-      if (v <= 0) continue;
-      sums[d.weekday - 1] += v;
-      counts[d.weekday - 1]++;
-    }
-    final values = [
-      for (var i = 0; i < 7; i++) counts[i] > 0 ? sums[i] / counts[i] : 0.0,
-    ];
+    // Fork: parse the calendar once, not on every animation tick.
+    final values = _memo('weekdays', () {
+      final sums = List.filled(7, 0.0);
+      final counts = List.filled(7, 0);
+      for (final e in dailyMap.entries) {
+        final d = DateTime.tryParse(e.key);
+        if (d == null) continue;
+        final v = _safeNum(e.value);
+        if (v <= 0) continue;
+        sums[d.weekday - 1] += v;
+        counts[d.weekday - 1]++;
+      }
+      return [
+        for (var i = 0; i < 7; i++) counts[i] > 0 ? sums[i] / counts[i] : 0.0,
+      ];
+    });
     final maxVal = values.fold(0.0, (a, b) => a > b ? a : b);
     final barMax = maxVal > 0 ? maxVal : 1.0;
     final todayIdx = DateTime.now().weekday - 1;
@@ -819,7 +863,7 @@ class _StatsScreenState extends State<StatsScreen>
       padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
       decoration: BoxDecoration(
         color: cs.onSurface.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10), // Fork: less rounded
         border: Border.all(color: cs.onSurface.withValues(alpha: 0.05)),
       ),
       child: Column(children: [
@@ -869,8 +913,8 @@ class _StatsScreenState extends State<StatsScreen>
                     style: TextStyle(
                       color: i == todayIdx
                           ? cs.primary.withValues(alpha: 0.8)
-                          : cs.onSurface.withValues(alpha: 0.25),
-                      fontSize: 10,
+                          : cs.onSurfaceVariant, // Fork: readable
+                      fontSize: 11,
                       fontWeight:
                           i == todayIdx ? FontWeight.w600 : FontWeight.w400,
                     ))),
@@ -881,9 +925,10 @@ class _StatsScreenState extends State<StatsScreen>
 
   Widget _heatmapCard(ColorScheme cs, AppLocalizations l, BoxDecoration deco,
       Map<String, dynamic> dailyMap) {
-    final daily = <String, double>{
+    // Fork: share the converted map across selections and rebuilds.
+    final daily = _memo('heatmap', () => <String, double>{
       for (final e in dailyMap.entries) e.key: _safeNum(e.value),
-    };
+    });
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
       decoration: deco,
@@ -991,29 +1036,24 @@ class _StatsScreenState extends State<StatsScreen>
     );
   }
 
+  /// The All / Listening / Reading pick, floating at the bottom like the
+  /// Library's tabs.
+  Widget _mediaPill(AppLocalizations l) => ForkStatsMediaPill(
+        value: _media,
+        options: [
+          (value: 'all', label: l.statsMediaAll),
+          (value: 'listening', label: l.statsMediaListening),
+          (value: 'reading', label: l.statsMediaReading),
+        ],
+        onChanged: _setMedia,
+      );
+
   Widget _mediaPicker(ColorScheme cs, TextTheme tt, AppLocalizations l, Map<String, dynamic> bo) {
     final zone = _zoneMismatch;
+    if (zone == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SegmentedButton<String>(
-          segments: [
-            ButtonSegment(value: 'all', label: Text(l.statsMediaAll)),
-            ButtonSegment(
-                value: 'listening',
-                icon: const Icon(Icons.headphones_rounded, size: 16),
-                label: Text(l.statsMediaListening)),
-            ButtonSegment(
-                value: 'reading',
-                icon: const Icon(Icons.menu_book_rounded, size: 16),
-                label: Text(l.statsMediaReading)),
-          ],
-          selected: {_media},
-          showSelectedIcon: false,
-          onSelectionChanged: (s) => _setMedia(s.first),
-        ),
-        if (zone != null) _zoneNote(cs, tt, l, zone),
-      ]),
+      child: _zoneNote(cs, tt, l, zone),
     );
   }
 
@@ -1173,7 +1213,8 @@ class _StatsScreenState extends State<StatsScreen>
       };
 
   Widget _sourcesCard(ColorScheme cs, TextTheme tt, AppLocalizations l, List<Map<String, dynamic>> sources) {
-    final sorted = [...sources]..sort((a, b) => _safeNum(b['time']).compareTo(_safeNum(a['time'])));
+    // Fork: sort once while the chart animates.
+    final sorted = _memo('sources', () => [...sources]..sort((a, b) => _safeNum(b['time']).compareTo(_safeNum(a['time']))));
     final total = sorted.fold(0.0, (a, s) => a + _safeNum(s['time']));
     final anim = _animValue.value;
     return Container(
@@ -1237,13 +1278,13 @@ class _StatsScreenState extends State<StatsScreen>
 
   // --- SECTION TITLE ---
 
+  // Fork: Activity's heading, the title in the accent beside a hairline.
   Widget _sectionTitle(TextTheme tt, ColorScheme cs, String title) {
-    return Text(title,
-        style: tt.titleSmall?.copyWith(
-          color: cs.onSurface.withValues(alpha: 0.5),
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.5,
-        ));
+    return Row(children: [
+      Text(title, style: tt.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w600)),
+      const SizedBox(width: 10),
+      Expanded(child: Container(height: 1, color: cs.onSurface.withValues(alpha: 0.1))),
+    ]);
   }
 
   List<Widget> _yearReviewSection(ColorScheme cs, TextTheme tt) {
@@ -1309,12 +1350,15 @@ class _StatsScreenState extends State<StatsScreen>
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (_, i) => ClipRRect(
               borderRadius: BorderRadius.circular(6),
-              child: CachedNetworkImage(
-                imageUrl: api.getCoverUrl(coverIds[i], width: 120),
+              child: Image(
+                // Fork: decode only the displayed cover size.
+                image: ResizeImage(CachedNetworkImageProvider(
+                  api.getCoverUrl(coverIds[i], width: 200), headers: api.mediaHeaders), width: 192),
+                gaplessPlayback: true,
                 width: 64,
                 height: 64,
                 fit: BoxFit.cover,
-                errorWidget: (_, __, ___) =>
+                errorBuilder: (_, __, ___) =>
                     Container(width: 64, height: 64, color: cs.surfaceContainerHigh),
               ),
             ),
@@ -1435,22 +1479,22 @@ class _StatsScreenState extends State<StatsScreen>
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _sectionTitle(tt, cs, title),
       const SizedBox(height: 8),
-      Container(
-        decoration: _cardDeco(cs),
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(
-          children: list.map((e) {
-            final name = e[labelKey]?.toString() ?? '';
-            final secs = (e['time'] as num?)?.toDouble() ?? 0;
-            return ListTile(
-              dense: true,
-              title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: tt.bodyMedium?.copyWith(color: cs.onSurface)),
-              trailing: Text(_formatDuration(secs),
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-            );
-          }).toList(),
-        ),
+      // Fork: plain rows, as Activity lists them, not a card.
+      Column(
+        children: list.map((e) {
+          final name = e[labelKey]?.toString() ?? '';
+          final secs = (e['time'] as num?)?.toDouble() ?? 0;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(children: [
+              Expanded(
+                child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+              ),
+              Text(_formatDuration(secs), style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
+          );
+        }).toList(),
       ),
       const SizedBox(height: 14),
     ]);
@@ -1517,6 +1561,8 @@ class _StatsScreenState extends State<StatsScreen>
       double today, double thisWeek, double thisMonth) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final doneColor = isDark ? Colors.greenAccent[400]! : Colors.green.shade700;
+    // Fork: the book challenge wears the accent, done or not.
+    final bookColor = cs.primary;
 
     // Absorb's own book goal, or the yearly goal set in BookOrbit.
     final bookGoal = _bookGoalOrServer;
@@ -1531,8 +1577,6 @@ class _StatsScreenState extends State<StatsScreen>
     // comfortably in the card.
     final ringSize = activeGoals.length > 1 ? 44.0 : 56.0;
 
-    final double bookProgress =
-        hasBookGoal ? (_booksFinishedThisYear / bookGoal).clamp(0.0, 1.0).toDouble() : 0.0;
     final bookReached = hasBookGoal && _booksFinishedThisYear >= bookGoal;
     final now = DateTime.now();
     final dayOfYear = now.difference(DateTime(now.year, 1, 1)).inDays + 1;
@@ -1541,13 +1585,9 @@ class _StatsScreenState extends State<StatsScreen>
     final projectedBooks = (_booksFinishedThisYear * daysInYear / dayOfYear).round();
     final onTrack = projectedBooks >= bookGoal;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        color: cs.onSurface.withValues(alpha: 0.03),
-        border: Border.all(color: cs.onSurface.withValues(alpha: 0.06)),
-      ),
+    return Padding(
+      // Fork: no card.
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(children: [
         for (var i = 0; i < activeGoals.length; i++) ...[
           if (i > 0) const SizedBox(height: 12),
@@ -1558,29 +1598,25 @@ class _StatsScreenState extends State<StatsScreen>
         if (hasBookGoal)
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(Icons.auto_stories_rounded,
-                  size: 16, color: bookReached ? doneColor : cs.primary),
-              const SizedBox(width: 8),
               Expanded(
                   child: Text(l.statsBookChallengeTitle,
                       style: tt.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface))),
+                          ?.copyWith(fontWeight: FontWeight.w600, color: cs.onSurface))),
+              if (bookReached) ...[
+                Icon(Icons.check_circle_outline_rounded, size: 15, color: bookColor),
+                const SizedBox(width: 4),
+                Text('Goal met', style: tt.bodySmall?.copyWith(color: bookColor, fontWeight: FontWeight.w600)),
+                Text(' · ', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
               Text(
-                l.statsBookChallengeProgress(_booksFinishedThisYear, bookGoal),
-                style: tt.bodySmall
-                    ?.copyWith(color: bookReached ? doneColor : cs.onSurfaceVariant),
+                bookReached
+                    ? '$_booksFinishedThisYear of $bookGoal'
+                    : l.statsBookChallengeProgress(_booksFinishedThisYear, bookGoal),
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ]),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: bookProgress,
-                minHeight: 8,
-                backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-                valueColor: AlwaysStoppedAnimation(bookReached ? doneColor : cs.primary),
-              ),
-            ),
+            const SizedBox(height: 10),
+            ForkGoalBar(done: _booksFinishedThisYear, goal: bookGoal, color: bookColor),
             if (!bookReached) ...[
               const SizedBox(height: 6),
               Row(children: [
@@ -1605,7 +1641,6 @@ class _StatsScreenState extends State<StatsScreen>
 
   Widget _heroStat(TextTheme tt, ColorScheme cs, AppLocalizations l, double totalSeconds,
       {bool bookOrbit = false}) {
-    final audioOnly = !bookOrbit || _media == 'listening';
     final label = !bookOrbit
         ? l.statsTotalListeningTime
         : switch (_media) {
@@ -1617,75 +1652,38 @@ class _StatsScreenState extends State<StatsScreen>
     final minutes = ((totalSeconds % 3600) / 60).floor();
     final anim = _animValue.value;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: flatNotifier.value ? null : LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            cs.primary.withValues(alpha: 0.08),
-            cs.primary.withValues(alpha: 0.02),
-          ],
-        ),
-        border: Border.all(color: cs.primary.withValues(alpha: flatNotifier.value ? 0.08 : 0.15)),
-      ),
+    // Fork: no card; small units, as the Activity day summary has them, and
+    // one quiet caption.
+    final caption = switch (label) {
+      _ when label == l.statsTotalReadingTime => 'Total reading',
+      _ when label == l.statsTotalListeningTime => 'Total listening',
+      _ => 'Total time',
+    };
+    final days = totalSeconds / 86400;
+    final span = days >= 1 ? '${days.toStringAsFixed(1)} days' : '${(totalSeconds / 3600).toStringAsFixed(1)} hours';
+    final big = tt.displayLarge?.copyWith(fontWeight: FontWeight.w800, color: cs.onSurface, fontSize: 52, height: 1);
+    final unit = tt.titleLarge?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
       child: Column(children: [
-        Text(label,
-            style: tt.labelSmall?.copyWith(
-              color: cs.onSurface.withValues(alpha: 0.35),
-              letterSpacing: 2,
-              fontWeight: FontWeight.w500,
-              fontSize: 10,
-            )),
-        const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
-            Text('${(hours * anim).round()}',
-                style: tt.displayLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: cs.onSurface,
-                    fontSize: 52,
-                    height: 1)),
+            Text('${(hours * anim).round()}', style: big),
             const SizedBox(width: 2),
-            Text(l.statsHoursUnit,
-                style: tt.titleLarge?.copyWith(
-                    color: cs.onSurface.withValues(alpha: 0.3),
-                    fontWeight: FontWeight.w300)),
-            const SizedBox(width: 12),
-            Text('${(minutes * anim).round()}',
-                style: tt.displayLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: cs.onSurface,
-                    fontSize: 52,
-                    height: 1)),
+            Text(l.statsHoursUnit, style: unit),
+            const SizedBox(width: 10),
+            Text('${(minutes * anim).round()}', style: big),
             const SizedBox(width: 2),
-            Text(l.statsMinutesUnit,
-                style: tt.titleLarge?.copyWith(
-                    color: cs.onSurface.withValues(alpha: 0.3),
-                    fontWeight: FontWeight.w300)),
+            Text(l.statsMinutesUnit, style: unit),
           ],
         ),
-        const SizedBox(height: 10),
-        Text(_daysEquivalent(totalSeconds, l, audio: audioOnly),
-            style: tt.bodySmall
-                ?.copyWith(color: cs.onSurface.withValues(alpha: 0.25))),
+        const SizedBox(height: 8),
+        Text('$caption · $span', style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
       ]),
     );
-  }
-
-  String _daysEquivalent(double seconds, AppLocalizations l, {bool audio = true}) {
-    final days = seconds / 86400;
-    if (days >= 1) {
-      final d = days.toStringAsFixed(1);
-      return audio ? l.statsDaysOfAudio(d) : l.statsDaysOfTime(d);
-    }
-    final hours = (seconds / 3600).toStringAsFixed(1);
-    return audio ? l.statsHoursOfAudio(hours) : l.statsHoursOfTime(hours);
   }
 
   // --- ACCENT STAT CARD ---
@@ -1779,23 +1777,15 @@ class _StatsScreenState extends State<StatsScreen>
 
   Widget _periodCard(
       TextTheme tt, ColorScheme cs, String label, double seconds) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-      decoration: BoxDecoration(
-        color: cs.onSurface.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.onSurface.withValues(alpha: 0.06)),
+    return Column(children: [
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(_formatDuration(seconds),
+            style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.1)),
       ),
-      child: Column(children: [
-        Text(_formatDuration(seconds),
-            style: tt.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700, color: cs.onSurface, height: 1)),
-        const SizedBox(height: 4),
-        Text(label,
-            style: tt.labelSmall?.copyWith(
-                color: cs.onSurface.withValues(alpha: 0.35), fontSize: 10)),
-      ]),
-    );
+      const SizedBox(height: 2),
+      Text(label, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+    ]);
   }
 
   // --- BAR CHART (7 days) ---
@@ -1811,7 +1801,7 @@ class _StatsScreenState extends State<StatsScreen>
       padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
       decoration: BoxDecoration(
         color: cs.onSurface.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10), // Fork: less rounded
         border: Border.all(color: cs.onSurface.withValues(alpha: 0.05)),
       ),
       child: Column(children: [
@@ -1840,8 +1830,8 @@ class _StatsScreenState extends State<StatsScreen>
                                   style: TextStyle(
                                       color: isSelected
                                           ? cs.primary
-                                          : cs.onSurface.withValues(alpha: 0.35),
-                                      fontSize: 9,
+                                          : cs.onSurfaceVariant, // Fork: readable
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w600))),
                         Container(
                           height: max(ratio * 80, d.seconds > 0 ? 4 : 2),
@@ -1870,8 +1860,8 @@ class _StatsScreenState extends State<StatsScreen>
                     style: TextStyle(
                       color: data[i].fullLabel == _dateKey(DateTime.now())
                           ? cs.primary.withValues(alpha: 0.8)
-                          : cs.onSurface.withValues(alpha: 0.25),
-                      fontSize: 10,
+                          : cs.onSurfaceVariant, // Fork: readable
+                      fontSize: 11,
                       fontWeight: data[i].fullLabel == _dateKey(DateTime.now())
                           ? FontWeight.w600
                           : FontWeight.w400,
@@ -1891,7 +1881,7 @@ class _StatsScreenState extends State<StatsScreen>
     final serverItems = _stats?['items'];
     if (serverItems is Map && serverItems.isNotEmpty) {
       final items = <_TopItem>[];
-      for (final v in serverItems.values) {
+      for (final MapEntry(key: id, value: v) in serverItems.entries) {
         if (v is! Map) continue;
         final meta = v['mediaMetadata'] as Map<String, dynamic>?;
         final title = meta?['title'] as String? ?? '';
@@ -1901,6 +1891,7 @@ class _StatsScreenState extends State<StatsScreen>
           author: meta?['authorName'] as String? ?? '',
           totalSeconds: _safeNum(v['timeListening']),
           sessionCount: 0, // server totals don't carry a session count
+          itemId: '$id',
         ));
       }
       items.sort((a, b) => b.totalSeconds.compareTo(a.totalSeconds));
@@ -1932,7 +1923,8 @@ class _StatsScreenState extends State<StatsScreen>
             title: title,
             author: author,
             totalSeconds: duration,
-            sessionCount: 1);
+            sessionCount: 1,
+            itemId: s['libraryItemId'] as String?);
       }
     }
     final items = byTitle.values.toList()
@@ -1941,48 +1933,57 @@ class _StatsScreenState extends State<StatsScreen>
   }
 
   Widget _topItemCard(TextTheme tt, ColorScheme cs, AppLocalizations l, _TopItem item) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
-        decoration: BoxDecoration(
-          color: cs.onSurface.withValues(alpha: 0.04),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: cs.onSurface.withValues(alpha: 0.05)),
-        ),
+    // Fork: drawn like Activity's book rows: cover, title, a facts line and
+    // a chevron, opening the book.
+    final api = context.read<AuthProvider>().apiService;
+    final id = item.itemId;
+    final facts = [
+      if (item.author.isNotEmpty) item.author,
+      _formatDuration(item.totalSeconds),
+      if (item.sessionCount > 0)
+        item.sessionCount == 1
+            ? l.statsScreenSessionCountOne(item.sessionCount)
+            : l.statsScreenSessionCountOther(item.sessionCount),
+    ].join(' · ');
+    return InkWell(
+      onTap: id == null ? null : () => showBookDetailSheet(context, id),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text(item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tt.bodySmall?.copyWith(
-                        color: cs.onSurface.withValues(alpha: 0.8),
-                        fontWeight: FontWeight.w600)),
-                if (item.author.isNotEmpty)
-                  Text(item.author,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.labelSmall?.copyWith(
-                          color: cs.onSurface.withValues(alpha: 0.3),
-                          fontSize: 10)),
-              ])),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: Container(
+              width: 44,
+              height: 44,
+              color: cs.surfaceContainerHighest,
+              child: api == null || id == null
+                  ? Icon(Icons.book_rounded, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.4))
+                  : Image(
+                      // Fork: share Activity's decoded cover cache.
+                      image: ResizeImage(CachedNetworkImageProvider(
+                        api.getCoverUrl(id, width: 200), headers: api.mediaHeaders), width: 132),
+                      gaplessPlayback: true,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          Icon(Icons.book_rounded, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.4)),
+                    ),
+            ),
+          ),
           const SizedBox(width: 12),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(_formatDuration(item.totalSeconds),
-                style: tt.labelSmall?.copyWith(
-                    color: cs.onSurface.withValues(alpha: 0.5),
-                    fontWeight: FontWeight.w700)),
-            if (item.sessionCount > 0)
-              Text(
-                  item.sessionCount == 1
-                      ? l.statsScreenSessionCountOne(item.sessionCount)
-                      : l.statsScreenSessionCountOther(item.sessionCount),
-                  style: TextStyle(
-                      color: cs.onSurface.withValues(alpha: 0.2), fontSize: 9)),
-          ]),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(item.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Text(facts,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
+          ),
+          if (id != null) Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurfaceVariant),
         ]),
       ),
     );
@@ -1990,14 +1991,54 @@ class _StatsScreenState extends State<StatsScreen>
 
   // --- SESSIONS ---
 
-  List<Widget> _buildSessions() {
-    return _sessions.map((s) {
-      if (s is! Map<String, dynamic>) return const SizedBox.shrink();
-      return ListeningSessionCard(
-        session: s,
-        onTap: () => _showSessionDetails(s),
-      );
-    }).toList();
+  // Fork: build one visible session at a time.
+  Widget _buildSession(dynamic s) {
+    if (s is! Map<String, dynamic>) return const SizedBox.shrink();
+    // Fork: Activity-style rows with the book's cover, no card.
+    return ForkStatsSessionRow(
+      api: context.read<AuthProvider>().apiService,
+      session: s,
+      title: _forkSessionTitle(s),
+      author: _forkSessionAuthor(s),
+      facts: _forkSessionFacts(s),
+      onTap: () => _showSessionDetails(s),
+    );
+  }
+
+  static final _forkIdPattern = RegExp(
+    r'^([a-z]{2,4}_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+
+  String _forkSessionTitle(Map<String, dynamic> s) {
+    final raw = s['displayTitle'] as String?;
+    if (raw != null && !_forkIdPattern.hasMatch(raw)) return raw;
+    return (s['mediaMetadata'] as Map<String, dynamic>?)?['title'] as String? ??
+        AppLocalizations.of(context)!.unknown;
+  }
+
+  String _forkSessionAuthor(Map<String, dynamic> s) {
+    final raw = s['displayAuthor'] as String?;
+    if (raw != null && !_forkIdPattern.hasMatch(raw)) return raw;
+    return (s['mediaMetadata'] as Map<String, dynamic>?)?['authorName'] as String? ?? '';
+  }
+
+  String _forkSessionFacts(Map<String, dynamic> s) {
+    final l = AppLocalizations.of(context)!;
+    final seconds = s['timeListening'] is num ? (s['timeListening'] as num).toDouble() : 0.0;
+    final at = s['updatedAt'] is num ? DateTime.fromMillisecondsSinceEpoch((s['updatedAt'] as num).toInt()) : null;
+    String? when;
+    if (at != null) {
+      final ago = DateTime.now().difference(at);
+      when = ago.inMinutes < 60
+          ? l.minutesAgo(ago.inMinutes)
+          : ago.inHours < 24
+              ? l.hoursAgo(ago.inHours)
+              : ago.inDays < 7
+                  ? l.daysAgo(ago.inDays)
+                  : DateFormat.MMMd().format(at);
+    }
+    return [?when, _formatDuration(seconds)].join(' · ');
   }
 
   Future<List<Map<String, dynamic>>> _loadSessionsForDay(DateTime day) async {
@@ -2053,6 +2094,10 @@ class _StatsScreenState extends State<StatsScreen>
   }
 
   Future<void> _showDaySessions(DateTime day) async {
+    if (context.read<AuthProvider>().isBookOrbit) {
+      if (await forkOpenHistoryDay(context, day, stats: _stats) && mounted) await _loadStats();
+      return;
+    }
     final changed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -2150,7 +2195,7 @@ class _StatsScreenState extends State<StatsScreen>
     final now = DateTime.now();
     int startOffset = _daySeconds(dailyMap, _dateKey(now)) > 0 ? 0 : 1;
     for (int i = startOffset; i < 365; i++) {
-      if (_daySeconds(dailyMap, _dateKey(now.subtract(Duration(days: i)))) >
+      if (_daySeconds(dailyMap, _dateKey(DateTime(now.year, now.month, now.day - i))) > // Fork: calendar days, not 24h steps
           0) {
         streak++;
       } else {
@@ -2166,7 +2211,7 @@ class _StatsScreenState extends State<StatsScreen>
     DateTime? lastDate;
     for (final key in keys) {
       if (_daySeconds(dailyMap, key) <= 0) continue;
-      final date = DateTime.tryParse(key);
+      final date = DateTime.tryParse('${key}T00:00:00Z'); // Fork: UTC, so a 23h DST day still counts as one
       if (date == null) continue;
       if (lastDate != null && date.difference(lastDate).inDays == 1) {
         current++;
@@ -2265,11 +2310,13 @@ class _TopItem {
   final String author;
   double totalSeconds;
   int sessionCount;
+  final String? itemId; // Fork: for the cover and opening the book
   _TopItem(
       {required this.title,
       required this.author,
       required this.totalSeconds,
-      required this.sessionCount});
+      required this.sessionCount,
+      this.itemId});
 }
 
 class SessionDetailsSheet extends StatefulWidget {
@@ -2842,7 +2889,11 @@ class SessionDetailsSheetState extends State<SessionDetailsSheet> {
                 controller: scrollController,
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                 children: [
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  // Fork: the cover and title open the book's details.
+                  InkWell(
+                    onTap: itemId == null ? null : () => showBookDetailSheet(context, itemId),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
@@ -2892,7 +2943,12 @@ class SessionDetailsSheetState extends State<SessionDetailsSheet> {
                                         .withValues(alpha: 0.5))),
                           ],
                         ])),
-                  ]),
+                    if (itemId != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                      ),
+                  ])),
                   const SizedBox(height: 20),
                   _infoRow(cs, tt, l.statsScreenListened, _fmtDuration(timeListening, l)),
                   _infoRow(cs, tt, l.statsScreenStartedAtPosition, _fmtPos(startTime)),
