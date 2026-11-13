@@ -127,21 +127,24 @@ void main() {
     });
   });
 
-  testWidgets('the tabs switch to Activity and back', (tester) async {
-    addTearDown(() => forkStatsActivity.value = false);
+  testWidgets('the tabs switch to Activity, Awards and back', (tester) async {
+    addTearDown(() => forkStatsPane.value = ForkStatsPane.stats);
     var changes = 0;
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(body: StatefulBuilder(builder: (context, setState) => ForkStatsTabs(onChanged: () => setState(() => changes++)))),
     ));
-    expect(forkStatsActivity.value, isFalse);
+    expect(forkStatsPane.value, ForkStatsPane.stats);
     await tester.tap(find.text('Activity'));
     await tester.pump();
-    expect(forkStatsActivity.value, isTrue);
+    expect(forkStatsPane.value, ForkStatsPane.activity);
     await tester.tap(find.text('Activity'));
     await tester.pump();
     expect(changes, 1);
+    await tester.tap(find.text('Awards'));
+    await tester.pump();
+    expect(forkStatsPane.value, ForkStatsPane.awards);
     await tester.tap(find.text('Stats'));
-    expect(forkStatsActivity.value, isFalse);
+    expect(forkStatsPane.value, ForkStatsPane.stats);
   });
 
   testWidgets('a timeline lists the finished books above its sessions', (tester) async {

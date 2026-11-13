@@ -31,7 +31,7 @@ import '../screens/admin_screen.dart';
 import '../screens/bookorbit_admin_screen.dart';
 import '../screens/bookorbit_email_screen.dart';
 import '../screens/book_requests_screen.dart';
-import '../screens/achievements_screen.dart';
+import '../screens/fork/awards_view.dart'; // Fork: was achievements_screen.dart
 import '../screens/server_notifications_screen.dart';
 import '../services/achievements.dart';
 import '../services/bookorbit_notification_socket.dart';
@@ -272,6 +272,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final before = _boAchievementsOn;
     setState(() => _boAchievementsOn = on);
     if (await api.setAchievementsEnabled(on)) {
+      forkAwardsForget(); // Fork: Awards loads again
       if (!mounted) return;
       showOverlayToast(context, on ? l.achievementsTurnedOn : l.achievementsTurnedOff,
           icon: Icons.check_circle_outline_rounded);
@@ -1978,7 +1979,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   : l.achievementsEarnedSummary(
                                       _boAchievements!.totalEarned, _boAchievements!.totalAvailable),
                               onTap: () async {
-                                await AchievementsScreen.open(context);
+                                await forkOpenAwards(context); // Fork: the Stats tab's Awards
                                 if (mounted) _loadBookOrbitInbox();
                               }),
                         ),

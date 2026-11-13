@@ -18,6 +18,7 @@ import '../widgets/finished_books_this_year_sheet.dart';
 import '../widgets/book_detail_sheet.dart';
 import '../widgets/stats_charts.dart';
 import 'fork/history_screen.dart';
+import 'fork/awards_view.dart';
 import '../widgets/fork/stats_media_pill.dart';
 import '../widgets/fork/activity_figures.dart';
 import '../widgets/day_sessions_sheet.dart';
@@ -92,7 +93,7 @@ class _StatsScreenState extends State<StatsScreen>
   // Fork: keep the current content visible while Stats catches up.
   void _tabsChanged() {
     setState(() {});
-    if (!forkStatsActivity.value && _statsLiveRevision != forkActivityLiveRevision) {
+    if (forkStatsPane.value == ForkStatsPane.stats && _statsLiveRevision != forkActivityLiveRevision) {
       unawaited(_refreshLiveStats());
     }
   }
@@ -132,6 +133,7 @@ class _StatsScreenState extends State<StatsScreen>
         CurvedAnimation(parent: _animController, curve: Curves.easeOutCubic);
     _scrollController.addListener(_onScroll);
     PlayerSettings.settingsChanged.addListener(_onSettingsChanged);
+    forkStatsPane.addListener(_tabsChanged);
     _loadStats();
     _loadGoalSettings();
     SharedPreferences.getInstance().then((prefs) {
@@ -178,6 +180,7 @@ class _StatsScreenState extends State<StatsScreen>
   void dispose() {
     _scrollController.removeListener(_onScroll);
     PlayerSettings.settingsChanged.removeListener(_onSettingsChanged);
+    forkStatsPane.removeListener(_tabsChanged);
     _scrollController.dispose();
     _animController.dispose();
     super.dispose();
@@ -522,6 +525,7 @@ class _StatsScreenState extends State<StatsScreen>
                   : Stack(children: [
                       RefreshIndicator(
                       onRefresh: () async {
+                        if (_stats!['bookOrbit'] != null && forkStatsPane.value == ForkStatsPane.awards) return ForkAwardsView.refresh();
                         setState(() => _isLoading = true);
                         await _loadStats();
                       },
@@ -530,7 +534,7 @@ class _StatsScreenState extends State<StatsScreen>
                       // Fork: only animated figures rebuild on each tick.
                       child: _buildContent(cs, tt, l),
                     ),
-                      if (_stats!['bookOrbit'] != null && !forkStatsActivity.value)
+                      if (_stats!['bookOrbit'] != null && forkStatsPane.value == ForkStatsPane.stats)
                         Positioned(left: 0, right: 0, bottom: 12, child: _mediaPill(l)),
                     ]),
         ),
@@ -560,9 +564,15 @@ class _StatsScreenState extends State<StatsScreen>
   Widget _buildContent(ColorScheme cs, TextTheme tt, AppLocalizations l) {
     final bo = _stats!['bookOrbit'] as Map<String, dynamic>?;
     // Fork: Activity does not construct any Stats sections.
-    if (bo != null && forkStatsActivity.value) {
-      return ForkActivityView(stats: _stats!, tabs: ForkStatsTabs(onChanged: _tabsChanged), onChanged: _loadStats);
+    if (bo != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ForkAwardsView.prefetch(context);
+      });
     }
+    if (bo != null && forkStatsPane.value == ForkStatsPane.activity) {
+      return ForkActivityView(stats: _stats!, tabs: const ForkStatsTabs(), onChanged: _loadStats);
+    }
+    if (bo != null && forkStatsPane.value == ForkStatsPane.awards) return const ForkAwardsView(tabs: ForkStatsTabs());
     final derivedKey = '$_media/$_chartRange/$_weekStart/${_dateKey(DateTime.now())}/${Localizations.localeOf(context)}';
     if (!identical(_derivedStats, _stats) || !identical(_derivedSessions, _sessions) || _derivedKey != derivedKey) {
       _derived.clear();
@@ -759,7 +769,7 @@ class _StatsScreenState extends State<StatsScreen>
         padding: const EdgeInsets.only(top: 12),
       ),
       const SizedBox(height: 24),
-      if (bo != null) ForkStatsTabs(onChanged: _tabsChanged),
+      if (bo != null) const ForkStatsTabs(),
       if (bo != null) _mediaPicker(cs, tt, l, bo),
       for (final id in order)
         if (!_statsHidden.contains(id)) ...sections[id]!,

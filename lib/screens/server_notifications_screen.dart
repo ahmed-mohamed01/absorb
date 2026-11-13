@@ -13,7 +13,7 @@ import '../services/server_notifications.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/book_detail_sheet.dart' show showBookDetailSheet;
 import '../widgets/overlay_toast.dart';
-import 'achievements_screen.dart';
+import 'fork/awards_view.dart'; // Fork: was achievements_screen.dart
 import 'book_requests_screen.dart';
 
 /// A notification that just came in, shown as a toast wherever the app is.
@@ -154,7 +154,7 @@ class _ServerNotificationsScreenState extends State<ServerNotificationsScreen> {
       case NotificationLinkKind.requests:
         BookRequestsScreen.open(context, openList: true);
       case NotificationLinkKind.achievements:
-        AchievementsScreen.open(context);
+        forkOpenAwards(context); // Fork: the Stats tab's Awards
       case null:
         break;
     }

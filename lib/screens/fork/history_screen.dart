@@ -98,24 +98,29 @@ Widget _sessionCover(BookOrbitApiService api, String bookId, bool listening) => 
 
 String? _bookIdOf(ForkHistoryRead read) => read.bookId == null ? null : '${read.bookId}';
 
-/// Whether the Stats tab shows Activity. Kept while the app runs.
-final forkStatsActivity = ValueNotifier<bool>(false);
+/// What the Stats tab shows on BookOrbit.
+enum ForkStatsPane { stats, activity, awards }
+
+/// The Stats tab's pane. Kept while the app runs.
+final forkStatsPane = ValueNotifier<ForkStatsPane>(ForkStatsPane.stats);
 
 // Counts day refreshes so Stats can catch up when selected.
 int forkActivityLiveRevision = 0;
 
-/// Stats | Activity, on BookOrbit above the Stats screen's content.
+/// Stats | Activity | Awards, on BookOrbit above the Stats screen's content.
 class ForkStatsTabs extends StatelessWidget {
-  const ForkStatsTabs({super.key, required this.onChanged});
+  const ForkStatsTabs({super.key, this.onChanged});
 
-  final VoidCallback onChanged;
+  /// Called after a tap changes the pane. The Stats screen listens to
+  /// [forkStatsPane] itself.
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    Widget tab(bool activity, IconData icon, String label) {
-      final on = forkStatsActivity.value == activity;
+    Widget tab(ForkStatsPane pane, IconData icon, String label) {
+      final on = forkStatsPane.value == pane;
       final color = on ? cs.onSurface : cs.onSurfaceVariant;
       return Expanded(
         child: Semantics(
@@ -129,8 +134,8 @@ class ForkStatsTabs extends StatelessWidget {
             child: InkWell(
               onTap: () {
                 if (on) return;
-                forkStatsActivity.value = activity;
-                onChanged();
+                forkStatsPane.value = pane;
+                onChanged?.call();
               },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -163,9 +168,11 @@ class ForkStatsTabs extends StatelessWidget {
         decoration: BoxDecoration(color: cs.onSurface.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(8)),
         child: Row(
           children: [
-            tab(false, Icons.insights_rounded, 'Stats'),
+            tab(ForkStatsPane.stats, Icons.insights_rounded, 'Stats'),
             const SizedBox(width: 3),
-            tab(true, Icons.calendar_month_rounded, 'Activity'),
+            tab(ForkStatsPane.activity, Icons.calendar_month_rounded, 'Activity'),
+            const SizedBox(width: 3),
+            tab(ForkStatsPane.awards, Icons.emoji_events_rounded, 'Awards'),
           ],
         ),
       ),
