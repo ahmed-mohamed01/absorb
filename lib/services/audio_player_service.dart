@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
 import 'download_service.dart';
 import 'fork/timing_index_narration.dart';
+import 'fork/unattended_listening.dart';
 import 'narrated_books.dart';
 import 'narration_stream.dart';
 import 'offline_source.dart';
@@ -499,6 +500,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    ForkAttention.instance.touch(); // Fork
     debugPrint(
       '[Handler] play() called - routing to service (state=${_player.processingState.name})',
     );
@@ -533,6 +535,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> pause() async {
+    ForkAttention.instance.touch(); // Fork
     _service?._markPauseRequested();
     debugPrint('[Handler] pause() called - routing to service');
     await _logAbsorbDiag('pause');
@@ -575,6 +578,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> seek(Duration position) async {
+    ForkAttention.instance.touch(); // Fork
     debugPrint('[Handler] seek(${position.inSeconds}s)');
     if (_service != null) {
       final speed = _player.speed;
@@ -637,6 +641,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> fastForward() async {
+    ForkAttention.instance.touch(); // Fork
     debugPrint('[Handler] fastForward() - seeking forward');
     final skipAmount = await PlayerSettings.getEffectiveForwardSkip(
       libraryId: _service?.currentLibraryId,
@@ -654,6 +659,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> rewind() async {
+    ForkAttention.instance.touch(); // Fork
     debugPrint('[Handler] rewind() - seeking back');
     final skipAmount = await PlayerSettings.getEffectiveBackSkip(
       libraryId: _service?.currentLibraryId,
@@ -923,6 +929,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
           // single press resets the timer instead of pausing. Sits after all
           // the phantom guards so a spurious AA/BT click can't reset it, and
           // inside the resolver so double/triple presses still skip.
+          if (ForkAttention.instance.stillHere()) break; // Fork: a "Still listening?" answer
           if (await SleepTimerService().snoozeFromMediaButton()) {
             _lastClickKeyCode = null;
             debugPrint('[Handler] → single press consumed by sleep timer snooze');

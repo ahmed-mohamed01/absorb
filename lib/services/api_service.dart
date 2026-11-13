@@ -47,6 +47,7 @@ part 'fork/bookorbit_timing_index.dart';
 part 'fork/bookorbit_library_picker.dart';
 part 'fork/bookorbit_open_routes.dart';
 part 'fork/bookorbit_metadata_edit.dart';
+part 'fork/bookorbit_finish_once.dart';
 part 'bookorbit_email_api.dart';
 
 /// Outcome of a local-session upsert. [serverTooOld] flags a 404/501 (the
