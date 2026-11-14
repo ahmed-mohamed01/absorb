@@ -24,6 +24,7 @@ import '../services/fork/cover_accent_off_thread.dart';
 import '../services/fork/theme/theme_store.dart'; // Fork
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
     show ImageRenderMethodForWeb;
+import '../utils/cover_accent.dart';
 import '../utils/app_platform.dart';
 import '../utils/audible_url.dart';
 import '../utils/desktop_workspace.dart';
@@ -690,17 +691,24 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
       final lib = context.read<LibraryProvider>();
       provider = CachedNetworkImageProvider(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, url, headers: lib.mediaHeaders);
     }
-    final t0 = DateTime.now();
-    debugPrint('[BookDetail] _deriveCoverScheme start url=$url');
-    // Off the UI thread, so it can't stall the sheet's opening slide.
-    coverAccentOffThread(provider).then((seedColor) {
-      debugPrint('[BookDetail] cover accent ok in ${DateTime.now().difference(t0).inMilliseconds}ms');
-      if (seedColor != null) _forkCoverAccents[url] = seedColor;
+    // A cover seen before colors the sheet in the same frame it opens.
+    final known = CoverAccents.known(url);
+    if (known != null) {
+      debugPrint('[BookDetail] cover accent known: ${known.toARGB32().toRadixString(16)}');
+      _forkCoverAccents[url] = known; // Fork
+      _rawCoverScheme = ColorScheme.fromSeed(seedColor: known, brightness: brightness);
+      if (mounted) setState(() {});
+      return;
+    }
+    // Fork: CoverAccents reads the cover off the UI thread (cover_accent.dart hook).
+    CoverAccents.seed(url, provider).then((seedColor) {
+      debugPrint('[BookDetail] cover accent: ${seedColor?.toARGB32().toRadixString(16)}');
+      if (seedColor != null) _forkCoverAccents[url] = seedColor; // Fork
       if (seedColor == null || !mounted) return;
       setState(() => _rawCoverScheme = ColorScheme.fromSeed(
         seedColor: seedColor, brightness: brightness));
     }).catchError((e) {
-      debugPrint('[BookDetail] cover accent error after ${DateTime.now().difference(t0).inMilliseconds}ms: $e');
+      debugPrint('[BookDetail] cover accent failed: $e');
       if (!mounted) return;
       setState(() {
         _coverSchemeUrl = null;

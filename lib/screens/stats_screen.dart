@@ -34,7 +34,10 @@ import 'app_shell.dart';
 import '../l10n/app_localizations.dart';
 
 class StatsScreen extends StatefulWidget {
-  const StatsScreen({super.key});
+  /// Opened as a page of its own, with no tab to come back through, so the
+  /// header carries a back arrow.
+  final bool pushed;
+  const StatsScreen({super.key, this.pushed = false});
   @override
   State<StatsScreen> createState() => _StatsScreenState();
 }
@@ -774,6 +777,14 @@ class _StatsScreenState extends State<StatsScreen>
         final horizontalPadding = isWide ? 32.0 : 20.0;
         // Fork: session rows are created only as they scroll into view.
         final children = <Widget>[
+          if (widget.pushed)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Transform.translate(
+                offset: const Offset(-12, 0),
+                child: const BackButton(),
+              ),
+            ),
           AbsorbPageHeader(
             title: l.statsTitle,
             showBranding: !desktopWorkspace,
@@ -837,12 +848,15 @@ class _StatsScreenState extends State<StatsScreen>
         const spacing = 12.0;
         final cardWidth =
             (constraints.maxWidth - (spacing * (columns - 1))) / columns;
+        // A card with more to say than a number and a label takes two
+        // columns, which on a phone is the whole row.
+        final wideWidth = columns > 2 ? cardWidth * 2 + spacing : constraints.maxWidth;
         return Wrap(
           spacing: spacing,
           runSpacing: spacing,
           children: [
             for (final card in cards)
-              SizedBox(width: cardWidth, child: card),
+              SizedBox(width: card is _WideStat ? wideWidth : cardWidth, child: card),
           ],
         );
       },
@@ -2383,6 +2397,15 @@ class _DayData {
   final double seconds;
   const _DayData(
       {required this.label, required this.fullLabel, required this.seconds});
+}
+
+/// A stat card the grid lays out two columns wide.
+class _WideStat extends StatelessWidget {
+  final Widget child;
+  const _WideStat({required this.child});
+
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 class _TopItem {
