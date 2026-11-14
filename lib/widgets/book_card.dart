@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../services/fork/cover_cache.dart';
 import '../l10n/app_localizations.dart';
 import 'cover_badges.dart';
 import '../services/narrated_books.dart';
@@ -510,13 +511,13 @@ class _CoverImage extends StatelessWidget {
 
     return EinkCoverTone(child: BlurPaddedCover(
       enabled: isSquare,
-      blurChild: CachedNetworkImage(
+      blurChild: CachedNetworkImage(cacheManager: CoverCache.instance,
         imageUrl: coverUrl!,
         fit: BoxFit.cover,
         httpHeaders: httpHeaders,
         errorWidget: (_, __, ___) => const SizedBox.shrink(),
       ),
-      child: CachedNetworkImage(
+      child: CachedNetworkImage(cacheManager: CoverCache.instance,
         imageUrl: coverUrl!,
         fit: effectiveFit,
         httpHeaders: httpHeaders,

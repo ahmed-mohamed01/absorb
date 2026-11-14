@@ -12,14 +12,6 @@ final _forkSyncPrefetch = Expando<VoidCallback>();
 /// The sync state each open sheet holds, which the Editions card draws from.
 final _forkSyncControllers = Expando<PositionSyncController>();
 
-/// The book sheet's slide: longer than the default 250 ms, so more frames
-/// carry it, and easing into place. Closing is quicker.
-const _forkBookSheetMotion = AnimationStyle(
-  curve: Cubic(0.05, 0.7, 0.1, 1),
-  duration: Duration(milliseconds: 400),
-  reverseDuration: Duration(milliseconds: 280),
-);
-
 /// How long a tap waits for a book before its sheet slides up anyway.
 const _forkOpenWait = Duration(milliseconds: 300);
 

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../services/fork/cover_cache.dart';
 import '../l10n/app_localizations.dart';
 import 'cover_badges.dart';
 import '../providers/auth_provider.dart';
@@ -238,7 +239,7 @@ class _StackedCovers extends StatelessWidget {
       return Image.file(File(url), fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => _placeholder());
     }
-    return CachedNetworkImage(imageUrl: url, fit: BoxFit.cover,
+    return CachedNetworkImage(cacheManager: CoverCache.instance, imageUrl: url, fit: BoxFit.cover,
         httpHeaders: mediaHeaders, placeholder: (_, __) => _placeholder(),
         errorWidget: (_, __, ___) => _placeholder());
   }

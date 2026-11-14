@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../services/fork/cover_cache.dart';
 import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import 'cover_badges.dart';
@@ -18,6 +19,11 @@ import '../services/upcoming_releases_service.dart';
 import 'series_books_sheet.dart';
 import 'author_books_sheet.dart';
 import 'fork/watchlist_cover_badges.dart';
+import 'fork/cached_text.dart';
+import 'fork/eased_progress.dart';
+import 'fork/cover_flight.dart';
+import 'fork/press_scale.dart';
+import 'fork/loading_cover.dart';
 import 'fork/watchlist_author_tiles.dart';
 import 'fork/shelf_cover_frames.dart';
 import 'fork/watchlist_series_actions.dart';
@@ -78,27 +84,38 @@ class _GridBookTileState extends State<GridBookTile> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
-    final lib = context.watch<LibraryProvider>();
-
     final itemId = widget.item['id'] as String? ?? '';
+    // Only this book's slice of the library: a whole-provider watch rebuilt
+    // every tile in the grid on any library change (a progress sync, another
+    // book finishing), a frame-long stall on a grid of thirty tiles.
+    final lib = context.read<LibraryProvider>();
+    final (coverUrl, progress, isFinished, isSkimmed, isPodcastLibrary,
+            isSubscribed, unfinishedCount) =
+        context.select<LibraryProvider, (String?, double, bool, bool, bool, bool, int)>((lib) {
+      final pd = lib.getProgressData(itemId);
+      final podcasts = lib.isPodcastLibrary;
+      return (
+        lib.getCoverUrl(itemId, coverRatio: widget.coverAspectRatio),
+        lib.getProgress(itemId),
+        pd?['isFinished'] == true,
+        pd?['skimmed'] == true,
+        podcasts,
+        podcasts && lib.isPodcastSubscribed(itemId),
+        podcasts ? lib.getUnfinishedEpisodeCount(widget.item) : 0,
+      );
+    });
+
     final media = widget.item['media'] as Map<String, dynamic>? ?? {};
     final metadata = media['metadata'] as Map<String, dynamic>? ?? {};
     final title = metadata['title'] as String? ?? l.unknown;
     final subtitle = metadata['subtitle'] as String? ?? '';
     final author = metadata['authorName'] as String? ?? '';
-    final coverUrl = lib.getCoverUrl(itemId, coverRatio: widget.coverAspectRatio);
-    final progress = lib.getProgress(itemId);
     final isExplicit = PlayerSettings.showExplicitBadge && metadata['explicit'] == true;
     final isDownloaded = _dl.isDownloaded(itemId);
     final hasEbook = PlayerSettings.showEbookBadge && hasEbookFile(widget.item);
     final readAlong = hasEbook && hasReadAlongEbook(widget.item);
-    final isFinished = lib.getProgressData(itemId)?['isFinished'] == true;
-    final isSkimmed = lib.getProgressData(itemId)?['skimmed'] == true;
-    final isSubscribed = lib.isPodcastLibrary && lib.isPodcastSubscribed(itemId);
-    final unfinishedCount =
-        lib.isPodcastLibrary ? lib.getUnfinishedEpisodeCount(widget.item) : 0;
 
-    return GestureDetector(
+    return PressScale( // Fork: dips under the finger
       // opaque so taps on the blank space below the title (the tile's tall
       // aspect ratio leaves a gap when the Column children stop short)
       // still trigger the onTap. Without this, taps in that blank strip
@@ -113,6 +130,7 @@ class _GridBookTileState extends State<GridBookTile> {
           if (lib.isPodcastItem(widget.item)) {
             EpisodeListSheet.show(context, widget.item);
           } else {
+            CoverFlight.launch(context, itemId); // Fork: the cover flies to the sheet
             showBookDetailSheet(context, itemId);
           }
         }
@@ -121,14 +139,20 @@ class _GridBookTileState extends State<GridBookTile> {
       // Selection mode owns the gesture instead, so a long-press can't fire a
       // sheet over a grid the user is ticking through.
       onLongPress:
-          (!widget.selectionMode && itemId.isNotEmpty && !lib.isPodcastLibrary)
+          (!widget.selectionMode && itemId.isNotEmpty && !isPodcastLibrary)
           ? () => showQuickActionsSheet(context, itemId, initialItem: widget.item)
           : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Cover
-          forkCoverInSlot(widget.coverSlot, AspectRatio( // Fork
+          CoverFlightSource( // Fork: where the cover flies from
+            itemId: itemId,
+            borderRadius: 10,
+            flying: (_) => coverUrl != null
+                ? _blurCover(coverUrl, lib.mediaHeaders, cs, widget.coverAspectRatio, title, author)
+                : CoverPlaceholder(title: title, author: author),
+            child: forkCoverInSlot(widget.coverSlot, AspectRatio( // Fork
             aspectRatio: widget.coverAspectRatio,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
@@ -146,12 +170,8 @@ class _GridBookTileState extends State<GridBookTile> {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: LinearProgressIndicator(
-                        value: progress.clamp(0.0, 1.0),
-                        minHeight: 3,
-                        backgroundColor: Colors.black38,
-                        valueColor: AlwaysStoppedAnimation(cs.primary),
-                      ),
+                      child: EasedCoverProgress( // Fork
+                          key: ValueKey(itemId), value: progress, color: cs.primary),
                     ),
 
                   // Unplayed-episode count badge (podcasts only)
@@ -188,7 +208,7 @@ class _GridBookTileState extends State<GridBookTile> {
                           color: Colors.black.withValues(alpha: 0.6),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.notifications_rounded,
+                        child: const CachedIcon(Icons.notifications_rounded,
                             size: 11, color: Colors.white),
                       ),
                     ),
@@ -282,13 +302,11 @@ class _GridBookTileState extends State<GridBookTile> {
                 ],
               ),
             ),
-          )),
+          ))),
           const SizedBox(height: 5),
           // Title
-          Text(
+          CachedLineText(
             title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: tt.labelSmall?.copyWith(
               fontWeight: FontWeight.w600,
               color: cs.onSurface,
@@ -298,10 +316,8 @@ class _GridBookTileState extends State<GridBookTile> {
           // Subtitle. A book without one hands the line to the author instead
           // of leaving a gap under the title.
           if (widget.showSubtitle && subtitle.isNotEmpty)
-            Text(
+            CachedLineText(
               subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: tt.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant.withValues(alpha: 0.75),
                 fontSize: 10 * coverGridTextScale(context),
@@ -309,10 +325,8 @@ class _GridBookTileState extends State<GridBookTile> {
             ),
           // Author
           if (author.isNotEmpty && widget.showAuthor)
-            Text(
+            CachedLineText(
               author,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: tt.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant,
                 fontSize: 10 * coverGridTextScale(context),
@@ -333,9 +347,10 @@ class _GridBookTileState extends State<GridBookTile> {
             cacheWidth: decodeWidth,
             errorBuilder: (_, __, ___) => placeholder);
       }
-      return CachedNetworkImage(imageUrl: coverUrl, fit: BoxFit.cover,
+      return CachedNetworkImage(cacheManager: CoverCache.instance, imageUrl: coverUrl, fit: BoxFit.cover,
           httpHeaders: headers, memCacheWidth: decodeWidth,
-          placeholder: (_, __) => placeholder,
+          fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
+          placeholder: (_, __) => const ForkLoadingCover(),
           errorWidget: (_, __, ___) => placeholder);
     }
     // The letterbox fill behind non-square art. A real gaussian here means one
@@ -353,13 +368,15 @@ class _GridBookTileState extends State<GridBookTile> {
       ]);
     }
     return Stack(fit: StackFit.expand, children: [
-      CachedNetworkImage(imageUrl: coverUrl, fit: BoxFit.cover,
+      CachedNetworkImage(cacheManager: CoverCache.instance, imageUrl: coverUrl, fit: BoxFit.cover,
           httpHeaders: headers, memCacheWidth: 32,
+          fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
           errorWidget: (_, __, ___) => const SizedBox.shrink()),
       Container(color: Colors.black.withValues(alpha: 0.15)),
-      CachedNetworkImage(imageUrl: coverUrl, fit: BoxFit.contain,
+      CachedNetworkImage(cacheManager: CoverCache.instance, imageUrl: coverUrl, fit: BoxFit.contain,
           httpHeaders: headers, memCacheWidth: decodeWidth,
-          placeholder: (_, __) => placeholder,
+          fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
+          placeholder: (_, __) => const ForkLoadingCover(),
           errorWidget: (_, __, ___) => placeholder),
     ]);
   }
@@ -377,6 +394,7 @@ class _StackedCovers extends StatelessWidget {
   final double seriesProgress;
   final int booksFinished;
   final double coverAspectRatio;
+  final Object? progressId; // Fork: whose progress the bar shows
 
   const _StackedCovers({
     required this.coverUrls,
@@ -386,6 +404,7 @@ class _StackedCovers extends StatelessWidget {
     this.seriesProgress = 0,
     this.booksFinished = 0,
     this.coverAspectRatio = 1.0,
+    this.progressId,
   });
 
   @override
@@ -448,12 +467,8 @@ class _StackedCovers extends StatelessWidget {
                         left: 0,
                         right: 0,
                         bottom: 0,
-                        child: LinearProgressIndicator(
-                          value: seriesProgress.clamp(0.0, 1.0),
-                          minHeight: 3,
-                          backgroundColor: Colors.black38,
-                          valueColor: AlwaysStoppedAnimation(cs.primary),
-                        ),
+                        child: EasedCoverProgress( // Fork
+                            key: ValueKey(progressId), value: seriesProgress, color: cs.primary),
                       ),
                     // Finished banner
                     if (booksFinished > 0 && booksFinished >= numBooks)
@@ -474,7 +489,7 @@ class _StackedCovers extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.auto_stories_rounded, size: 11, color: cs.onPrimaryContainer),
+                            CachedIcon(Icons.auto_stories_rounded, size: 11, color: cs.onPrimaryContainer),
                             const SizedBox(width: 3),
                             Text(booksFinished > 0 && booksFinished < numBooks
                                 ? '$booksFinished/$numBooks'
@@ -505,9 +520,12 @@ class _StackedCovers extends StatelessWidget {
           cacheWidth: decodeWidth,
           errorBuilder: (_, __, ___) => _placeholder());
     }
-    return CachedNetworkImage(imageUrl: url, fit: BoxFit.cover,
+    return CachedNetworkImage(cacheManager: CoverCache.instance, imageUrl: url, fit: BoxFit.cover,
         httpHeaders: mediaHeaders, memCacheWidth: decodeWidth,
-        placeholder: (_, __) => _placeholder(),
+        // No fade: a fading cover redraws its tile through an extra layer
+        // every frame for over a second, on every cover a fling brings in.
+        fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
+        placeholder: (_, __) => ColoredBox(color: cs.surfaceContainerHighest),
         errorWidget: (_, __, ___) => _placeholder());
   }
 
@@ -535,7 +553,7 @@ class GridSeriesTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
-    final lib = context.watch<LibraryProvider>();
+    final lib = context.read<LibraryProvider>();
     final auth = context.read<AuthProvider>();
 
     final collapsedSeries = item['collapsedSeries'] as Map<String, dynamic>? ?? {};
@@ -551,26 +569,32 @@ class GridSeriesTile extends StatelessWidget {
         .toList() ?? [item['id'] as String? ?? ''];
     final rawNumBooks = collapsedSeries['numBooks'] as int? ?? 0;
     final numBooks = rawNumBooks > 0 ? rawNumBooks : itemIds.length;
-    final coverUrls = itemIds
-        .take(4)
-        .map((id) => lib.getCoverUrl(id))
-        .toList();
-
-    // Calculate series progress
-    double totalProgress = 0;
-    int finished = 0;
-    for (final id in itemIds) {
-      final pd = lib.getProgressData(id);
-      if (pd?['isFinished'] == true) {
-        finished++;
-        totalProgress += 1.0;
-      } else {
-        totalProgress += lib.getProgress(id);
+    // Only this series' covers and progress, so a change elsewhere in the
+    // library doesn't rebuild every tile in the grid. Covers are joined into
+    // one string so the selection compares by value.
+    final (coverKey, finished, seriesProgress) =
+        context.select<LibraryProvider, (String, int, double)>((lib) {
+      double totalProgress = 0;
+      int done = 0;
+      for (final id in itemIds) {
+        if (lib.getProgressData(id)?['isFinished'] == true) {
+          done++;
+          totalProgress += 1.0;
+        } else {
+          totalProgress += lib.getProgress(id);
+        }
       }
-    }
-    final seriesProgress = itemIds.isNotEmpty ? totalProgress / itemIds.length : 0.0;
+      return (
+        itemIds.take(4).map((id) => lib.getCoverUrl(id) ?? '').join('\n'),
+        done,
+        itemIds.isNotEmpty ? totalProgress / itemIds.length : 0.0,
+      );
+    });
+    final coverUrls = [
+      for (final u in coverKey.split('\n')) u.isEmpty ? null : u,
+    ];
 
-    return GestureDetector(
+    return PressScale( // Fork: dips under the finger
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (seriesId.isNotEmpty) {
@@ -601,12 +625,11 @@ class GridSeriesTile extends StatelessWidget {
             seriesProgress: seriesProgress,
             booksFinished: finished,
             coverAspectRatio: coverAspectRatio,
+            progressId: seriesId,
           ),
           const SizedBox(height: 5),
-          Text(
+          CachedLineText(
             seriesName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: tt.labelSmall?.copyWith(
               fontWeight: FontWeight.w600,
               color: cs.onSurface,
@@ -614,10 +637,8 @@ class GridSeriesTile extends StatelessWidget {
             ),
           ),
           if (author.isNotEmpty)
-            Text(
+            CachedLineText(
               author,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: tt.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant,
                 fontSize: 10 * coverGridTextScale(context),
@@ -695,7 +716,7 @@ class GridSeriesTileDirect extends StatelessWidget {
     final seriesProgress =
         itemIds.isNotEmpty ? totalProgress / itemIds.length : 0.0;
 
-    return GestureDetector(
+    return PressScale( // Fork: dips under the finger
       behavior: HitTestBehavior.opaque,
       onTap: () {
         // When seriesId is missing (e.g. collapsed-series tiles inferred from
@@ -723,12 +744,11 @@ class GridSeriesTileDirect extends StatelessWidget {
             seriesProgress: seriesProgress,
             booksFinished: finished,
             coverAspectRatio: coverAspectRatio,
+            progressId: seriesId,
           )),
           const SizedBox(height: 5),
-          Text(
+          CachedLineText(
             seriesName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: tt.labelSmall?.copyWith(
               fontWeight: FontWeight.w600,
               color: cs.onSurface,
@@ -736,10 +756,8 @@ class GridSeriesTileDirect extends StatelessWidget {
             ),
           ),
           if (author.isNotEmpty)
-            Text(
+            CachedLineText(
               author,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: tt.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant,
                 fontSize: 10 * coverGridTextScale(context),
@@ -798,7 +816,7 @@ class GridListTile extends StatelessWidget {
     }
     final progress = bookIds.isNotEmpty ? totalProgress / bookIds.length : 0.0;
 
-    return GestureDetector(
+    return PressScale( // Fork: dips under the finger
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Column(
@@ -813,6 +831,7 @@ class GridListTile extends StatelessWidget {
               seriesProgress: progress,
               booksFinished: finished,
               coverAspectRatio: coverAspectRatio,
+              progressId: name,
             ),
             if (isSmartScope)
               Positioned(
@@ -917,7 +936,7 @@ class GridAuthorTile extends StatelessWidget {
 
     return Semantics(
       selected: selectionMode ? isSelected : null,
-      child: GestureDetector(
+      child: PressScale( // Fork: dips under the finger
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (selectionMode) {
@@ -952,11 +971,13 @@ class GridAuthorTile extends StatelessWidget {
                   clipBehavior: Clip.antiAlias,
                   child: imageUrl != null
                       ? ClipOval(
-                          child: CachedNetworkImage(
+                          child: CachedNetworkImage(cacheManager: CoverCache.instance,
                             imageUrl: imageUrl,
                             fit: BoxFit.cover,
                             httpHeaders: headers,
                             memCacheWidth: coverGridDecodeWidth(context),
+                            fadeInDuration: Duration.zero,
+                            fadeOutDuration: Duration.zero,
                             placeholder: (_, __) => _placeholder(cs),
                             errorWidget: (_, __, ___) => _placeholder(cs),
                           ),
@@ -997,7 +1018,7 @@ class GridAuthorTile extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.auto_stories_rounded, size: 11, color: cs.onPrimaryContainer),
+                          CachedIcon(Icons.auto_stories_rounded, size: 11, color: cs.onPrimaryContainer),
                           const SizedBox(width: 3),
                           Text(watchlistAuthorBadge(author) ?? '$numBooks',
                             style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,

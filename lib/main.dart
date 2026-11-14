@@ -49,6 +49,8 @@ import 'widgets/beta_logging_notice.dart';
 import 'widgets/setup_link_login.dart';
 import 'services/fork/fork_settings.dart';
 import 'services/fork/unattended_listening.dart';
+import 'services/fork/cover_memory.dart';
+import 'widgets/fork/back_gesture.dart';
 
 /// Global notifier so any widget (e.g. settings) can change the theme instantly.
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.dark);
@@ -453,7 +455,7 @@ class AbsorbApp extends StatelessWidget {
                   )
                 : const PageTransitionsTheme(
                     builders: {
-                      TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+                      TargetPlatform.android: ForkPageTransitionsBuilder(), // Fork
                       TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
                     },
                   );
@@ -692,6 +694,7 @@ class _AuthGateState extends State<AuthGate> {
         ApiService.deviceManufacturer = info.manufacturer;
         ApiService.deviceModel = info.model;
         ApiService.deviceSdkInt = info.version.sdkInt;
+        await sizeImageCacheForDevice();
       } else if (Platform.isIOS) {
         final info = await DeviceInfoPlugin().iosInfo;
         ApiService.deviceManufacturer = 'Apple';

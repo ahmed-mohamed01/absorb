@@ -52,6 +52,7 @@ import '../widgets/fork/watchlist_sort_sheet.dart';
 import 'fork/watchlist_library_refresh.dart';
 import 'fork/deferred_load.dart';
 import '../services/fork/single_book_series.dart';
+import '../services/fork/cover_memory.dart' show coverGridScrollPhysics;
 
 /// Responsive grid column count based on available width and the cover size
 /// setting; scales up on tablets/iPads.
@@ -4099,7 +4100,7 @@ class LibraryScreenState extends State<LibraryScreen>
     final injector = headerSliver;
     if (_isSearching) {
       return CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: coverGridScrollPhysics,
         slivers: [
           injector,
           const SliverFillRemaining(
@@ -4111,7 +4112,7 @@ class LibraryScreenState extends State<LibraryScreen>
     }
     if (!_hasSearched) {
       return CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: coverGridScrollPhysics,
         slivers: [
           injector,
           const SliverToBoxAdapter(child: SizedBox.shrink()),
@@ -4132,7 +4133,7 @@ class LibraryScreenState extends State<LibraryScreen>
       final showBookRequestCta = _bookRequestsOn && !libProv.isPodcastLibrary;
       final showRmabCta = !showBookRequestCta && _rmabConfigured && !libProv.isPodcastLibrary;
       return CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: coverGridScrollPhysics,
         slivers: [
           injector,
           SliverFillRemaining(
@@ -4467,7 +4468,7 @@ class LibraryScreenState extends State<LibraryScreen>
     ];
 
     return CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
+      physics: coverGridScrollPhysics,
       slivers: [
         injector,
         SliverPadding(

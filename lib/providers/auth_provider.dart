@@ -271,7 +271,17 @@ class AuthProvider extends ChangeNotifier {
     if (isSignedOut) return SignedOutPlayback.api();
     final url = activeServerUrl;
     if (url != null && _accessToken != null) {
-      return _createSessionApi(
+      // Reuse the session's service until something it was built from
+      // changes. Library reads this once per cover URL, and a BookOrbit
+      // service pings the media proxy over loopback HTTP when it is built, so
+      // a fresh one per read cost about 20 pings a second on the UI thread
+      // while scrolling a grid.
+      final key = (url, _accessToken, _refreshToken, _isLegacyToken, _backend,
+          _serverUrl, _username, _customHeaders);
+      final cached = _sessionApi;
+      if (cached != null && _sessionApiKey == key) return cached;
+      _sessionApiKey = key;
+      return _sessionApi = _createSessionApi(
         baseUrl: url,
         token: _accessToken!,
         refreshToken: _refreshToken,
@@ -280,6 +290,9 @@ class AuthProvider extends ChangeNotifier {
     }
     return null;
   }
+
+  ApiService? _sessionApi;
+  Object? _sessionApiKey;
 
   ApiService _createSessionApi({
     required String baseUrl,

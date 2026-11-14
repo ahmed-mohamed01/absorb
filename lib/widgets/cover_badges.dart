@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
+import 'fork/cached_text.dart';
 
 /// State banner across the bottom of cover art: a finished check + "Finished"
 /// (green, or "Skimmed" in amber for a BookOrbit book marked skimmed) and a
@@ -86,9 +87,9 @@ class CoverStateBadges extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (isFinished) Icon(doneIcon, size: iconSize, color: doneColor),
+          if (isFinished) CachedIcon(doneIcon, size: iconSize, color: doneColor),
           if (isFinished && isDownloaded) const SizedBox(width: 3),
-          if (isDownloaded) Icon(Icons.download_rounded, size: iconSize, color: Colors.white),
+          if (isDownloaded) CachedIcon(Icons.download_rounded, size: iconSize, color: Colors.white),
         ],
       ),
     );
@@ -99,7 +100,7 @@ class CoverStateBadges extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: iconSize, color: color),
+        CachedIcon(icon, size: iconSize, color: color),
         const SizedBox(width: 3),
         Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: color)),
       ],
@@ -124,9 +125,9 @@ class EbookCoverBadge extends StatelessWidget {
           borderRadius: BorderRadius.circular(9),
         ),
         child: const Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.menu_book_rounded, size: 11, color: Colors.white),
+          CachedIcon(Icons.menu_book_rounded, size: 11, color: Colors.white),
           SizedBox(width: 2),
-          Icon(Icons.headphones_rounded, size: 11, color: Colors.white),
+          CachedIcon(Icons.headphones_rounded, size: 11, color: Colors.white),
         ]),
       );
     }
@@ -136,7 +137,7 @@ class EbookCoverBadge extends StatelessWidget {
         color: Colors.black.withValues(alpha: 0.6),
         shape: BoxShape.circle,
       ),
-      child: const Icon(Icons.menu_book_rounded, size: 11, color: Colors.white),
+      child: const CachedIcon(Icons.menu_book_rounded, size: 11, color: Colors.white),
     );
   }
 }

@@ -727,7 +727,12 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
         const SizedBox(width: 16),
       ] else if (heroUrl != null) ...[
         // Tapping the cover opens it full size; the ripple over it says so.
-        Semantics(
+        // The tile's cover flies in and lands here as the sheet settles.
+        CoverFlightTarget(
+          itemId: widget.itemId,
+          borderRadius: 12,
+          shadows: _forkCoverShadow,
+          child: Semantics(
           button: true,
           label: title,
           child: Container(
@@ -735,7 +740,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
             height: coverHeight,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4))],
+              boxShadow: _forkCoverShadow,
             ),
             clipBehavior: Clip.antiAlias,
             child: Stack(fit: StackFit.expand, children: [
@@ -757,7 +762,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
               ),
             ]),
           ),
-        ),
+        )),
         const SizedBox(width: 16),
       ],
       // The series chips get whatever height the cover leaves under the rest.
@@ -1671,3 +1676,8 @@ class _RenderForkHeroText extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
 }
+
+/// The single cover's shadow, which the flying cover grows into.
+final _forkCoverShadow = [
+  BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4)),
+];

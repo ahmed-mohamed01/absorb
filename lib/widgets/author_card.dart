@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../services/fork/cover_cache.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/auth_provider.dart';
 import '../providers/library_provider.dart';
@@ -54,7 +55,7 @@ class AuthorCard extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: imageUrl != null
-                ? CachedNetworkImage(
+                ? CachedNetworkImage(cacheManager: CoverCache.instance,
                     imageUrl: imageUrl,
                     fit: BoxFit.cover,
                     httpHeaders: headers,

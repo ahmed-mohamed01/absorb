@@ -25,6 +25,7 @@ dependencies:
   
   # Image caching
   cached_network_image: ^3.3.0
+  flutter_cache_manager: ^3.4.1 # CoverCache: a bigger disk cache for covers
 
   # Audio playback
   just_audio:
