@@ -53,6 +53,7 @@ part 'fork/bookorbit_history.dart';
 part 'fork/bookorbit_metadata_edit.dart';
 part 'fork/bookorbit_finish_once.dart';
 part 'fork/bookorbit_theme_api.dart';
+part 'fork/bookorbit_font_api.dart';
 part 'bookorbit_api_key_api.dart';
 part 'bookorbit_email_api.dart';
 

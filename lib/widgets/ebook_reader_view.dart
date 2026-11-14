@@ -66,6 +66,7 @@ import 'chromecast_button.dart';
 import 'equalizer_sheet.dart';
 import 'sleep_timer_sheet.dart';
 import 'fork/publisher_styling.dart';
+import 'fork/reader_font_picker.dart';
 
 typedef _ReaderAction = ({
   IconData icon,
@@ -497,6 +498,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     ReadListenSync.instance.readerOpened(widget.itemId);
     unawaited(LyricsService.instance.reloadDisplayPrefs());
     _readingApi = context.read<AuthProvider>().apiService;
+    ReaderFontService().api = _readingApi;
     // BookOrbit keeps reading time as reading, the way its own reader logs
     // it, so it's always counted there. Audiobookshelf has only listening
     // time to put it in, so there it waits for the setting.
@@ -1149,6 +1151,9 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     _paragraphSpacing = await ScopedPrefs.getDouble(_kParagraphSpacing) ?? -1;
     _themeId = await ScopedPrefs.getString(_kTheme) ?? '';
     _fontId = await ScopedPrefs.getString(_kFont) ?? 'original';
+    // A BookOrbit font is known from the account's saved font list, so it
+    // has to be read before the theme names the font's family.
+    await ReaderFontService().load();
     _pinTop = await ScopedPrefs.getBool(_kPinTop) ?? false;
     _sentenceMode = await ScopedPrefs.getBool(_kSentenceMode) ?? false;
     _sentencesAtATime = (await ScopedPrefs.getInt(_kSentencesAtATime) ?? 1).clamp(1, 5);
@@ -1199,18 +1204,15 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     await ScopedPrefs.setString(_kFont, id);
   }
 
+  /// The selected font's @font-face rules as base64 data URIs, so a
+  /// downloaded font renders inside the WebView on iOS and Android.
   Future<String> _readerFontFaceCss() async {
-    final font = _font;
-    if (!font.downloadable) return '';
-    String? b64;
     try {
-      b64 = await ReaderFontService().base64Woff2(font.id);
+      return await ReaderFontService().fontFaceCss(_font);
     } catch (error) {
       debugPrint('[EbookReader] Could not load reader font: $error');
+      return '';
     }
-    if (b64 == null) return '';
-    return '@font-face{font-family:"${font.family}";'
-        'src:url(data:font/woff2;base64,$b64) format("woff2");font-display:swap;}';
   }
 
   Future<void> _applyFontFace() async {
@@ -2985,28 +2987,14 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                     children: [
 
                 if (_settingsTab == 0) ...[
-                // Font — opens a picker with built-in + downloadable fonts.
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () async {
-                    await _showFontSheet();
-                    setSheetState(() {});
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(children: [
-                      Icon(Icons.font_download_outlined, size: 20, color: cs.onSurfaceVariant),
-                      const SizedBox(width: 12),
-                      Text(l.readerFont, style: tt.bodyMedium),
-                      const Spacer(),
-                      Text(_font.label,
-                          style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                      const SizedBox(width: 4),
-                      Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurfaceVariant),
-                    ]),
-                  ),
+                // Font: an "Aa" preview of every font on this device, plus
+                // More for the fonts still to fetch.
+                Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 8),
+                  child: Text(l.readerFont, style: tt.bodyMedium),
                 ),
-                const SizedBox(height: 4),
+                _fontPreviewGrid(() => setSheetState(() {})),
+                const SizedBox(height: 12),
 
                 // Font size
                 Row(children: [
@@ -3762,116 +3750,24 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     );
   }
 
-  /// Font picker: built-in fonts plus downloadable ones (downloaded once, then
-  /// rendered via injected @font-face). Live download state via the service.
-  Future<void> _showFontSheet() async {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final svc = ReaderFontService();
-    await svc.load();
-    await showAdaptiveActionMenu(
-      context: context,
-      backgroundColor: cs.surface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      desktopScrollWrap: false,
-      builder: (ctx) => SafeArea(
-        child: ListenableBuilder(
-          listenable: svc,
-          builder: (ctx, _) {
-            Widget tile(ReaderFont f) {
-              final selected = f.id == _fontId;
-              final installed = !f.downloadable || svc.isInstalled(f.id);
-              final downloading = svc.isDownloading(f.id);
-              return ListTile(
-                dense: true,
-                leading: Icon(
-                  selected
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  color: selected ? cs.primary : cs.onSurfaceVariant,
-                ),
-                title: Text(f.label,
-                    style: TextStyle(
-                        color: cs.onSurface,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w400)),
-                trailing: downloading
-                    ? const SizedBox(
-                        width: 20, height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : (f.downloadable
-                        ? (installed
-                            ? IconButton(
-                                icon: Icon(Icons.delete_outline_rounded,
-                                    color: cs.onSurfaceVariant),
-                                tooltip: AppLocalizations.of(context)!.readerFontRemove,
-                                onPressed: () => svc.remove(f.id),
-                              )
-                            : Icon(Icons.download_rounded, color: cs.primary))
-                        : null),
-                onTap: () async {
-                  if (installed) {
-                    _updateReaderFont(f.id);
-                    if (mounted) Navigator.of(ctx).pop();
-                    return;
-                  }
-                  final ok = await svc.download(f);
-                  if (ok) {
-                    _updateReaderFont(f.id);
-                    if (mounted) Navigator.of(ctx).pop();
-                  } else if (mounted) {
-                    showOverlayToast(context, AppLocalizations.of(context)!.readerFontDownloadFailed(f.label),
-                        icon: Icons.error_outline_rounded);
-                  }
-                },
-              );
-            }
+  Widget _fontPreviewGrid(VoidCallback onChanged) => ForkFontPreviewGrid(
+        selectedId: _fontId,
+        onSelect: (id) async {
+          await _updateReaderFont(id);
+          onChanged();
+        },
+        onMore: () async {
+          await _showFontSheet();
+          onChanged();
+        },
+      );
 
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 8),
-                Center(
-                  child: Container(
-                    width: 40, height: 4,
-                    decoration: BoxDecoration(
-                      color: cs.onSurface.withValues(alpha: 0.24),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(AppLocalizations.of(ctx)!.readerFont,
-                        style: tt.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600, color: cs.onSurface)),
-                  ),
-                ),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final f in kBuiltinReaderFonts) tile(f),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                        child: Text(AppLocalizations.of(ctx)!.readerMoreFonts,
-                            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                      ),
-                      for (final f in kDownloadableReaderFonts) tile(f),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
+  Future<void> _showFontSheet() => showForkFontSheet(
+        context,
+        api: _readingApi,
+        selectedId: () => _fontId,
+        onSelect: _updateReaderFont,
+      );
 
   Future<void> _showTranslatorSheet() async {
     final cs = Theme.of(context).colorScheme;
