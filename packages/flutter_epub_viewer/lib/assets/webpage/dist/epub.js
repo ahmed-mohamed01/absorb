@@ -5073,7 +5073,7 @@ class Contents {
       w = w + "px";
     }
     if (w) {
-      frame.style.width = w;
+      frame.style.setProperty("width", w, this.absorbOverridePublisherStyling ? "important" : "");
       // this.content.style.width = w;
     }
     return parseInt(this.window.getComputedStyle(frame)["width"]);
@@ -5091,7 +5091,7 @@ class Contents {
       h = h + "px";
     }
     if (h) {
-      frame.style.height = h;
+      frame.style.setProperty("height", h, this.absorbOverridePublisherStyling ? "important" : "");
       // this.content.style.height = h;
     }
     return parseInt(this.window.getComputedStyle(frame)["height"]);
@@ -5951,7 +5951,12 @@ class Contents {
     if (width >= 0) {
       this.width(width);
       viewport.width = width;
-      this.css("padding", "0 " + width / 12 + "px");
+      if (this.absorbOverridePublisherStyling) {
+        this.css("padding-left", "0", true);
+        this.css("padding-right", "0", true);
+      } else {
+        this.css("padding", "0 " + width / 12 + "px");
+      }
     }
     if (height >= 0) {
       this.height(height);

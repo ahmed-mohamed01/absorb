@@ -34,6 +34,7 @@ flutter:
   assets:
     - lib/assets/webpage/dist/
     - lib/assets/webpage/html/
+    - lib/assets/webpage/html/fork/
 
   #
   # For details regarding assets in packages, see

@@ -107,7 +107,9 @@ var bookParts = [];
 // Settings the live rendition was built with. The blind has to be laid out
 // identically or its page boundaries drift from the real ones.
 var lastRenderOpts = null;
-var lastTheme = {bg: null, fg: null, css: null, fontSize: null};
+var lastTheme = {bg: null, fg: null, fontSize: null};
+var publisherStyle = null;
+var readerFontFace = "";
 var bookPartsLen = 0;
 // A loopback URL the page fetches the book from itself; set by Flutter for
 // file sources right before loadBook(null, ...).
@@ -127,7 +129,7 @@ function appendBookData(b64) {
   bookPartsLen += arr.length;
 }
 
-function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScriptedContent, direction, useCustomSwipe, backgroundColor, foregroundColor, fontSize, clearSelectionOnNav, selectAnnotationRangeParam, customCss) {
+function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScriptedContent, direction, useCustomSwipe, backgroundColor, foregroundColor, fontSize, clearSelectionOnNav, selectAnnotationRangeParam, customCss, initialPublisherStyle, initialFontFace) {
   // Reset flags for new book
   initialXPathProcessed = false;
   xpathDisplayInProgress = false;
@@ -171,10 +173,10 @@ function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScr
     allowScriptedContent: allowScriptedContent,
     defaultDirection: direction
   };
-  lastTheme.bg = backgroundColor;
-  lastTheme.fg = foregroundColor;
-  lastTheme.css = customCss;
   lastTheme.fontSize = fontSize;
+  publisherStyle = initialPublisherStyle;
+  readerFontFace = initialFontFace || "";
+  if (publisherStyle) lastRenderOpts.view = publisherOverrideView();
   // Absorb patch: scroll mode lays out the chapters ahead two screens early,
   // so reaching them doesn't wait on the layout, and keeps those it passed
   // as long.
@@ -184,7 +186,7 @@ function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScr
   rendition = book.renderTo("viewer", lastRenderOpts);
   holdSpotThroughResize(rendition);
   var turnsFor = rendition;
-  rendition.started.then(function () {
+  rendition.on("attached", function () {
     setupTurns(turnsFor);
     setupSmoothScroll(turnsFor);
   });
@@ -194,7 +196,10 @@ function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScr
   // iOS hands a touch on the page to this document, not the page's own, so
   // the drag is watched from here too. The two share one drag.
   attachTurnDrag(document);
-  rendition.hooks.content.register(markParagraphs);
+  rendition.hooks.content.register(function (contents) {
+    stampReaderFontFace(contents.document);
+    if (!contents.absorbOverridePublisherStyling) markParagraphs(contents);
+  });
 
   // Absorb patch: scroll mode only moves up and down, down to each chapter's
   // own page, so a drag that drifts sideways can't nudge the text aside.
@@ -1764,8 +1769,6 @@ function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScr
     }
   });
   rendition.themes.fontSize(fontSize + "px");
-  //set background and foreground color
-  updateTheme(backgroundColor, foregroundColor);
 }
 
 window.addEventListener("flutterInAppWebViewPlatformReady", function (event) {
@@ -2922,13 +2925,6 @@ function blindThemeApply(r) {
       if (o && typeof o.value !== "undefined") r.themes.override(key, o.value, o.priority);
     });
   } catch (e) {}
-  // A downloadable font is an @font-face inside each iframe's own document,
-  // so it has to be stamped into the blind's document too.
-  try {
-    if (window.__absorbApplyFontToDoc) {
-      r.getContents().forEach(function (c) { window.__absorbApplyFontToDoc(c.document); });
-    }
-  } catch (e) {}
 }
 
 // ── Auto-scroll touch handling ──
@@ -3394,9 +3390,9 @@ function autoScrollStart(wpm, eink) {
   window.__absorbBlindRendition = blindRendition;
   try {
     blindRendition.hooks.content.register(function (contents) {
-      if (window.__absorbApplyFontToDoc) window.__absorbApplyFontToDoc(contents.document);
+      stampReaderFontFace(contents.document);
+      if (!contents.absorbOverridePublisherStyling) markParagraphs(contents);
     });
-    blindRendition.hooks.content.register(markParagraphs);
   } catch (e) {}
   // renderTo points book.rendition at whatever it just made - epub.js internals
   // still expect the live one.
@@ -3545,6 +3541,7 @@ function autoScrollActive() {
 function setFontSize(fontSize) {
   lastTheme.fontSize = fontSize;
   rendition.themes.fontSize(`${fontSize}px`);
+  rendition.getContents().forEach(applyPublisherOverride);
   rendition.reportLocation();
   if (blindRendition) autoScrollResync();
 }
@@ -3586,24 +3583,45 @@ function getTextFromCfi(startCfi, endCfi) {
 }
 
 ///update theme
-function updateTheme(backgroundColor, foregroundColor, customCss) {
+function updateTheme(backgroundColor, foregroundColor, customCss, style) {
+  if (style !== undefined) publisherStyle = style;
   lastTheme.bg = backgroundColor;
   lastTheme.fg = foregroundColor;
-  lastTheme.css = customCss;
   var host = document.getElementById("viewerNext");
   if (host && backgroundColor && backgroundColor !== "null") {
     host.style.background = backgroundColor;
-  }
-  if (blindRendition) {
-    blindThemeApply(blindRendition);
-    blindResolveLineColor();
   }
   var rules = buildThemeRules(backgroundColor, foregroundColor, customCss);
 
   // Update theme if there are rules
   if (Object.keys(rules).length > 0) {
+    if (publisherStyle) clearPublisherTheme(rendition, blindRendition);
     rendition.themes.register("user-theme", rules);
     rendition.themes.select("user-theme");
+  }
+  rendition.getContents().forEach(applyPublisherOverride);
+  if (blindRendition) {
+    blindThemeApply(blindRendition);
+    blindRendition.getContents().forEach(applyPublisherOverride);
+    blindResolveLineColor();
+  }
+}
+
+function stampReaderFontFace(doc) {
+  let style = doc.getElementById("absorb-fontface");
+  if (!style && readerFontFace) {
+    style = doc.createElement("style");
+    style.id = "absorb-fontface";
+    doc.head.appendChild(style);
+  }
+  if (style && style.textContent !== readerFontFace) style.textContent = readerFontFace;
+}
+
+function applyReaderFontFace(css) {
+  readerFontFace = css;
+  rendition.getContents().forEach(contents => stampReaderFontFace(contents.document));
+  if (blindRendition) {
+    blindRendition.getContents().forEach(contents => stampReaderFontFace(contents.document));
   }
 }
 
@@ -5155,7 +5173,7 @@ window.absorbSentenceView = (function () {
     // a hidden parent; opacity on the parent cannot be overridden below it.
     var viewer = document.getElementById('viewer');
     if (viewer) { viewer.style.opacity = '0'; viewer.style.visibility = 'hidden'; }
-    if (window.__absorbApplyFontToDoc) { try { __absorbApplyFontToDoc(document); } catch (e) {} }
+    stampReaderFontFace(document);
     return box;
   }
   function styled(el, o) {

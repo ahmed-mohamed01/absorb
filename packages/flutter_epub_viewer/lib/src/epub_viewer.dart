@@ -36,6 +36,8 @@ class EpubViewer extends StatefulWidget {
     required this.epubSource,
     this.initialCfi,
     this.initialXPath,
+    this.publisherStyle,
+    this.loadInitialFontFace,
     this.onChaptersLoaded,
     this.onEpubLoaded,
     this.onLocationLoaded,
@@ -74,6 +76,12 @@ class EpubViewer extends StatefulWidget {
   ///Initial xpath/XPointer string to specify which part of epub to load initially
   ///if null and initialCfi is also null, the first chapter will be loaded
   final String? initialXPath;
+
+  /// Enforce the reader's typography and margins on reflowable chapters.
+  final Map<String, Object?>? publisherStyle;
+
+  /// Font-face CSS to make available before the initial location is displayed.
+  final Future<String> Function()? loadInitialFontFace;
 
   ///Call back when epub is loaded and displayed
   final VoidCallback? onEpubLoaded;
@@ -702,9 +710,11 @@ class _EpubViewerState extends State<EpubViewer> {
         source: 'setCachedLocations(${jsonEncode(cachedLocations)})',
       );
     }
+    final initialFontFace = await widget.loadInitialFontFace?.call() ?? '';
+    if (!mounted) return;
     webViewController?.evaluateJavascript(
       source:
-          'loadBook(null, $cfiParam, $xpathParam, "$manager", "$flow", "$spread", $snap, $allowScripted, "$direction", $useCustomSwipe, "${null}", "$foregroundColor", "$fontSize", $clearSelectionOnPageChange, ${widget.selectAnnotationRange}, $customCss)',
+          'loadBook(null, $cfiParam, $xpathParam, "$manager", "$flow", "$spread", $snap, $allowScripted, "$direction", $useCustomSwipe, "${null}", "$foregroundColor", "$fontSize", $clearSelectionOnPageChange, ${widget.selectAnnotationRange}, $customCss, ${jsonEncode(widget.publisherStyle)}, ${jsonEncode(initialFontFace)})',
     );
   }
 
