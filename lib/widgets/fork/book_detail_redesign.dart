@@ -475,6 +475,8 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
         Widget heading(String text) => Padding(padding: const EdgeInsets.only(bottom: 12),
             child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: _forkSectionHeading(tt)));
         return [
+          // With one tab there's no switcher to space this from the card above.
+          if (tabs.length <= 1 && (showSeries || showSimilar)) const SizedBox(height: 28),
           if (showSeries) ...[
             heading(_kMoreIn(_ui.seriesName)),
             _forkBookRow(cs, tt, lib, auth, _ui.seriesBooks, ready: seriesReady, numbered: true),
