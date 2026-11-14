@@ -65,6 +65,7 @@ import 'card_chapters_sheet.dart';
 import 'chromecast_button.dart';
 import 'equalizer_sheet.dart';
 import 'sleep_timer_sheet.dart';
+import 'fork/publisher_styling.dart';
 
 typedef _ReaderAction = ({
   IconData icon,
@@ -390,6 +391,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   EpubSpread _spread = EpubSpread.auto;
   // Scroll down through the book instead of turning pages.
   bool _scroll = false;
+  late final _publisherStyling = PublisherStyling(widget.itemId);
+
   // How a page turns: 'none', 'slide' or one of the drawn turns.
   String _turnStyle = 'slide';
   ReaderTapZones _tapZones = const ReaderTapZones();
@@ -1128,6 +1131,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   Future<void> _loadSettings() async {
+    await _publisherStyling.load();
     _fontSize = await ScopedPrefs.getInt(_kFontSize) ?? 16;
     _lineHeight = await ScopedPrefs.getDouble(_kLineHeight) ?? 1.4;
     _alignLeft = await ScopedPrefs.getBool(_kAlignLeft) ?? false;
@@ -1195,56 +1199,58 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     await ScopedPrefs.setString(_kFont, id);
   }
 
-  /// Define the @font-face injector once: a content hook that stamps the
-  /// current downloaded font's @font-face into every rendered section's iframe.
-  void _setupFontInjector() {
-    _epubController?.webViewController?.evaluateJavascript(source: '''
-      (function(){
-        if (window.__absorbFontInit) return;
-        window.__absorbFontInit = true;
-        window.__absorbFontFace = '';
-        function applyTo(doc){
-          if(!doc || !doc.head) return;
-          var old = doc.getElementById('absorb-fontface');
-          if(old && old.parentNode) old.parentNode.removeChild(old);
-          if(!window.__absorbFontFace) return;
-          var s = doc.createElement('style');
-          s.id = 'absorb-fontface';
-          s.textContent = window.__absorbFontFace;
-          doc.head.appendChild(s);
-        }
-        // Exposed so the auto-scroll blind can stamp the same @font-face into
-        // its own iframe - a downloadable font is a per-document declaration,
-        // so a second rendition without this hook renders in a fallback face.
-        window.__absorbApplyFontToDoc = applyTo;
-        window.__absorbApplyFont = function(css){
-          window.__absorbFontFace = css || '';
-          try { rendition.getContents().forEach(function(c){ applyTo(c.document); }); } catch(e){}
-          try {
-            if (window.__absorbBlindRendition) {
-              window.__absorbBlindRendition.getContents().forEach(function(c){ applyTo(c.document); });
-            }
-          } catch(e){}
-        };
-        try { rendition.hooks.content.register(function(contents){ applyTo(contents.document); }); } catch(e){}
-      })();
-    ''');
+  Future<String> _readerFontFaceCss() async {
+    final font = _font;
+    if (!font.downloadable) return '';
+    String? b64;
+    try {
+      b64 = await ReaderFontService().base64Woff2(font.id);
+    } catch (error) {
+      debugPrint('[EbookReader] Could not load reader font: $error');
+    }
+    if (b64 == null) return '';
+    return '@font-face{font-family:"${font.family}";'
+        'src:url(data:font/woff2;base64,$b64) format("woff2");font-display:swap;}';
   }
 
-  /// Inject (or clear) the @font-face for the selected font as a base64 data
-  /// URI, so a downloaded woff2 renders inside the WebView on iOS and Android.
   Future<void> _applyFontFace() async {
-    final font = _font;
-    String css = '';
-    if (font.downloadable) {
-      final b64 = await ReaderFontService().base64Woff2(font.id);
-      if (b64 != null) {
-        css = '@font-face{font-family:"${font.family}";'
-            'src:url(data:font/woff2;base64,$b64) format("woff2");font-display:swap;}';
-      }
-    }
+    final css = await _readerFontFaceCss();
     await _epubController?.webViewController?.evaluateJavascript(
-        source: "if(window.__absorbApplyFont){window.__absorbApplyFont('$css');}");
+        source: 'applyReaderFontFace(${jsonEncode(css)})');
+  }
+
+  Map<String, Object?>? get _publisherStyleValues => _publisherStyling.values(
+    fontFamily: _font.family.isEmpty ? null : (_font.downloadable ? '"${_font.family}"' : _font.family),
+    lineHeight: _lineHeight,
+    paragraphSpacing: _paragraphSpacing,
+    verticalMargin: _marginV,
+  );
+
+  Future<void> _updatePublisherStyling(bool enabled) =>
+      _publisherStyling.change(enabled, () async {
+        if (_autoScroll) await _toggleAutoScroll();
+        if (!mounted) return false;
+        if (_readAlongOn) _stopReadAlong();
+        setState(() {
+          _initialCfi = _publisherStyling.anchorForReload(
+            _currentCfi ?? _initialCfi, waitingForProgress: _pendingPercentJump != null,
+          );
+          _settleJumpCfi = null;
+          if (_pendingPercentJump != null) _firstShownCfi = null;
+          _clearSelection();
+          _curlShotCfi = null;
+          _remountViewer();
+        });
+        return true;
+      });
+
+  void _remountViewer() {
+    _locationsReady = false;
+    _chapterPage = 0;
+    _chapterPageTotal = 0;
+    _viewerKey++;
+    _didLoadRescue = false;
+    _didInitViewer = false;
   }
 
   Future<void> _updateSpread(int index) async {
@@ -1255,10 +1261,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       _initialCfi = _currentCfi ?? _initialCfi;
       _pendingPercentJump = null;
       _spread = mode;
-      _locationsReady = false;
-      _viewerKey++; // force the viewer to remount with the new spread
-      _didLoadRescue = false; // let the remounted viewer rescue its first paint
-      _didInitViewer = false; // fresh JS context needs its wiring again
+      _remountViewer();
     });
     await ScopedPrefs.setInt(_kSpread, index);
   }
@@ -1275,12 +1278,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       _initialCfi = _currentCfi ?? _initialCfi;
       _pendingPercentJump = null;
       _scroll = on;
-      _locationsReady = false;
-      _chapterPage = 0;
-      _chapterPageTotal = 0;
-      _viewerKey++;
-      _didLoadRescue = false;
-      _didInitViewer = false;
+      _remountViewer();
     });
     await (await SharedPreferences.getInstance()).setBool(_kScroll, on);
   }
@@ -1486,7 +1484,10 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   void _applySettings() {
     _epubController?.setFontSize(fontSize: _fontSize.toDouble());
-    _epubController?.updateTheme(theme: _buildTheme(_resolvePalette(context)));
+    _epubController?.updateTheme(
+      theme: _buildTheme(_resolvePalette(context)),
+      publisherStyle: _publisherStyleValues,
+    );
   }
 
   Future<void> _updateFontSize(int size) async {
@@ -3155,6 +3156,10 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 ),
                 const SizedBox(height: 12),
 
+                _publisherStyling.switchTile(tt, cs, (value) async {
+                  await _updatePublisherStyling(value);
+                  if (ctx.mounted) setSheetState(() {});
+                }),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(l.readerScrollMode, style: tt.bodyMedium),
@@ -6408,6 +6413,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   DateTime _userMovedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   void _userMoved(String how) {
+    _publisherStyling.clearAnchor();
     _readingActiveAt = DateTime.now();
     _userMovedAt = DateTime.now();
     if (const {'chapter', 'highlight', 'bookmark', 'history'}.contains(how)) {
@@ -8111,6 +8117,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
               epubSource: EpubSource.fromFile(_cachedFile!),
               epubController: _epubController!,
               initialCfi: _initialCfi,
+              publisherStyle: _publisherStyleValues,
+              loadInitialFontFace: _readerFontFaceCss,
               cachedLocations: _cachedLocations,
               onKeyTurn: _keyTurn,
               onLocationsGenerated: (json) {
@@ -8220,8 +8228,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   }
                   _queueCurlShot();
                   _setupAutoScrollHandlers();
-                  _setupFontInjector();
-                  _applyFontFace();
                 }
                 if (widget.startReadAlong && !_didAutoReadAlong) {
                   _didAutoReadAlong = true;
@@ -8272,6 +8278,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   _bgDrifted = true;
                   return;
                 }
+                if (_autoScroll || _readAlongOn) _publisherStyling.clearAnchor();
                 _currentCfi = value.startCfi;
                 _firstShownCfi ??= value.startCfi;
                 if (_sentenceMode && _sentenceSection < 0 && !_sentencesLoading) {
@@ -8294,11 +8301,11 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   // it would corrupt the server's percent and could even mark
                   // the book finished (isFinished = progress >= 1.0).
                   setState(() => _progress = value.progress);
-                  _syncProgress(value.startCfi, value.progress);
+                  _syncProgress(_publisherStyling.anchor ?? value.startCfi, value.progress);
                 } else {
                   // Still save the fresh position, but keep the last-known-good
                   // percentage so the stored progress never regresses.
-                  _syncProgress(value.startCfi, _progress);
+                  _syncProgress(_publisherStyling.anchor ?? value.startCfi, _progress);
                 }
               },
               onTouchDown: (x, y) {

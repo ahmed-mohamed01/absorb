@@ -225,13 +225,16 @@ class EpubController {
     );
   }
 
-  updateTheme({required EpubTheme theme}) async {
+  updateTheme({
+    required EpubTheme theme,
+    Map<String, Object?>? publisherStyle,
+  }) async {
     String? foregroundColor = theme.foregroundColor?.toHex();
     String customCss = theme.customCss != null
         ? Utils.encodeMap(theme.customCss!)
         : "null";
     await webViewController?.evaluateJavascript(
-      source: 'updateTheme("","$foregroundColor", $customCss)',
+      source: 'updateTheme("","$foregroundColor", $customCss, ${jsonEncode(publisherStyle)})',
     );
   }
 
