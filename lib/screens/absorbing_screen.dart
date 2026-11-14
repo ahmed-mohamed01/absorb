@@ -11,6 +11,7 @@ import '../services/queue_download_policy.dart';
 import '../services/scoped_prefs.dart';
 import '../widgets/absorb_page_header.dart';
 import '../main.dart' show flatNotifier, gradientIntensityNotifier, rootNavigatorKey;
+import '../widgets/fork/theme/backdrop.dart'; // Fork
 import '../widgets/absorbing_card.dart';
 import '../widgets/offline_status_icon.dart';
 import '../widgets/overlay_toast.dart';
@@ -630,7 +631,7 @@ class _AbsorbingScreenState extends State<AbsorbingScreen> {
     return Scaffold(
       backgroundColor: scaffoldBg,
       body: Container(
-        decoration: flatNotifier.value ? null : BoxDecoration(
+        decoration: flatNotifier.value ? null : forkBackdrop(context) ?? BoxDecoration( // Fork
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,

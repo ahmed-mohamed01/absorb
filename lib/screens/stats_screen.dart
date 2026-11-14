@@ -25,6 +25,7 @@ import '../widgets/day_sessions_sheet.dart';
 import '../widgets/fork/stats_session_row.dart';
 import '../widgets/overlay_toast.dart';
 import '../main.dart' show flatNotifier, gradientIntensityNotifier;
+import '../widgets/fork/theme/backdrop.dart'; // Fork
 import 'app_shell.dart';
 import '../l10n/app_localizations.dart';
 
@@ -501,7 +502,7 @@ class _StatsScreenState extends State<StatsScreen>
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Container(
-        decoration: flatNotifier.value ? null : BoxDecoration(
+        decoration: flatNotifier.value ? null : forkBackdrop(context) ?? BoxDecoration( // Fork
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,

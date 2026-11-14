@@ -49,6 +49,8 @@ import 'widgets/beta_logging_notice.dart';
 import 'widgets/setup_link_login.dart';
 import 'services/fork/fork_settings.dart';
 import 'services/fork/unattended_listening.dart';
+import 'services/fork/theme/theme_store.dart'; // Fork
+import 'widgets/fork/theme/theme_reveal.dart'; // Fork
 
 /// Global notifier so any widget (e.g. settings) can change the theme instantly.
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.dark);
@@ -157,6 +159,7 @@ ThemeMode parseThemeMode(String value) {
 
 void applyThemeMode(String value) {
   themeNotifier.value = parseThemeMode(value);
+  ForkTheme.noteMode(value); // Fork: the BookOrbit theme carries the mode
   // Legacy 'oled' is now expressed as dark + flat background.
   if (value == 'oled') flatNotifier.value = true;
 }
@@ -328,6 +331,7 @@ class AbsorbApp extends StatelessWidget {
         gradientIntensityNotifier,
         useColorEverywhereNotifier,
         einkModeNotifier,
+        ForkTheme.notifier, // Fork
       ]),
       builder: (context, _) {
         final isEink = einkModeNotifier.value;
@@ -413,6 +417,11 @@ class AbsorbApp extends StatelessWidget {
           surfaceContainerHighest: isFlat ? const Color(0xFFEDEDED) : const Color(0xFFE0E0E0),
         );
 
+        // Fork: the BookOrbit theme's colours (services/fork/theme).
+        final forkSchemes = ForkTheme.schemes(light: lightScheme, dark: darkScheme, coverPrimary: coverScheme?.primary, flat: isFlat);
+        lightScheme = forkSchemes.light;
+        darkScheme = forkSchemes.dark;
+
         // E-ink panels dither mid greys into visible noise, so the light
         // scheme goes monochrome high-contrast: black ink on white paper, and
         // the color accents (which would render as grey anyway) become black.
@@ -460,7 +469,7 @@ class AbsorbApp extends StatelessWidget {
 
             return MaterialApp(
               navigatorKey: rootNavigatorKey,
-              builder: forkAttentionBuilder, // Fork
+              builder: (c, child) => forkThemeRevealBuilder(c, forkAttentionBuilder(c, child)), // Fork
               title: 'Absorb',
               debugShowCheckedModeBanner: false,
               locale: overrideLocale,
@@ -477,7 +486,7 @@ class AbsorbApp extends StatelessWidget {
                 return const Locale('en');
               },
               themeMode: currentMode,
-              theme: ThemeData(
+              theme: ForkTheme.dress(isEink: isEink, ThemeData( // Fork
                 useMaterial3: true,
                 colorScheme: lightScheme,
                 fontFamilyFallback: cjkFallback,
@@ -553,8 +562,8 @@ class AbsorbApp extends StatelessWidget {
                   ),
                 ),
                 pageTransitionsTheme: pageTransition,
-              ),
-              darkTheme: ThemeData(
+              )), // Fork
+              darkTheme: ForkTheme.dress(ThemeData( // Fork
                 useMaterial3: true,
                 colorScheme: darkScheme,
                 fontFamilyFallback: cjkFallback,
@@ -609,7 +618,7 @@ class AbsorbApp extends StatelessWidget {
                   ),
                 ),
                 pageTransitionsTheme: pageTransition,
-              ),
+              )), // Fork
               home: AuthGate(setupLinkStream: setupLinkStream),
             );
       },
