@@ -4,6 +4,7 @@
 import 'unattended_policy.dart';
 import '../player_settings.dart';
 import '../scoped_prefs.dart';
+import 'theme/theme_store.dart';
 
 class ForkSettings {
   ForkSettings._();
@@ -50,6 +51,7 @@ class ForkSettings {
     unattendedMinutes = forkUnattendedMinuteChoices.reduce(
       (a, b) => (saved - a).abs() <= (saved - b).abs() ? a : b,
     );
+    await ForkTheme.load();
   }
 
   static Future<void> setStillListeningCheck(bool value) async {

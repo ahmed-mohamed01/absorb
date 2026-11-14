@@ -1586,6 +1586,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
   /// replay what the socket would have delivered.
   void _resumeLiveWork({DateTime? quietSince}) {
     if (_auth?.isBookOrbit == true) unawaited(_api?.ensureMediaReady());
+    unawaited(ForkThemeSync.pull()); // Fork: the BookOrbit theme may have changed
     _softReconnectSocket();
     _startBookOrbitPoll();
     if (_networkOffline && _deviceHasConnectivity && !_manualOffline) {

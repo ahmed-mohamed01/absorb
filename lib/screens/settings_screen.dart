@@ -44,6 +44,9 @@ import '../screens/change_password_screen.dart';
 import '../screens/auth_sessions_screen.dart';
 import '../screens/transcription_settings_screen.dart';
 import '../main.dart' show applyThemeMode, applyTrustAllCerts, applyFlatBackground, applyColorSource, applyManualSeed, applyGradientIntensity, applyUseColorEverywhere, applyEinkModeTheme, applyOrientationLock, localeNotifier, flatNotifier, gradientIntensityNotifier, snappyTransitionsNotifier;
+import '../services/fork/theme/theme_store.dart'; // Fork
+import '../widgets/fork/theme/backdrop.dart'; // Fork
+import '../widgets/fork/theme/theme_screen.dart'; // Fork
 import '../services/wording.dart';
 import '../utils/share_origin.dart';
 import '../widgets/settings_search.dart';
@@ -187,7 +190,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _coverPlayButton = false;
   String _cardBackground = 'blurred';
   double _progressTextScale = 1.0;
-  String _themeMode = 'dark';
+  String _themeMode = 'dark'; // ignore: unused_field // Fork: the mode picker shows forkShownMode
   bool _flatBackground = false;
   bool _einkMode = false;
   String _colorSource = 'dynamic';
@@ -1778,7 +1781,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Scaffold(
       body: Container(
-        decoration: flatNotifier.value ? null : BoxDecoration(
+        decoration: flatNotifier.value ? null : forkBackdrop(context) ?? BoxDecoration( // Fork
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
@@ -2113,12 +2116,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ButtonSegment(value: 'light', label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.themeLight, maxLines: 1))),
                                 ButtonSegment(value: 'system', label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.themeAuto, maxLines: 1))),
                               ],
-                              selected: {_themeMode},
+                              selected: {forkShownMode(context)}, // Fork: the Theme page and BookOrbit change it too
                               onSelectionChanged: _loaded ? (selected) {
                                 final mode = selected.first;
                                 setState(() => _themeMode = mode);
                                 PlayerSettings.setThemeMode(mode);
                                 applyThemeMode(mode);
+                                ForkTheme.userPickedMode(mode); // Fork
                               } : null,
                               style: const ButtonStyle(
                                 visualDensity: VisualDensity.compact,
@@ -2170,7 +2174,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               }
                             } : null,
                           ),
-                          if (!_flatBackground) ...[
+                          if (!_flatBackground && !ForkTheme.replacesUpstreamColor) ...[ // Fork
                             const SizedBox(height: 4),
                             Text(l.backgroundIntensityLabel, style: tt.bodyMedium),
                             Slider(
@@ -2188,6 +2192,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     const Divider(height: 1, indent: 16, endIndent: 16),
+                    const ForkThemeSettingsTile(), // Fork
+                    if (!ForkTheme.replacesUpstreamColor) // Fork
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                       child: Column(

@@ -13,11 +13,12 @@ part of '../book_detail_sheet.dart';
 const _kBookInfo = 'Book info';
 const _kReleased = 'Released';
 // The title and section headings, as Apple Books does; the rest keeps the app's.
-const _kHeadingFont = 'Source Serif 4';
+// The active theme's heading face: Fraunces in the BookOrbit style.
+String get _headingFont => ForkTheme.headingFont ?? 'Source Serif 4';
 const _kPages = 'Pages';
 
 TextStyle? _forkSectionHeading(TextTheme tt) =>
-    tt.titleMedium?.copyWith(fontFamily: _kHeadingFont, fontWeight: FontWeight.w700);
+    tt.titleMedium?.copyWith(fontFamily: _headingFont, fontWeight: FontWeight.w700);
 const _kLength = 'Length';
 const _kMarkNotFinished = 'Mark as not finished';
 const _kNoSimilar = 'No similar books found';
@@ -786,7 +787,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
     const gap = 4.0;
     final inherited = DefaultTextStyle.of(context).style;
     final titleStyle = inherited.merge(tt.titleLarge?.copyWith(
-        fontFamily: _kHeadingFont, fontSize: 23, height: 1.25, fontWeight: FontWeight.w700, color: cs.onSurface));
+        fontFamily: _headingFont, fontSize: 23, height: 1.25, fontWeight: FontWeight.w700, color: cs.onSurface));
     final subtitleStyle = inherited.merge(tt.bodySmall?.copyWith(fontSize: 13, color: cs.onSurfaceVariant));
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);

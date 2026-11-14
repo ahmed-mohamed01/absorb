@@ -20,6 +20,7 @@ import '../widgets/fork/library_icon.dart';
 import '../widgets/library_search_results.dart';
 import '../widgets/podcast_episode_feed.dart';
 import '../main.dart' show flatNotifier, gradientIntensityNotifier;
+import '../widgets/fork/theme/backdrop.dart'; // Fork
 import '../widgets/library_sort_filter_sheet.dart';
 import '../widgets/desktop_batch_actions.dart';
 import '../widgets/overlay_toast.dart';
@@ -2949,7 +2950,7 @@ class LibraryScreenState extends State<LibraryScreen>
                 height: MediaQuery.of(context).size.height,
                 width: double.infinity,
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
+                  decoration: forkBackdrop(context) ?? BoxDecoration( // Fork
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
@@ -3130,7 +3131,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   height: screenH,
                   width: double.infinity,
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
+                    decoration: forkBackdrop(context) ?? BoxDecoration( // Fork
                       color: scaffoldBg,
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,

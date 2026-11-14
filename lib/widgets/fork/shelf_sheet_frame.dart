@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../main.dart' show flatNotifier, gradientIntensityNotifier;
+import 'theme/backdrop.dart';
 
 // Fork-owned: the background of a Home shelf's sheet (section_detail_sheet.dart),
 // so the sheet carries Home's own accent gradient. See FORK_NOTES.md.
@@ -47,7 +48,7 @@ class ForkShelfSheetFrame extends StatelessWidget {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: DecoratedBox(
-        decoration: BoxDecoration(gradient: forkHomeGradient(context)),
+        decoration: forkBackdrop(context) ?? BoxDecoration(gradient: forkHomeGradient(context)),
         child: Column(children: [
           const SizedBox(height: 12),
           Container(

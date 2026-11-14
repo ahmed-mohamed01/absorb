@@ -1,28 +1,33 @@
 import 'package:absorb/main.dart' show flatNotifier, gradientIntensityNotifier;
+import 'package:absorb/services/fork/theme/bo_theme.dart';
+import 'package:absorb/services/fork/theme/theme_store.dart';
 import 'package:absorb/widgets/fork/shelf_sheet_frame.dart';
+import 'package:absorb/widgets/fork/theme/backdrop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUp(ForkTheme.resetForTest);
+
   final theme = ThemeData(
     colorScheme: ColorScheme.fromSeed(seedColor: Colors.amber, brightness: Brightness.dark),
     scaffoldBackgroundColor: const Color(0xFF101010),
   );
 
-  Future<LinearGradient?> pump(WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: theme,
-      home: const Scaffold(body: ForkShelfSheetFrame(child: Text('content'))),
-    ));
+  Future<List<Decoration>> pump(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: const Scaffold(body: ForkShelfSheetFrame(child: Text('content'))),
+      ),
+    );
     expect(find.text('content'), findsOneWidget);
-    final boxes = tester.widgetList<DecoratedBox>(find.descendant(
-      of: find.byType(ForkShelfSheetFrame),
-      matching: find.byType(DecoratedBox),
-    ));
-    return boxes
-        .map((b) => (b.decoration as BoxDecoration).gradient)
-        .whereType<LinearGradient>()
-        .firstOrNull;
+    return tester
+        .widgetList<DecoratedBox>(
+          find.descendant(of: find.byType(ForkShelfSheetFrame), matching: find.byType(DecoratedBox)),
+        )
+        .map((b) => b.decoration)
+        .toList();
   }
 
   tearDown(() {
@@ -30,16 +35,44 @@ void main() {
     gradientIntensityNotifier.value = 0.06;
   });
 
-  testWidgets('the sheet fades from the accent at Home\'s intensity to the background', (tester) async {
-    gradientIntensityNotifier.value = 0.2;
-    final gradient = await pump(tester);
-    expect(gradient, isNotNull);
-    expect(gradient!.colors.first, theme.colorScheme.primary.withValues(alpha: 0.2));
-    expect(gradient.colors.last, theme.scaffoldBackgroundColor);
+  testWidgets('the sheet wears the theme\'s page background, as Home does', (tester) async {
+    ForkTheme.applyTemplate(boThemeTemplates.first);
+    final decorations = await pump(tester);
+    expect(decorations.whereType<ForkBackdropDecoration>(), hasLength(1));
+  });
+
+  testWidgets('under the Absorb theme the sheet keeps upstream\'s gradient', (tester) async {
+    final decorations = await pump(tester);
+    expect(decorations.whereType<ForkBackdropDecoration>(), isEmpty);
+  });
+
+  testWidgets('the sheet follows a background change without anything else rebuilding it', (tester) async {
+    ForkTheme.applyTemplate(boThemeTemplates.first);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: ForkThemeScope(
+          child: const Scaffold(body: ForkShelfSheetFrame(child: Text('content'))),
+        ),
+      ),
+    );
+    ForkBackdropDecoration backdrop() => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(of: find.byType(ForkShelfSheetFrame), matching: find.byType(DecoratedBox)),
+        )
+        .map((b) => b.decoration)
+        .whereType<ForkBackdropDecoration>()
+        .single;
+    expect(backdrop().pattern, 'vinyl');
+    ForkTheme.setBackground('dots');
+    await tester.pump();
+    expect(backdrop().pattern, 'dots');
   });
 
   testWidgets('the flat background paints no gradient, as on Home', (tester) async {
     flatNotifier.value = true;
-    expect(await pump(tester), isNull);
+    final decorations = await pump(tester);
+    expect(decorations.whereType<ForkBackdropDecoration>(), isEmpty);
+    expect(decorations.whereType<BoxDecoration>().map((d) => d.gradient).whereType<LinearGradient>(), isEmpty);
   });
 }
