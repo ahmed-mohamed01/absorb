@@ -129,7 +129,7 @@ function appendBookData(b64) {
   bookPartsLen += arr.length;
 }
 
-function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScriptedContent, direction, useCustomSwipe, backgroundColor, foregroundColor, fontSize, clearSelectionOnNav, selectAnnotationRangeParam, customCss, initialPublisherStyle, initialFontFace) {
+function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScriptedContent, direction, useCustomSwipe, backgroundColor, foregroundColor, fontSize, clearSelectionOnNav, selectAnnotationRangeParam, customCss, initialPublisherStyle, initialFontFace, readingDirectionOverride) {
   // Reset flags for new book
   initialXPathProcessed = false;
   xpathDisplayInProgress = false;
@@ -171,7 +171,8 @@ function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScr
     height: "100vh",
     snap: snap && !useCustomSwipe,
     allowScriptedContent: allowScriptedContent,
-    defaultDirection: direction
+    defaultDirection: direction,
+    readingDirectionOverride: readingDirectionOverride === "ltr" || readingDirectionOverride === "rtl" ? readingDirectionOverride : null
   };
   lastTheme.fontSize = fontSize;
   publisherStyle = initialPublisherStyle;
@@ -272,8 +273,9 @@ function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScr
   window.__keyTurn = function (e) {
     if (!e || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     var k = e.key;
-    var forward = k === 'ArrowRight' || (!scrolledFlow && (k === 'PageDown' || k === ' ' || k === 'Spacebar'));
-    var back = k === 'ArrowLeft' || (!scrolledFlow && k === 'PageUp');
+    var rtl = !scrolledFlow && rendition.settings.direction === 'rtl';
+    var forward = k === (rtl ? 'ArrowLeft' : 'ArrowRight') || (!scrolledFlow && (k === 'PageDown' || k === ' ' || k === 'Spacebar'));
+    var back = k === (rtl ? 'ArrowRight' : 'ArrowLeft') || (!scrolledFlow && k === 'PageUp');
     if (!forward && !back) return;
     e.preventDefault();
     window.flutter_inappwebview.callHandler('keyTurn', forward ? 'next' : 'prev');
@@ -3546,6 +3548,37 @@ function setFontSize(fontSize) {
   if (blindRendition) autoScrollResync();
 }
 
+function readerBookDirection() {
+  return book && book.package && book.package.metadata.direction === "rtl" ? "rtl" : "ltr";
+}
+
+async function readerSettingsExcerpt() {
+  const location = rendition && rendition.location;
+  if (!location || !location.start || !location.end) return [];
+  const start = location.start.cfi;
+  const end = location.end.cfi;
+  if (!start || !end || location.start.index !== location.end.index) return [];
+  const range = await book.getRange(makeRangeCfi(start, end));
+  if (!range) return [];
+  const text = range.toString().replace(/\s+/g, " ").trim().slice(0, 1000);
+  if (!text) return [];
+  let sentences;
+  if (typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
+    sentences = [];
+    for (const item of segmenter.segment(text)) {
+      sentences.push(item.segment);
+      if (sentences.length === 2) break;
+    }
+  } else {
+    sentences = text.match(/[^.!?。！？]+[.!?。！？]*/g) || [text];
+  }
+  return sentences.slice(0, 2).map(sentence => {
+    const excerpt = Array.from(sentence.trim());
+    return excerpt.length > 140 ? excerpt.slice(0, 139).join("") + "…" : excerpt.join("");
+  });
+}
+
 //get current page text
 function getCurrentPageText() {
   var startCfi = rendition.location.start.cfi
@@ -3595,7 +3628,7 @@ function updateTheme(backgroundColor, foregroundColor, customCss, style) {
 
   // Update theme if there are rules
   if (Object.keys(rules).length > 0) {
-    if (publisherStyle) clearPublisherTheme(rendition, blindRendition);
+    clearReaderTheme(rendition, blindRendition);
     rendition.themes.register("user-theme", rules);
     rendition.themes.select("user-theme");
   }

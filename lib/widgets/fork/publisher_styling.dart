@@ -47,12 +47,14 @@ class PublisherStyling {
     required double lineHeight,
     required double paragraphSpacing,
     required int verticalMargin,
+    Map<String, String> typography = const {},
   }) => _enabled
       ? {
           'fontFamily': fontFamily,
           'lineHeight': lineHeight,
           'paragraphSpacing': paragraphSpacing < 0 ? null : paragraphSpacing,
           'verticalMargin': verticalMargin,
+          if (typography.isNotEmpty) 'typography': typography,
         }
       : null;
 

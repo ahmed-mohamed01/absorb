@@ -45,6 +45,7 @@ class PageCurlLayer extends StatefulWidget {
     required this.pageColor,
     this.style = 'curl',
     this.inset = EdgeInsets.zero,
+    this.rightToLeft = false,
   });
 
   final PageCurlController controller;
@@ -55,6 +56,7 @@ class PageCurlLayer extends StatefulWidget {
 
   /// Where the pictured page sits inside this layer; the rest is plain page.
   final EdgeInsets inset;
+  final bool rightToLeft;
 
   @override
   State<PageCurlLayer> createState() => _PageCurlLayerState();
@@ -207,6 +209,7 @@ class _PageCurlLayerState extends State<PageCurlLayer> with SingleTickerProvider
       under: _under,
       edge: Offset(_size.width, _grabY),
       finger: finger,
+      rightToLeft: widget.rightToLeft,
     );
   }
 
@@ -255,6 +258,7 @@ class _CurlPainter extends CustomPainter {
     required this.under,
     required this.edge,
     required this.finger,
+    required this.rightToLeft,
   });
 
   final _Page page;
@@ -262,13 +266,30 @@ class _CurlPainter extends CustomPainter {
   final ui.Image? under;
   final Offset edge;
   final Offset finger;
+  final bool rightToLeft;
 
   @override
   void paint(Canvas canvas, Size size) {
     final area = Offset.zero & size;
+    void flip() {
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
+
+    // Mirror the fold geometry with the binding. The picture itself must keep
+    // its original orientation except for the reflection across the fold.
+    void paintPage(ui.Image image) {
+      canvas.save();
+      if (rightToLeft) flip();
+      page.paint(canvas, area, image);
+      canvas.restore();
+    }
+
+    canvas.save();
+    if (rightToLeft) flip();
     canvas.clipRect(area);
     final under = this.under;
-    if (under != null) page.paint(canvas, area, under);
+    if (under != null) paintPage(under);
 
     // The page turns on its spine, so the edge in hand can't be pulled
     // further from it than the page is wide.
@@ -279,7 +300,8 @@ class _CurlPainter extends CustomPainter {
     final pull = edge - f;
     final length = pull.distance;
     if (length < 0.5) {
-      page.paint(canvas, area, top);
+      paintPage(top);
+      canvas.restore();
       return;
     }
     final n = pull / length;
@@ -307,7 +329,7 @@ class _CurlPainter extends CustomPainter {
     // The part still lying flat, with the shadow the flap throws on it.
     canvas.save();
     canvas.clipPath(flat);
-    page.paint(canvas, area, top);
+    paintPage(top);
     canvas.drawPath(
       flap.shift(n * -3),
       Paint()
@@ -321,7 +343,7 @@ class _CurlPainter extends CustomPainter {
     canvas.clipPath(flap);
     canvas.save();
     canvas.transform(mirror.storage);
-    page.paint(canvas, area, top);
+    paintPage(top);
     canvas.restore();
     canvas.drawRect(area, Paint()..color = page.color.withValues(alpha: 0.88));
     canvas.drawRect(
@@ -333,6 +355,7 @@ class _CurlPainter extends CustomPainter {
           Colors.black.withValues(alpha: 0.05),
         ], [0, 0.4, 1]),
     );
+    canvas.restore();
     canvas.restore();
   }
 

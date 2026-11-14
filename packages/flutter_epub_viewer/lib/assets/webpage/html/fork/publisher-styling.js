@@ -19,7 +19,7 @@ function publisherOverrideView() {
   };
 }
 
-function clearPublisherTheme(...renditions) {
+function clearReaderTheme(...renditions) {
   for (const reader of renditions) {
     reader?.getContents().forEach(contents => {
       contents.document.getElementById("epubjs-inserted-css-user-theme")?.remove();
@@ -111,7 +111,7 @@ function preparePublisherOverride(contents) {
 function applyPublisherOverride(contents) {
   const targets = publisherOverrideTargets.get(contents);
   if (!targets || !publisherStyle) return;
-  const { fontFamily, lineHeight, paragraphSpacing, verticalMargin } = publisherStyle;
+  const { fontFamily, lineHeight, paragraphSpacing, verticalMargin, typography = {} } = publisherStyle;
   const body = contents.document.body;
   const rules = { "font-size": `${lastTheme.fontSize}px`, "line-height": lineHeight };
   setReaderStyles(body, rules);
@@ -122,7 +122,11 @@ function applyPublisherOverride(contents) {
   // inline values. Keep their priorities so these settings work both ways.
   targets.fontTargets.forEach(el => setOptionalReaderStyle(el, "font-family", fontFamily));
   const spacing = paragraphSpacing == null ? null : `${paragraphSpacing}em`;
+  for (const property of ["letter-spacing", "word-spacing", "hyphens", "-webkit-hyphens"]) {
+    targets.prose.forEach(el => setOptionalReaderStyle(el, property, typography[property]));
+  }
   targets.paragraphs.forEach(el => {
+    setOptionalReaderStyle(el, "text-indent", typography["text-indent"]);
     setOptionalReaderStyle(el, "margin-block-start", spacing == null ? null : "0");
     setOptionalReaderStyle(el, "margin-block-end", spacing);
     setOptionalReaderStyle(el, "padding-block-start", spacing == null ? null : "0");

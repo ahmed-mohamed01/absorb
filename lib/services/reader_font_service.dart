@@ -111,29 +111,26 @@ const kBuiltinReaderFonts = [
   ),
 ];
 
-// Fontsource on jsDelivr: stable URLs, no API key, all OFL/Apache licensed.
-// TrueType rather than woff2 so the picker can preview them in Flutter too.
-const _fs = 'https://cdn.jsdelivr.net/fontsource/fonts';
-
-ReaderFont _online(String id, String label, [String? family]) => ReaderFont(
+// Versioned TrueType and OpenType fonts work in both the EPUB and preview.
+ReaderFont _online(String id, String label, String url, {String? family, String format = 'ttf'}) => ReaderFont(
   id: id,
   label: label,
   family: family ?? label,
   source: ReaderFontSource.online,
-  faces: [ReaderFontFace(fileKey: id, url: '$_fs/$id@latest/latin-400-normal.ttf')],
+  faces: [ReaderFontFace(fileKey: id, url: url, format: format)],
 );
 
 final kDownloadableReaderFonts = [
-  _online('lora', 'Lora'),
-  _online('merriweather', 'Merriweather'),
-  _online('literata', 'Literata'),
-  _online('eb-garamond', 'EB Garamond'),
-  _online('bitter', 'Bitter'),
-  _online('pt-serif', 'PT Serif'),
-  _online('source-sans-3', 'Source Sans', 'Source Sans 3'),
-  _online('inter', 'Inter'),
-  _online('atkinson-hyperlegible', 'Atkinson Hyperlegible'),
-  _online('opendyslexic', 'OpenDyslexic'),
+  _online('lora', 'Lora', 'https://fonts.gstatic.com/s/lora/v37/0QI6MX1D_JOuGQbT0gvTJPa787weuxJBkqg.ttf'),
+  _online('merriweather', 'Merriweather', 'https://fonts.gstatic.com/s/merriweather/v33/u-4D0qyriQwlOrhSvowK_l5UcA6zuSYEqOzpPe3HOZJ5eX1WtLaQwmYiScCmDxhtNOKl8yDr3icaFF3w.ttf'),
+  _online('literata', 'Literata', 'https://fonts.gstatic.com/s/literata/v40/or3PQ6P12-iJxAIgLa78DkrbXsDgk0oVDaDPYLanFLHpPf2TbBG_J_HWSQ.ttf'),
+  _online('eb-garamond', 'EB Garamond', 'https://fonts.gstatic.com/s/ebgaramond/v33/SlGDmQSNjdsmc35JDF1K5E55YMjF_7DPuGi-6_RkBI96.ttf'),
+  _online('bitter', 'Bitter', 'https://fonts.gstatic.com/s/bitter/v42/raxhHiqOu8IVPmnRc6SY1KXhnF_Y8fbfOLjOWA.ttf'),
+  _online('pt-serif', 'PT Serif', 'https://fonts.gstatic.com/s/ptserif/v19/EJRVQgYoZZY2vCFuvAFWzro.ttf'),
+  _online('source-sans-3', 'Source Sans', 'https://fonts.gstatic.com/s/sourcesans3/v20/nwpBtKy2OAdR1K-IwhWudF-R9QMylBJAV3Bo8Ky462EK9C4.ttf', family: 'Source Sans 3'),
+  _online('inter', 'Inter', 'https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfAZ9hjQ.ttf'),
+  _online('atkinson-hyperlegible', 'Atkinson Hyperlegible', 'https://fonts.gstatic.com/s/atkinsonhyperlegible/v12/9Bt23C1KxNDXMspQ1lPyU89-1h6ONRlW45G04pIt.ttf'),
+  _online('opendyslexic', 'OpenDyslexic', 'https://raw.githubusercontent.com/antijingoist/opendyslexic/77bda89f3f2069c78d81d33de43b461c2de6c48e/compiled/OpenDyslexic-Regular.otf', format: 'otf'),
 ];
 
 ReaderFont? readerFontById(String id) {
@@ -163,7 +160,7 @@ class ReaderFontService extends ChangeNotifier {
   static const _kCatalog = 'reader_fonts_bookorbit';
 
   final Set<String> _installed = {};
-  final Set<String> _downloading = {};
+  final Map<String, Future<bool>> _downloading = {};
   final Set<String> _registered = {};
   List<ReaderFont> _serverFonts = const [];
   String _catalogRaw = '\u0000';
@@ -226,7 +223,9 @@ class ReaderFontService extends ChangeNotifier {
       if (f == null) continue; // another account's font: leave it be
       final missing = f.faces.any((x) => !File('${d.path}/${x.fileName}').existsSync());
       if (!missing) continue;
-      if (f.source == ReaderFontSource.online && File('${d.path}/${f.id}.woff2').existsSync()) {
+      if (f.source == ReaderFontSource.online &&
+          (File('${d.path}/${f.id}.woff2').existsSync() ||
+           File('${d.path}/${f.id}.font').existsSync())) {
         legacy.add(f);
         continue;
       }
@@ -237,22 +236,30 @@ class ReaderFontService extends ChangeNotifier {
     await Future.wait([for (final f in installedFonts) _register(f, d)]);
     if (changed) notifyListeners();
     for (final f in legacy) {
+      // Wait for the current catalog load before joining the download.
       unawaited(_upgradeLegacy(f));
     }
   }
 
-  Future<void> _upgradeLegacy(ReaderFont f) async {
-    if (await _fetch(f)) {
-      final d = await _dir();
-      final old = File('${d.path}/${f.id}.woff2');
-      if (await old.exists()) await old.delete();
-      await _register(f, d);
-      notifyListeners();
+  Future<void> _upgradeLegacy(ReaderFont font) async {
+    final directory = await _dir();
+    final native = File('${directory.path}/${font.id}.font');
+    if (await native.exists()) {
+      final target = '${directory.path}/${font.faces.single.fileName}';
+      if (!await File(target).exists()) {
+        try {
+          await native.rename(target);
+        } on FileSystemException {
+          // The cache can be rebuilt from the verified catalogue.
+        }
+      }
     }
+    await download(font, upgrade: true);
   }
 
   bool isInstalled(String id) => _installed.contains(id);
-  bool isDownloading(String id) => _downloading.contains(id);
+  bool isDownloading(String id) => _downloading.containsKey(id);
+  bool get isDownloadingAny => _downloading.isNotEmpty;
 
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
@@ -308,7 +315,7 @@ class ReaderFontService extends ChangeNotifier {
 
   /// The API BookOrbit font files are fetched through.
   set api(ApiService? api) {
-    if (api is BookOrbitApiService) _api = api;
+    _api = api is BookOrbitApiService ? api : null;
   }
 
   static List<ReaderFont> _parseCatalog(String? raw) {
@@ -379,23 +386,43 @@ class ReaderFontService extends ChangeNotifier {
       final file = File('${d.path}/${x.fileName}');
       if (await file.exists()) continue;
       final bytes = await _bytes(x);
-      if (bytes == null) throw Exception('no file for ${x.fileKey}');
-      await file.writeAsBytes(bytes);
+      if (bytes == null || bytes.isEmpty) throw Exception('no file for ${x.fileKey}');
+      final pending = File('${file.path}.part');
+      await pending.writeAsBytes(bytes);
+      await pending.rename(file.path);
     }
     return true;
   }
 
-  Future<bool> download(ReaderFont font) async {
+  Future<bool> download(ReaderFont font, {bool upgrade = false}) async {
     if (!font.downloadable) return true;
-    await load();
-    if (_installed.contains(font.id) || _downloading.contains(font.id)) return true;
-    _downloading.add(font.id);
+    try {
+      // Legacy upgrades are scheduled by load() and must not trigger it again.
+      if (!upgrade) await load();
+    } catch (error) {
+      debugPrint('[ReaderFont] cache load failed: $error');
+      return false;
+    }
+    final pending = _downloading[font.id];
+    if (pending != null) return pending;
+    if (_installed.contains(font.id) && !upgrade) return true;
+    final request = Future<bool>.microtask(() => _install(font));
+    _downloading[font.id] = request;
     notifyListeners();
+    return request;
+  }
+
+  Future<bool> _install(ReaderFont font) async {
     try {
       await _fetch(font);
       _installed.add(font.id);
       await _persist();
-      await _register(font, await _dir());
+      final directory = await _dir();
+      await _register(font, directory);
+      if (font.source == ReaderFontSource.online) {
+        final legacy = File('${directory.path}/${font.id}.woff2');
+        if (await legacy.exists()) await legacy.delete();
+      }
       return true;
     } catch (e) {
       debugPrint('[ReaderFont] download failed ${font.id}: $e');

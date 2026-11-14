@@ -7731,7 +7731,10 @@ class rendition_Rendition {
         settings: this.settings
       });
     }
-    this.direction(this.book.package.metadata.direction || this.settings.defaultDirection);
+    // Absorb: let a reader override the publication’s page progression.
+    var bookDirection = this.book.package.metadata.direction;
+    this.direction(this.settings.readingDirectionOverride ||
+      (bookDirection === "rtl" || bookDirection === "ltr" ? bookDirection : this.settings.defaultDirection));
 
     // Parse metadata to get layout props
     this.settings.globalLayoutProperties = this.determineLayoutProperties(this.book.package.metadata);

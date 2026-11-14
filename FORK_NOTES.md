@@ -32,6 +32,8 @@ To skip the check once (for example resolving a rebase conflict), run the commit
 
 | File | What it does |
 | --- | --- |
+| `lib/widgets/fork/ebook_reader_settings.dart` | Reader preferences, shared excerpt preview, compact layout controls, and the unified font picker for built-in, BookOrbit, and online fonts. |
+| `lib/widgets/page_curl.dart` | Mirrors the page fold for right-to-left reading while keeping the page text in its original orientation. |
 | `lib/widgets/fork/publisher_styling.dart` | Owns the per-book reader switch, account-scoped preference, renderer settings, and the EPUB location retained through repeated style changes. |
 | `lib/widgets/fork/reader_font_picker.dart` | The e-reader's font picker, after BookOrbit's: `ForkFontPreviewGrid` (the Text tab's tiles, an "Aa" drawn in each font on the device plus More) and `showForkFontSheet` (every font to fetch: the account's BookOrbit uploads, the server's fonts and the online set; a pick fetches the font and sets it on the page behind, kept open until Done). New text is plain constants. |
 | `lib/services/fork/bookorbit_font_api.dart` | A `part` of `api_service.dart`: `forkFontFaces` (BookOrbit's `/fonts` and `/server-fonts`, each face tagged with its scope), `forkFontFile` (one face's file) and `forkFontOrigin` (keeps two servers' files apart). |

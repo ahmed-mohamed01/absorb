@@ -37,6 +37,7 @@ class EpubViewer extends StatefulWidget {
     this.initialCfi,
     this.initialXPath,
     this.publisherStyle,
+    this.readingDirectionOverride,
     this.loadInitialFontFace,
     this.onChaptersLoaded,
     this.onEpubLoaded,
@@ -79,6 +80,9 @@ class EpubViewer extends StatefulWidget {
 
   /// Enforce the reader's typography and margins on reflowable chapters.
   final Map<String, Object?>? publisherStyle;
+
+  /// Explicit EPUB page progression. Null uses the book metadata.
+  final String? readingDirectionOverride;
 
   /// Font-face CSS to make available before the initial location is displayed.
   final Future<String> Function()? loadInitialFontFace;
@@ -714,7 +718,7 @@ class _EpubViewerState extends State<EpubViewer> {
     if (!mounted) return;
     webViewController?.evaluateJavascript(
       source:
-          'loadBook(null, $cfiParam, $xpathParam, "$manager", "$flow", "$spread", $snap, $allowScripted, "$direction", $useCustomSwipe, "${null}", "$foregroundColor", "$fontSize", $clearSelectionOnPageChange, ${widget.selectAnnotationRange}, $customCss, ${jsonEncode(widget.publisherStyle)}, ${jsonEncode(initialFontFace)})',
+          'loadBook(null, $cfiParam, $xpathParam, "$manager", "$flow", "$spread", $snap, $allowScripted, "$direction", $useCustomSwipe, "${null}", "$foregroundColor", "$fontSize", $clearSelectionOnPageChange, ${widget.selectAnnotationRange}, $customCss, ${jsonEncode(widget.publisherStyle)}, ${jsonEncode(initialFontFace)}, ${jsonEncode(widget.readingDirectionOverride)})',
     );
   }
 
