@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
@@ -10,6 +9,7 @@ import '../services/playback_history_service.dart';
 import '../utils/app_platform.dart';
 import '../services/player_settings.dart';
 import 'overlay_toast.dart';
+import 'fork/still_blur.dart';
 
 String dateLabel(DateTime dt, [AppLocalizations? l]) {
   final now = DateTime.now();
@@ -197,8 +197,8 @@ class BlurPaddedCover extends StatelessWidget {
       children: [
         // Blurred background fill
         SizedBox.expand(
-          child: ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24, tileMode: TileMode.clamp),
+          child: StillBlur( // Fork: blurred once, not every frame
+            sigma: 24,
             child: blurChild,
           ),
         ),

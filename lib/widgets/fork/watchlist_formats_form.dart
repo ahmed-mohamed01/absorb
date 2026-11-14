@@ -14,9 +14,6 @@ const watchlistModes = [
   ('off', 'Not watching', 'Ignore this format for this author.'),
 ];
 
-String watchlistModeLabel(String? mode) =>
-    watchlistModes.firstWhere((m) => m.$1 == mode, orElse: () => watchlistModes.first).$2;
-
 /// The server refuses an automatic mode with nowhere to file the grabs.
 bool watchlistNeedsLibrary(WatchlistFormatChoice c) => c.mode.startsWith('auto-') && c.libraryId == null;
 

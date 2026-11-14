@@ -168,12 +168,6 @@ class WatchlistInfo {
   /// while it reports one.
   int? requestProgress(String format) => (_workMap('requestProgress')?[format] as num?)?.toInt();
 
-  /// Whether a request for [format] still has work left, so no new one is offered.
-  bool requestActive(String format) => switch (requestStatus(format)) {
-        'pending' || 'approved' || 'searching' || 'grabbed' || 'downloading' || 'importing' || 'needs_review' => true,
-        _ => false,
-      };
-
   /// BookOrbit's one-word state for [format], in its order of precedence:
   /// owned, downloading, importing, queued, needs_choice, failed,
   /// not_watching, missing, upcoming, unannounced.

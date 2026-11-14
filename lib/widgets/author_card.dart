@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
     show ImageRenderMethodForWeb;
+import '../services/fork/cover_cache.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/auth_provider.dart';
 import '../providers/library_provider.dart';
@@ -56,7 +57,7 @@ class AuthorCard extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: imageUrl != null
-                ? CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, 
+                ? CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, 
                     imageUrl: imageUrl,
                     fit: BoxFit.cover,
                     httpHeaders: headers,

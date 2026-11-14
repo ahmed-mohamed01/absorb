@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../utils/desktop_workspace.dart';
 import 'adaptive_modal.dart';
 import 'books_sheet_shared.dart';
+import 'fork/motion.dart';
+import '../services/player_settings.dart';
 
 const int maxSheetDepth = 3;
 final List<Route<dynamic>> _activeSheetRoutes = [];
@@ -54,7 +56,10 @@ Future<T?> showStackableSheet<T>({
     isScrollControlled: true,
     enableDrag: true,
     useSafeArea: useSafeArea,
-    sheetAnimationStyle: animationStyle,
+    // Fork: browse and detail sheets spring up alike; e-ink keeps the
+    // default, which its screen redraws once.
+    sheetAnimationStyle:
+        animationStyle ?? (PlayerSettings.einkMode ? null : Motion.sheet),
     backgroundColor: backgroundColor ?? (showHandle ? null : Colors.transparent),
     // Sheets are capped narrower than a landscape screen; cover grids inside
     // size their columns from the sheet, not the screen.

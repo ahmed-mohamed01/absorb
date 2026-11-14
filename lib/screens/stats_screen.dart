@@ -578,9 +578,9 @@ class _StatsScreenState extends State<StatsScreen>
       });
     }
     if (bo != null && forkStatsPane.value == ForkStatsPane.activity) {
-      return ForkActivityView(stats: _stats!, tabs: const ForkStatsTabs(), onChanged: _loadStats);
+      return ForkActivityView(stats: _stats!, tabs: const ForkStatsTabs(), onChanged: _loadStats, pushed: widget.pushed);
     }
-    if (bo != null && forkStatsPane.value == ForkStatsPane.awards) return const ForkAwardsView(tabs: ForkStatsTabs());
+    if (bo != null && forkStatsPane.value == ForkStatsPane.awards) return ForkAwardsView(tabs: const ForkStatsTabs(), pushed: widget.pushed);
     final derivedKey = '$_media/$_chartRange/$_weekStart/${_dateKey(DateTime.now())}/${Localizations.localeOf(context)}';
     if (!identical(_derivedStats, _stats) || !identical(_derivedSessions, _sessions) || _derivedKey != derivedKey) {
       _derived.clear();

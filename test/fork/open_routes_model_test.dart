@@ -71,12 +71,6 @@ void main() {
     expect(forkMergedInto('not json'), isNull);
   });
 
-  test('forkFolderName is the last part of the path, or the fallback at a root', () {
-    expect(forkFolderName('/data/books/audio/', 'Lib'), 'audio');
-    expect(forkFolderName('/', 'Lib'), 'Lib');
-    expect(forkFolderName(null, 'Lib'), 'Lib');
-  });
-
   test('forkWidgetStatsUsable needs both reads', () {
     expect(forkWidgetStatsUsable({'today': 0}, const []), isTrue);
     expect(forkWidgetStatsUsable(null, const []), isFalse);

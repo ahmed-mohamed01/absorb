@@ -25,7 +25,6 @@ void main() {
       });
       expect(read.bookId, isNull);
       expect(read.subtitle, 'Craig Alanson · Expeditionary Force #8');
-      expect(read.isReread, isTrue);
     });
 
     test('the span says how long a read took or why that is unknown', () {
@@ -33,11 +32,6 @@ void main() {
       expect(forkHistorySpan(_read(1, '2026-11-09', started: '2026-11-08')), 'Started Nov 8 · 2 days');
       expect(forkHistorySpan(_read(1, '2026-11-09')), 'Finish date only');
       expect(forkHistorySpan(_read(1, null)), 'No dates');
-    });
-
-    test('a first read is not a reread', () {
-      expect(_read(1, null, number: 1).isReread, isFalse);
-      expect(_read(1, null).isReread, isFalse);
     });
 
     test('sources use BookOrbit\'s names and count what they leave out', () {

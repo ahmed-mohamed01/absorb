@@ -107,6 +107,9 @@ class AppShell extends StatefulWidget {
   /// Switch to a tab by page index (3 is Stats) without needing a context.
   static void switchToTab(int index) => _AppShellState._instance?._navigateTo(index);
 
+  /// Fork: Stats by its tab, or as a page when the tab is hidden.
+  static void openStatsGlobal() => _AppShellState._instance?._openStats();
+
   /// Track when expanded card is opened/closed externally (e.g. chevron tap).
   static void setExpandedOpen(bool open) {
     _AppShellState._instance?._expandedIsOpen = open;

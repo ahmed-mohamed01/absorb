@@ -24,12 +24,13 @@ import 'lyrics_overlay.dart';
 import 'overlay_toast.dart';
 import '../services/ebook_cache.dart';
 import '../services/find_in_ebook.dart';
+import 'fork/player_route.dart';
 import '../main.dart' show colorSourceNotifier, useColorEverywhereNotifier, manualSeedNotifier, manualColorScheme;
 import '../utils/app_platform.dart';
 
 // ─── Custom route: slide-up + fade ────────────────────────────
 
-class ExpandedCardRoute extends PageRoute<void> {
+class ExpandedCardRoute extends ForkPlayerRoute {
   final Widget child;
   ExpandedCardRoute({required this.child});
 
@@ -39,21 +40,7 @@ class ExpandedCardRoute extends PageRoute<void> {
   @override bool get opaque => true;
 
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 350);
-  @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 300);
-
-  @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) => child;
-
-  @override
-  Widget buildTransitions(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) {
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
-    return SlideTransition(
-      position: Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero).animate(curved),
-      child: FadeTransition(opacity: curved, child: child),
-    );
-  }
 }
 
 // ─── Expanded card widget ─────────────────────────────────────
@@ -664,10 +651,13 @@ class _ExpandedCardState extends State<ExpandedCard> {
     }
 
     final player = GestureDetector(
+      // Fork: the player follows a downward swipe and springs on release.
+      onVerticalDragStart: (_) => forkPlayerDragStart(context),
+      onVerticalDragUpdate: (d) => forkPlayerDragUpdate(context, d),
       onVerticalDragEnd: (details) {
-        final vy = details.primaryVelocity ?? 0;
-        if (vy > 300) _dismissExpanded(); // swipe down to collapse
+        if (forkPlayerDragEnd(context, details)) _dismissExpanded(); // swipe down to collapse
       },
+      onVerticalDragCancel: () => forkPlayerDragCancel(context),
       child: Scaffold(
       backgroundColor: cs.surface,
       body: Stack(

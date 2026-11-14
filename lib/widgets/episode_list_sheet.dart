@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'overlay_toast.dart';
 import 'absorb_placement.dart';
@@ -26,6 +25,7 @@ import 'stackable_sheet.dart';
 import 'episode_row.dart';
 import 'action_pill.dart';
 import 'adaptive_modal.dart';
+import 'fork/still_blur.dart';
 export 'episode_detail_sheet.dart';
 
 /// Bottom sheet that shows a podcast's episode list.
@@ -838,8 +838,8 @@ class _EpisodeListSheetState extends State<EpisodeListSheet> {
               child: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, 
                 imageUrl: coverUrl, fit: BoxFit.cover,
                 httpHeaders: lib.mediaHeaders,
-                imageBuilder: (_, p) => ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50, tileMode: TileMode.decal),
+                imageBuilder: (_, p) => StillBlur( // Fork: blurred once, not every frame
+                  sigma: 50, tileMode: TileMode.decal,
                   child: Image(image: p, fit: BoxFit.cover)),
                 placeholder: (_, __) => const SizedBox(),
                 errorWidget: (_, __, ___) => const SizedBox(),

@@ -12,24 +12,12 @@ final _forkSyncPrefetch = Expando<VoidCallback>();
 /// The sync state each open sheet holds, which the Editions card draws from.
 final _forkSyncControllers = Expando<PositionSyncController>();
 
-/// The book sheet's slide: longer than the default 250 ms, so more frames
-/// carry it, and easing into place. Closing is quicker.
-const _forkBookSheetMotion = AnimationStyle(
-  curve: Cubic(0.05, 0.7, 0.1, 1),
-  duration: Duration(milliseconds: 400),
-  reverseDuration: Duration(milliseconds: 280),
-);
-
 /// How long a tap waits for a book before its sheet slides up anyway.
 const _forkOpenWait = Duration(milliseconds: 300);
 
 /// The book the latest tap is getting ready: a second tap on it doesn't open
 /// it twice, and a tap on another book replaces it.
 String? _forkBookOpening;
-
-/// Each cover's accent by its url: palette work done once, and a sheet wears
-/// the colour from its first frame.
-final _forkCoverAccents = <String, Color>{};
 
 /// Opens a book's sheet once it's ready, or at [_forkOpenWait]. A caller may
 /// pop its own route straight after the tap, so the root navigator opens it
@@ -70,19 +58,19 @@ Future<void>? _forkPrepareBookSheet(BuildContext context, String itemId) {
     unawaited(BookStatsService.instance.ensureLoaded(itemId, api, isAdmin: auth.isAdmin));
   }
 
-  ImageProvider cover(String url) => CachedNetworkImageProvider(url, headers: lib.mediaHeaders);
+  // The grid's disk cache, which already holds the tapped card's cover.
+  ImageProvider cover(String url) =>
+      CachedNetworkImageProvider(url, headers: lib.mediaHeaders, cacheManager: CoverCache.instance);
 
   Future<void> warm(String url) async {
     if (!context.mounted) return;
     await precacheImage(cover(url), context, onError: (_, __) {});
   }
 
-  // Only this cover colours the sheet.
+  // Only this cover colours the sheet. CoverAccents keeps it across runs.
   Future<void> warmWithAccent(String url) async {
     await warm(url);
-    if (_forkCoverAccents.containsKey(url)) return;
-    final accent = await coverAccentOffThread(cover(url));
-    if (accent != null) _forkCoverAccents[url] = accent;
+    if (CoverAccents.known(url) == null) await CoverAccents.seed(url, cover(url));
   }
 
   Future<void> covers() async {
@@ -187,17 +175,8 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
   ColorScheme? _forkCachedCoverScheme() {
     if (_item == null) return null;
     final url = _forkPaletteUrl ?? _coverUrl;
-    final accent = url == null ? null : _forkCoverAccents[url];
+    final accent = url == null ? null : CoverAccents.known(url);
     return accent == null ? null : ColorScheme.fromSeed(seedColor: accent, brightness: Theme.of(context).brightness);
-  }
-
-  /// Wears the accent already worked out for [url], if there is one.
-  bool _forkApplyKnownAccent(String url) {
-    final accent = _forkCoverAccents[url];
-    if (accent == null) return false;
-    final scheme = ColorScheme.fromSeed(seedColor: accent, brightness: Theme.of(context).brightness);
-    if (scheme != _rawCoverScheme) setState(() => _rawCoverScheme = scheme);
-    return true;
   }
 
   /// Paints the sheet at once from what the app already holds for this book

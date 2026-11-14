@@ -212,7 +212,6 @@ void main() {
     expect(await c.createReadAloud(), isTrue);
     expect(created, {'epubFileId': 1, 'audioFileIds': [2], 'language': 'en', 'granularity': 'sentence'});
     expect(c.creating, isTrue);
-    expect(c.buttonState, SyncButtonState.building);
     final queued = c.chain.rows.whereType<ChainReadAloudSlotRow>().single;
     expect(queued.variant, ReadAloudSlotVariant.queued);
     expect(queued.cancel?.id, ChainActionId.cancelReadAloud);

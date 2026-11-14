@@ -555,15 +555,6 @@ void main() {
   });
 
   group('helpers', () {
-    test('the button shows a read-aloud being made as building', () {
-      expect(syncButtonState(loaded: false, tone: ChainTone.success), SyncButtonState.loading);
-      expect(syncButtonState(loaded: true, tone: ChainTone.success), SyncButtonState.inSync);
-      expect(syncButtonState(loaded: true, tone: ChainTone.success, creating: true), SyncButtonState.building);
-      expect(syncButtonState(loaded: true, tone: ChainTone.muted, creating: true), SyncButtonState.building);
-      expect(syncButtonState(loaded: true, tone: ChainTone.warning, creating: true), SyncButtonState.checkSync);
-      expect(syncButtonState(loaded: true, tone: ChainTone.destructive), SyncButtonState.needsAttention);
-    });
-
     test('a book language picks the narration language the model knows', () {
       const supported = ['en', 'de', 'fr'];
       expect(readAloudLanguage(supported, 'en-GB', null), 'en');

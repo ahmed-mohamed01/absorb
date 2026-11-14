@@ -754,7 +754,7 @@ class HomeScreenState extends State<HomeScreen>
                   ),
 
                   if (lib.homeDashboard && !lib.isOffline)
-                    SliverToBoxAdapter(child: ForkDashboardWidgetStrip(refreshTick: _dashboardRefreshTick, onOpenBook: (id) => showBookDetailSheet(context, id), onOpenPlayer: AppShell.goToAbsorbingGlobal, onOpenStats: () => AppShell.switchToTab(3), coverUrl: (id) => lib.getCoverUrl(id, width: 120))),
+                    SliverToBoxAdapter(child: ForkDashboardWidgetStrip(refreshTick: _dashboardRefreshTick, onOpenBook: (id) => showBookDetailSheet(context, id), onOpenPlayer: AppShell.goToAbsorbingGlobal, onOpenStats: AppShell.openStatsGlobal, coverUrl: (id) => lib.getCoverUrl(id, width: 120))),
 
                   // (Continue Listening is now rendered in the generic sections loop below)
 

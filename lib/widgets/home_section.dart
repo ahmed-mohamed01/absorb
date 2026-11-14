@@ -85,7 +85,7 @@ class HomeSection extends StatelessWidget {
         !isContinueListening && !effectiveEpisode && !isAuthorSection;
     // Fork: a Dashboard shelf's covers are the Library grid's, tile for tile.
     final ForkDashboardCovers? covers =
-        context.read<LibraryProvider>().homeDashboard && coverCard
+        context.read<LibraryProvider>().homeDashboard && coverCard && !desktop
             ? ForkDashboardCovers.of(context, entities, coverAspectRatio)
             : null;
     // A Library tile's title takes one line. A series card or a stray episode

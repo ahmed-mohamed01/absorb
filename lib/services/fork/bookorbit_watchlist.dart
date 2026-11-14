@@ -1083,8 +1083,6 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
 
 /// What the book sheet and Settings call for watchlist items.
 extension BookOrbitWatchlistActions on BookOrbitApiService {
-  Future<bool> watchlistAvailable() async => await _watchSummary() != null;
-
   /// Null on success, else a short reason to show.
   Future<String?> watchlistRequest(String workId, String format) async {
     final started = DateTime.now();

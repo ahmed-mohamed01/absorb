@@ -114,8 +114,6 @@ class ForkHistoryRead {
     return completedReads >= n ? '${forkHistoryOrdinal(n)} of $completedReads reads' : '${forkHistoryOrdinal(n)} read';
   }
 
-  bool get isReread => (readNumber ?? 1) > 1;
-
   /// "Craig Alanson · Expeditionary Force #8", without what isn't known.
   String get subtitle {
     final series = seriesName == null ? null : '$seriesName${seriesIndex == null ? '' : ' #$seriesIndex'}';

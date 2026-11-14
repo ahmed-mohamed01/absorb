@@ -419,16 +419,6 @@ class PositionSyncController extends ChangeNotifier {
 
   SyncChain get chain => _chain ??= buildSyncChain(snapshot);
 
-  SyncButtonState get buttonState {
-    // A failed first load reads as not syncing, with no dot.
-    if (loaded && info == null) return SyncButtonState.notLinked;
-    return syncButtonState(loaded: loaded, tone: chain.header.tone, creating: creating);
-  }
-
-  String get buttonTooltip => PositionSyncCopy.tooltip(
-      creating && chain.header.tone != ChainTone.info ? readAloudStageLabel(_job?.stage) : chain.header.label,
-  );
-
   /// The building ring's fill: the timing index's progress, or the
   /// read-aloud job's own; null spins.
   double? get buttonProgress {

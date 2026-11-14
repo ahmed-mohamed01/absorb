@@ -55,14 +55,6 @@ String? forkMergedInto(String body) {
   }
 }
 
-/// The last part of a library folder's [path], or [fallback] for a root.
-String forkFolderName(Object? path, String fallback) {
-  for (final part in '${path ?? ''}'.split('/').reversed) {
-    if (part.isNotEmpty) return part;
-  }
-  return fallback;
-}
-
 /// Whether the home screen widget's numbers can be worked out. A failed read
 /// would otherwise come out as zeros over what it was showing.
 bool forkWidgetStatsUsable(Map<String, dynamic>? stats, Object? progress) => stats != null && progress != null;

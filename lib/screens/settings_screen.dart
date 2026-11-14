@@ -366,9 +366,10 @@ class SettingsScreenState extends State<SettingsScreen> {
   bool _bookRequestsOn = false;
 
   ApiService? _inboxApi;
-  // auth.apiService builds a new ApiService on every read, so the inbox is
-  // reloaded when the server or user changes, not when the object does:
-  // comparing objects reloaded it, and rebuilt the screen, on every frame.
+  // Fork: signed out, auth.apiService builds a new ApiService on every read,
+  // so the inbox is reloaded when the server or user changes, not when the
+  // object does: comparing objects reloaded it, and rebuilt the screen, on
+  // every frame.
   String? _inboxFor;
   bool _boNotificationsOn = false;
   int? _boUnread;

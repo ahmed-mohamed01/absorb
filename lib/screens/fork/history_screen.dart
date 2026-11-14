@@ -108,6 +108,13 @@ final forkStatsPane = ValueNotifier<ForkStatsPane>(ForkStatsPane.stats);
 int forkActivityLiveRevision = 0;
 
 /// Stats | Activity | Awards, on BookOrbit above the Stats screen's content.
+/// The back button a pushed Stats page shows above its header, placed as
+/// upstream's Stats pane places it.
+Widget forkStatsBackButton() => Align(
+      alignment: Alignment.centerLeft,
+      child: Transform.translate(offset: const Offset(-12, 0), child: const BackButton()),
+    );
+
 class ForkStatsTabs extends StatelessWidget {
   const ForkStatsTabs({super.key, this.onChanged});
 
@@ -215,10 +222,13 @@ Object? _activityMemoryOwner;
 /// or a year, picked in a pill floating at the bottom. [stats] are the Stats
 /// screen's numbers, which shade the days.
 class ForkActivityView extends StatefulWidget {
-  const ForkActivityView({super.key, required this.stats, required this.tabs, this.onChanged});
+  const ForkActivityView({super.key, required this.stats, required this.tabs, this.onChanged, this.pushed = false});
 
   final Map<String, dynamic> stats;
   final Widget tabs;
+
+  /// Stats was pushed as its own page, so it shows a back button.
+  final bool pushed;
 
   /// Called when a session was changed, so the Stats numbers reload.
   final VoidCallback? onChanged;
@@ -556,6 +566,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
     final busy = _goingDay != null;
 
     final children = <Widget>[
+      if (widget.pushed) forkStatsBackButton(),
       const AbsorbPageHeader(title: 'Your Activity', padding: EdgeInsets.only(top: 12)),
       const SizedBox(height: 24),
       widget.tabs,

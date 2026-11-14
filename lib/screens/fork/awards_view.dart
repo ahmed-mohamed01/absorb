@@ -21,13 +21,13 @@ import '../achievements_screen.dart'
         achievementRarityColor,
         achievementRarityLabel;
 import '../app_shell.dart';
-import 'history_screen.dart' show ForkStatsPane, forkStatsPane;
+import 'history_screen.dart' show ForkStatsPane, forkStatsPane, forkStatsBackButton;
 
 /// Opens the Stats tab on Awards, from anywhere in the app.
 Future<void> forkOpenAwards(BuildContext context) async {
   forkStatsPane.value = ForkStatsPane.awards;
   Navigator.of(context).popUntil((route) => route.isFirst);
-  AppShell.switchToTab(3);
+  AppShell.openStatsGlobal();
 }
 
 // ─── What the view shows, worked out from the catalogue ────────────────
@@ -149,9 +149,12 @@ Future<void> _load(ApiService api, String owner, {bool fresh = false}) {
 /// BookOrbit achievements, the Stats tab's third pane: the latest unlock,
 /// the collection by rarity, what's closest, then every category's medals.
 class ForkAwardsView extends StatefulWidget {
-  const ForkAwardsView({super.key, required this.tabs});
+  const ForkAwardsView({super.key, required this.tabs, this.pushed = false});
 
   final Widget tabs;
+
+  /// Stats was pushed as its own page, so it shows a back button.
+  final bool pushed;
 
   /// Loads Awards in the background, so it opens whole.
   static void prefetch(BuildContext context) {
@@ -246,6 +249,7 @@ class _ForkAwardsViewState extends State<ForkAwardsView> {
     final catalogue = _memory.owner == _owner ? _memory.catalogue : null;
 
     final children = <Widget>[
+      if (widget.pushed) forkStatsBackButton(),
       AbsorbPageHeader(title: l.achievementsTitle, padding: const EdgeInsets.only(top: 12)),
       const SizedBox(height: 24),
       widget.tabs,

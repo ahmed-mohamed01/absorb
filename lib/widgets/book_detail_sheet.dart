@@ -20,7 +20,7 @@ import '../services/bookorbit_mapper.dart';
 import 'absorb_placement.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../services/fork/book_stats_ready.dart';
-import '../services/fork/cover_accent_off_thread.dart';
+import '../services/fork/cover_cache.dart';
 import '../services/fork/theme/theme_store.dart'; // Fork
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
     show ImageRenderMethodForWeb;
@@ -87,6 +87,7 @@ import '../services/fork/watchlist_info.dart';
 import 'fork/watchlist_cover_badges.dart';
 import '../screens/fork/watchlist_release_screen.dart';
 import 'fork/edit_metadata_page.dart';
+import 'fork/cover_flight.dart';
 part 'fork/book_detail_fork.dart';
 part 'fork/book_detail_redesign.dart';
 part 'fork/watchlist_detail.dart';
@@ -105,7 +106,6 @@ void showBookDetailSheet(
     useSafeArea: true,
     initialChildSize: 0.85,
     maxChildSize: 0.95,
-    animationStyle: PlayerSettings.einkMode ? null : _forkBookSheetMotion,
     builder: (ctx, sc) => _BookDetailSheetContent(
       itemId: itemId,
       scrollController: sc,
@@ -683,7 +683,6 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
     }
     _coverSchemeUrl = url;
     final brightness = Theme.of(context).brightness;
-    if (_forkApplyKnownAccent(url)) return;
     final ImageProvider provider;
     if (url.startsWith('/')) {
       provider = FileImage(File(url));
@@ -695,7 +694,6 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
     final known = CoverAccents.known(url);
     if (known != null) {
       debugPrint('[BookDetail] cover accent known: ${known.toARGB32().toRadixString(16)}');
-      _forkCoverAccents[url] = known; // Fork
       _rawCoverScheme = ColorScheme.fromSeed(seedColor: known, brightness: brightness);
       if (mounted) setState(() {});
       return;
@@ -703,7 +701,6 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
     // Fork: CoverAccents reads the cover off the UI thread (cover_accent.dart hook).
     CoverAccents.seed(url, provider).then((seedColor) {
       debugPrint('[BookDetail] cover accent: ${seedColor?.toARGB32().toRadixString(16)}');
-      if (seedColor != null) _forkCoverAccents[url] = seedColor; // Fork
       if (seedColor == null || !mounted) return;
       setState(() => _rawCoverScheme = ColorScheme.fromSeed(
         seedColor: seedColor, brightness: brightness));

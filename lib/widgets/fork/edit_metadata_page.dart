@@ -528,7 +528,7 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
           provider: provider,
           coverSlot: _slot,
         ),
-        headers: api.mediaHeaders,
+        headersFor: (url) => forkCoverHeadersFor(api, url),
         square: _slot == 'audio',
       ),
     );
@@ -1192,7 +1192,7 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
     if (s?.file != null) return Image.file(File(s!.file!), fit: fit);
     return CachedNetworkImage(
       imageUrl: s?.url ?? _api!.getCoverUrl(widget.itemId, width: 400, coverSlot: slot),
-      httpHeaders: _api!.mediaHeaders,
+      httpHeaders: s?.url == null ? _api!.mediaHeaders : forkCoverHeadersFor(_api!, s!.url!),
       fit: fit,
       errorWidget: (_, __, ___) => missing(),
     );
@@ -1786,13 +1786,25 @@ class _ChipsInputState extends State<_ChipsInput> {
   }
 }
 
+/// The account's headers (token and any reverse-proxy secrets) for a cover
+/// [url] on the server itself, none for one elsewhere: a cover search result
+/// the server didn't proxy points at the source's own host. The app's media
+/// proxy adds the token itself, so it needs none either.
+Map<String, String> forkCoverHeadersFor(ApiService api, String url) {
+  final u = Uri.tryParse(url);
+  final base = Uri.tryParse(api.baseUrl);
+  if (u == null || base == null || !u.hasScheme) return const {};
+  final same = u.scheme == base.scheme && u.host == base.host && u.port == base.port;
+  return same ? api.mediaHeaders : const {};
+}
+
 /// Cover search results for the selected slot; returns the picked URL.
 class _CoverSearchSheet extends StatelessWidget {
   final Future<List<String>> search;
-  final Map<String, String> headers;
+  final Map<String, String> Function(String url) headersFor;
   final bool square;
 
-  const _CoverSearchSheet({required this.search, required this.headers, required this.square});
+  const _CoverSearchSheet({required this.search, required this.headersFor, required this.square});
 
   @override
   Widget build(BuildContext context) {
@@ -1824,7 +1836,7 @@ class _CoverSearchSheet extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   child: CachedNetworkImage(
                     imageUrl: urls[i],
-                    httpHeaders: headers,
+                    httpHeaders: headersFor(urls[i]),
                     fit: BoxFit.cover,
                     placeholder: (_, __) => ColoredBox(color: cs.surfaceContainerHigh),
                     errorWidget: (_, __, ___) => ColoredBox(

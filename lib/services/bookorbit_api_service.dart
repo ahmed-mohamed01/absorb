@@ -2316,12 +2316,11 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
 
   /// Up to [maxBooks] of a collection's or scope's books, plus how many it
   /// holds in all.
-  Future<({List<Map<String, dynamic>> books, int total})> _pagedBooks(String path, int maxBooks,
-      {Future<Map<String, dynamic>> Function(int page)? fetch}) async {
+  Future<({List<Map<String, dynamic>> books, int total})> _pagedBooks(String path, int maxBooks) async {
     final books = <Map<String, dynamic>>[];
     var total = 0;
     for (var page = 0; page < 40 && books.length < maxBooks; page++) {
-      final res = fetch != null ? await fetch(page) : await _booksPage(path, page, 100);
+      final res = await _booksPage(path, page, 100);
       final items = (res['items'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>().toList();
       books.addAll(items.map((card) => _cardItem(card)));
       total = (res['total'] as num?)?.toInt() ?? books.length;
@@ -2333,10 +2332,9 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   @override
   Future<List<Map<String, dynamic>>?> collectionBooksPage(String collectionId,
       {required int page, int size = 100}) async {
-    if (collectionId.startsWith(_scopeIdPrefix)) {
-      return _forkScopeItems(collectionId.substring(_scopeIdPrefix.length), page, size);
-    }
-    final path = '/collections/$collectionId/books';
+    final path = collectionId.startsWith(_scopeIdPrefix)
+        ? '/smart-scopes/${collectionId.substring(_scopeIdPrefix.length)}/books'
+        : '/collections/$collectionId/books';
     try {
       final res = await _booksPage(path, page, size);
       return (res['items'] as List<dynamic>? ?? const [])
@@ -2408,7 +2406,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     var books = <Map<String, dynamic>>[];
     int? total;
     try {
-      final paged = await _pagedBooks('/smart-scopes/$id/books/query', maxBooks, fetch: (page) => _forkScopePage(id, page, 100));
+      final paged = await _pagedBooks('/smart-scopes/$id/books', maxBooks);
       books = paged.books;
       total = paged.total;
     } on _BoHttpError catch (e) {
@@ -3069,8 +3067,27 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
 
   @override
   Future<List<BookDockDestination>> bookDockDestinations() async {
+    if (!_uploadCapsLocked) {
+      try {
+        final caps = await _boGet('/uploads/capabilities') as Map<String, dynamic>;
+        if (caps['canUploadToLibrary'] != true) return const [];
+        return _dockDestinations(caps['libraries'], named: true);
+      } on _BoHttpError catch (e) {
+        if (e.status != 403) {
+          debugPrint('[BookOrbit] Book Dock destinations: $e');
+          return const [];
+        }
+        _uploadCapsLocked = true;
+      } catch (e) {
+        debugPrint('[BookOrbit] Book Dock destinations: $e');
+        return const [];
+      }
+    }
+    // The same libraries and folders, from the list every account may
+    // read, with the upload permission checked here instead.
     try {
-      return await _forkDockDestinations();
+      if (!await _can('library_upload')) return const [];
+      return _dockDestinations(await _boGet('/libraries'), named: false);
     } catch (e) {
       debugPrint('[BookOrbit] Book Dock destinations from the library list: $e');
       return const [];
@@ -5099,7 +5116,6 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   Future<void> _forgetListeningStats({Iterable<DateTime> times = const [], bool allWeeks = false}) async {
     void dropNumbers() => _recent.removeWhere((k, _) =>
         k == _key('listening-stats') || k == _key('activity-day-daily') ||
-        k.startsWith(_key('activity-day-')) || k.startsWith(_key('timeline-')) ||
         k.startsWith(_key('stats-route-')) || k.startsWith(_key('year-stats-')));
     dropNumbers();
     await _forkStatsSessionsChanged(times, allWeeks: allWeeks);

@@ -64,7 +64,6 @@ enum AbsDivergedReason { pushOff, pullRefused, stale }
 
 abstract final class PositionSyncCopy {
   static const title = 'Position sync';
-  static String tooltip(String status) => 'Position sync: $status';
 
   static const headerNeedsAttention = 'Needs attention';
   static const headerCheckSync = 'Check sync';
@@ -1656,21 +1655,4 @@ SyncChain buildSyncChain(SyncChainSnapshot input) {
   );
 }
 
-// ─── Sync button ────────────────────────────────────────────
 
-enum SyncButtonState { loading, notLinked, inSync, building, checkSync, needsAttention }
-
-/// The detail page's button, from the chain's header tone. A read-aloud
-/// being created shows the building ring too, though upstream's header
-/// leaves it out.
-SyncButtonState syncButtonState({required bool loaded, required ChainTone tone, bool creating = false}) {
-  if (!loaded) return SyncButtonState.loading;
-  return switch (tone) {
-    ChainTone.destructive => SyncButtonState.needsAttention,
-    ChainTone.warning => SyncButtonState.checkSync,
-    ChainTone.info => SyncButtonState.building,
-    _ when creating => SyncButtonState.building,
-    ChainTone.muted => SyncButtonState.notLinked,
-    ChainTone.success => SyncButtonState.inSync,
-  };
-}

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -25,6 +24,7 @@ import 'stackable_sheet.dart';
 import 'episode_list_sheet.dart';
 import '../utils/duration_format.dart';
 import '../utils/app_platform.dart';
+import 'fork/still_blur.dart';
 
 class EpisodeDetailSheet extends StatefulWidget {
   static final Set<String> _openEpisodeKeys = <String>{};
@@ -527,8 +527,8 @@ class _EpisodeDetailSheetState extends State<EpisodeDetailSheet> {
             child: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, 
               imageUrl: coverUrl, fit: BoxFit.cover,
               httpHeaders: lib.mediaHeaders,
-              imageBuilder: (_, p) => ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50, tileMode: TileMode.decal),
+              imageBuilder: (_, p) => StillBlur( // Fork: blurred once, not every frame
+                sigma: 50, tileMode: TileMode.decal,
                 child: Image(image: p, fit: BoxFit.cover)),
               placeholder: (_, __) => const SizedBox(),
               errorWidget: (_, __, ___) => const SizedBox(),

@@ -66,44 +66,6 @@ extension ForkOpenRoutes on BookOrbitApiService {
     }
   }
 
-  /// One page of a Smart Scope's books. BookOrbit's GET route is a wrapper
-  /// around this query.
-  Future<Map<String, dynamic>> _forkScopePage(String scopeId, int page, int size) async =>
-      await _boPost('/smart-scopes/$scopeId/books/query', {
-            'sort': const <Object>[],
-            'pagination': {'page': page, 'size': size},
-          })
-          as Map<String, dynamic>;
-
-  Future<List<Map<String, dynamic>>?> _forkScopeItems(String scopeId, int page, int size) async {
-    try {
-      final res = await _forkScopePage(scopeId, page, size);
-      return (res['items'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map((card) => _cardItem(card))
-          .toList();
-    } catch (e) {
-      debugPrint('[BookOrbit] Smart Scope $scopeId page $page failed: $e');
-      return null;
-    }
-  }
-
-  /// Where a Book Dock file can go, from the libraries this account can see.
-  Future<List<BookDockDestination>> _forkDockDestinations() async {
-    if (!await _can('library_upload')) return const [];
-    final raw = await _boGet('/libraries') as List<dynamic>;
-    return [
-      for (final lib in raw.whereType<Map>())
-        for (final folder in (lib['folders'] as List<dynamic>? ?? const []).whereType<Map>())
-          BookDockDestination(
-            libraryId: '${lib['id']}',
-            libraryName: '${lib['name'] ?? ''}',
-            folderId: '${folder['id']}',
-            folderName: forkFolderName(folder['path'], '${lib['name'] ?? ''}'),
-          ),
-    ];
-  }
-
   // Activity keys are invalidated for the days and weeks a session changes.
 
   /// BookOrbit's time per account day. Unlike `reading-heatmap`, which stops at

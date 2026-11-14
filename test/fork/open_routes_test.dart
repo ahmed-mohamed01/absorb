@@ -270,7 +270,6 @@ void main() {
       expect(page, hasLength(1));
       expect(s.calledGuarded, isFalse);
       expect(s.bodies.last, {
-        'sort': <Object>[],
         'pagination': {'page': 2, 'size': 100},
       });
     });
@@ -356,11 +355,14 @@ void main() {
             ],
           },
         ];
-      final out = await _api(s).bookDockDestinations();
-      expect(s.calledGuarded, isFalse);
+      final api = _api(s);
+      final out = await api.bookDockDestinations();
       expect(out.single.libraryName, 'Audio');
       expect(out.single.folderId, '8');
       expect(out.single.folderName, 'audio');
+      // Upstream's flow: the guarded capabilities route is tried once a run.
+      await api.bookDockDestinations();
+      expect(s.count('GET /uploads/capabilities'), 1);
     });
 
     test('a folder at a root takes the library name, not a blank', () async {
