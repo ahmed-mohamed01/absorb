@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -13,7 +15,9 @@ import '../services/api_service.dart'; // Fork: BookOrbit cache invalidation.
 import '../services/device_time_zone.dart';
 import '../services/scoped_prefs.dart';
 import '../services/user_account_service.dart';
+import '../utils/desktop_workspace.dart';
 import '../widgets/absorb_page_header.dart';
+import '../widgets/adaptive_modal.dart';
 import '../widgets/finished_books_this_year_sheet.dart';
 import '../widgets/book_detail_sheet.dart';
 import '../widgets/stats_charts.dart';
@@ -763,41 +767,102 @@ class _StatsScreenState extends State<StatsScreen>
       ..._defaultSectionOrder.where((id) => !_statsOrder.contains(id)),
     ];
 
-    // Fork: session rows are created only as they scroll into view.
-    final children = <Widget>[
-      AbsorbPageHeader(
-        title: l.statsTitle,
-        padding: const EdgeInsets.only(top: 12),
-      ),
-      const SizedBox(height: 24),
-      if (bo != null) const ForkStatsTabs(),
-      if (bo != null) _mediaPicker(cs, tt, l, bo),
-      for (final id in order)
-        if (!_statsHidden.contains(id)) ...sections[id]!,
-      if (_sessions.isNotEmpty) ...[
-        _sectionTitle(tt, cs, l.statsRecentSessions),
-        const SizedBox(height: 10),
-      ],
-    ];
-    return ListView.builder(
-      controller: _scrollController,
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bo != null ? 32 + forkStatsMediaPillClearance : 32),
-      itemCount: children.length + _sessions.length + (_isLoadingMoreSessions ? 1 : 0),
-      itemBuilder: (_, index) {
-        if (index < children.length) return children[index];
-        final sessionIndex = index - children.length;
-        if (sessionIndex < _sessions.length) return _buildSession(_sessions[sessionIndex]);
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Center(
-            child: SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: cs.onSurface.withValues(alpha: 0.24)),
-            ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 900;
+        final desktopWorkspace = isDesktopWorkspace(context);
+        final horizontalPadding = isWide ? 32.0 : 20.0;
+        // Fork: session rows are created only as they scroll into view.
+        final children = <Widget>[
+          AbsorbPageHeader(
+            title: l.statsTitle,
+            showBranding: !desktopWorkspace,
+            padding: EdgeInsets.only(top: isWide ? 24 : 12),
           ),
+          const SizedBox(height: 24),
+          if (bo != null) const ForkStatsTabs(),
+          if (bo != null) _mediaPicker(cs, tt, l, bo),
+          for (final id in order)
+            if (!_statsHidden.contains(id)) ...sections[id]!,
+          if (_sessions.isNotEmpty) ...[
+            _sectionTitle(tt, cs, l.statsRecentSessions),
+            const SizedBox(height: 10),
+          ],
+        ];
+        Widget column(Widget child) => isWide
+            ? Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1180),
+                  child: child,
+                ),
+              )
+            : child;
+        return ListView.builder(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding,
+              bo != null ? 32 + forkStatsMediaPillClearance : 32),
+          itemCount: children.length + _sessions.length + (_isLoadingMoreSessions ? 1 : 0),
+          itemBuilder: (_, index) {
+            if (index < children.length) return column(children[index]);
+            final sessionIndex = index - children.length;
+            if (sessionIndex < _sessions.length) return column(_buildSession(_sessions[sessionIndex]));
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: cs.onSurface.withValues(alpha: 0.24)),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _responsiveStatsGrid(List<Widget> cards) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 1080
+            ? 4
+            : constraints.maxWidth >= 900
+                ? 3
+                : 2;
+        const spacing = 12.0;
+        final cardWidth =
+            (constraints.maxWidth - (spacing * (columns - 1))) / columns;
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            for (final card in cards)
+              SizedBox(width: cardWidth, child: card),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _responsiveTwoColumnList(List<Widget> cards) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 900) {
+          return Column(children: cards);
+        }
+        const spacing = 12.0;
+        final cardWidth = (constraints.maxWidth - spacing) / 2;
+        return Wrap(
+          spacing: spacing,
+          children: [
+            for (final card in cards)
+              SizedBox(width: cardWidth, child: card),
+          ],
         );
       },
     );
@@ -2109,10 +2174,12 @@ class _StatsScreenState extends State<StatsScreen>
       if (await forkOpenHistoryDay(context, day, stats: _stats) && mounted) await _loadStats();
       return;
     }
-    final changed = await showModalBottomSheet<bool>(
+    final changed = await showAdaptiveActionMenu<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      desktopWidth: 520,
+      desktopScrollWrap: false,
       builder: (_) => DaySessionsSheet(
         initialDate: day,
         loadSessions: _loadSessionsForDay,
@@ -2132,10 +2199,12 @@ class _StatsScreenState extends State<StatsScreen>
     Map<String, dynamic> s, {
     bool refreshStats = true,
   }) async {
-    final changed = await showModalBottomSheet<bool>(
+    final changed = await showAdaptiveActionMenu<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      desktopWidth: 520,
+      desktopScrollWrap: false,
       builder: (_) => SessionDetailsSheet(session: s),
     );
     if (changed == true && mounted && refreshStats) {
@@ -2831,6 +2900,7 @@ class SessionDetailsSheetState extends State<SessionDetailsSheet> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
+    final desktopMode = ModalSurface.isDesktopOf(context);
     final s = widget.session;
 
     final meta = s['mediaMetadata'] as Map<String, dynamic>? ?? {};
@@ -2872,7 +2942,7 @@ class SessionDetailsSheetState extends State<SessionDetailsSheet> {
     final lib = context.read<LibraryProvider>();
     final coverUrl = itemId != null ? lib.getCoverUrl(itemId) : null;
 
-    return DraggableScrollableSheet(
+    return AdaptiveDraggableScrollableSheet(
       initialChildSize: 0.7,
       minChildSize: 0.4,
       maxChildSize: 0.95,
@@ -2881,20 +2951,37 @@ class SessionDetailsSheetState extends State<SessionDetailsSheet> {
         return Container(
           decoration: BoxDecoration(
             color: cs.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius: desktopMode
+                ? BorderRadius.zero
+                : const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 4),
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: cs.onSurface.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(2),
+            if (desktopMode)
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                  child: IconButton(
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).closeButtonTooltip,
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 4),
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: cs.onSurface.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
             Expanded(
               child: ListView(
                 controller: scrollController,
@@ -2912,7 +2999,7 @@ class SessionDetailsSheetState extends State<SessionDetailsSheet> {
                         height: 88,
                         color: cs.onSurface.withValues(alpha: 0.06),
                         child: coverUrl != null
-                            ? CachedNetworkImage(
+                            ? CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, 
                                 imageUrl: coverUrl,
                                 fit: BoxFit.cover,
                                 errorWidget: (_, __, ___) => Icon(
