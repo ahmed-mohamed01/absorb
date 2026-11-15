@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../l10n/app_localizations.dart';
 import '../services/wording.dart';
 import '../services/fork/library_flow.dart';
+import '../services/fork/fork_links.dart';
 
 class SettingSearchEntry {
   final String sectionId;    // exact string passed to _keyFor(...)
@@ -44,6 +45,7 @@ List<SettingSearchEntry> settingsSearchEntries(BuildContext context) {
     SettingSearchEntry('Customize Stats', l.settingsCustomizeStats, l.statsSectionsTitle, [l.dragToReorderTapEye]),
 
     // ── Absorbing Cards ──
+    if (AppPlatform.lacksPhonePlugins) // Fork
     SettingSearchEntry('Absorbing Cards', w.sectionAbsorbingCards, l.fullScreenPlayer, [l.fullScreenPlayerOnSubtitle, l.fullScreenPlayerOffSubtitle]),
     SettingSearchEntry('Absorbing Cards', w.sectionAbsorbingCards, l.coverPlayPause, [l.coverPlayPauseOnSubtitle, l.coverPlayPauseOffSubtitle]),
     SettingSearchEntry('Absorbing Cards', w.sectionAbsorbingCards, l.cardBackground, [l.cardBackgroundBlurred, l.cardBackgroundGradient, l.off]),
@@ -152,7 +154,9 @@ List<SettingSearchEntry> settingsSearchEntries(BuildContext context) {
     // ── Issues & Support ──
     SettingSearchEntry('Issues & Support', l.sectionIssuesAndSupport, l.showTipsAgain, [l.showTipsAgainSubtitle]),
     SettingSearchEntry('Issues & Support', l.sectionIssuesAndSupport, l.bugsAndFeatureRequests, [l.bugsAndFeatureRequestsSubtitle]),
+    if (forkShowUpstreamSupport) // Fork
     SettingSearchEntry('Issues & Support', l.sectionIssuesAndSupport, l.joinDiscord, [l.joinDiscordSubtitle]),
+    if (forkShowUpstreamSupport) // Fork
     SettingSearchEntry('Issues & Support', l.sectionIssuesAndSupport, l.contact, [l.contactSubtitle]),
     SettingSearchEntry('Issues & Support', l.sectionIssuesAndSupport, l.enableLogging, [l.enableLoggingOnSubtitle, l.enableLoggingOffSubtitle]),
     SettingSearchEntry('Issues & Support', l.sectionIssuesAndSupport, l.sendLogs, [l.sendLogsSubtitle]),

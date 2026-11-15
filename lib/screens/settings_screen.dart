@@ -76,6 +76,7 @@ import '../widgets/fork/home_menu.dart' show forkHomeMenu; // Fork
 import '../widgets/fork/server_admin_row.dart'; // Fork
 import '../widgets/fork/fork_settings_screen.dart';
 import '../services/fork/library_flow.dart';
+import '../services/fork/fork_links.dart';
 
 class _SettingsSectionDestination {
   final String id;
@@ -1776,6 +1777,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                 onChanged: (v) => Navigator.pop(ctx, v),
                 title: Text(_languageDisplayName(code, l)),
               ),
+            if (!forkShowUpstreamSupport) const SizedBox(height: 16) else // Fork
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               child: InkWell(
@@ -2896,6 +2898,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                   isExpanded: _expandedSection == 'Absorbing Cards',
                   onExpansionChanged: (v) => _onSectionExpanded('Absorbing Cards', v),
                   children: [
+                    if (AppPlatform.lacksPhonePlugins) ...[ // Fork: does nothing on phones, which have no Absorbing page
                     SwitchListTile(
                       title: Text(l.fullScreenPlayer),
                       subtitle: Text(
@@ -2908,6 +2911,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                       } : null,
                     ),
                     const Divider(height: 1, indent: 16, endIndent: 16),
+                    ], // Fork
                     SwitchListTile(
                       title: Text(l.coverPlayPause),
                       subtitle: Text(
@@ -4810,9 +4814,10 @@ class SettingsScreenState extends State<SettingsScreen> {
                       trailing: Icon(Icons.open_in_new_rounded,
                           size: 18, color: cs.onSurfaceVariant),
                       onTap: () => launchUrl(
-                          Uri.parse('https://github.com/pounat/absorb/issues'),
+                          Uri.parse(forkIssuesUrl), // Fork
                           mode: LaunchMode.externalApplication),
                     ),
+                    if (forkShowUpstreamSupport) ...[ // Fork
                     const Divider(height: 1, indent: 16, endIndent: 16),
                     ListTile(
                       leading: Icon(Icons.discord, color: cs.onSurfaceVariant),
@@ -4838,6 +4843,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                         );
                       },
                     ),
+                    ], // Fork
                     const Divider(height: 1, indent: 16, endIndent: 16),
                     SwitchListTile(
                       title: Text(l.enableLogging),
@@ -5086,6 +5092,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 16),
 
                 // ── Support the Dev ──
+                if (forkShowUpstreamSupport) ...[ // Fork
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Column(
@@ -5115,6 +5122,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                 ),
 
                 const SizedBox(height: 16),
+                ], // Fork
 
                 // ── Backup and sync ──
                 Padding(
