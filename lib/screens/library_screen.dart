@@ -18,7 +18,6 @@ import '../services/audio_player_service.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/library_picker_sheet.dart';
 import '../widgets/fork/library_icon.dart'; // Fork
-import '../widgets/fork/nav_player_button.dart' show forkNavPlayerClearance; // Fork
 import '../widgets/library_search_results.dart';
 import '../widgets/podcast_episode_feed.dart';
 import '../main.dart' show flatNotifier, gradientIntensityNotifier;
@@ -3144,7 +3143,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 12 + forkNavPlayerClearance(), // Fork
+                    bottom: 12,
                     child: ValueListenableBuilder<double>(
                       valueListenable: _revealDriver.notifier,
                       // Translate only; skip the Opacity saveLayer that was
@@ -3167,7 +3166,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 12 + forkNavPlayerClearance(), // Fork
+                    bottom: 12,
                     child: ValueListenableBuilder<double>(
                       valueListenable: _revealDriver.notifier,
                       builder: (_, reveal, child) {

@@ -1,117 +1,70 @@
 part of '../app_shell.dart';
 
-// Fork: phones have no Absorbing tab. Its nav slot is `ForkNavPlayerButton`,
-// a button into the full player, which grows out of it and shrinks back
+// Fork: phones have no Absorbing tab. `ForkMiniPlayer`, a card above the
+// nav bar, opens the full player, which grows out of it and shrinks back
 // into it. Everything that used to switch to the Absorbing tab opens the
 // player instead. The Absorbing page itself (`AbsorbingScreen`) is
 // untouched upstream code; it is only built, out of sight, to show its
 // queue sheet. Desktop keeps the tab. See FORK_NOTES.md, "Hidden upstream
 // UI", for what to watch in upstream syncs.
 
-/// Whether the shell hides the Absorbing tab behind the player button.
+/// Whether the shell hides the Absorbing tab behind the mini player.
 bool get _forkPlayerTab => !AppPlatform.lacksPhonePlugins;
 
-/// The nav bar's player button (one shell at a time).
-final _forkNavPlayerKey = GlobalKey();
+/// The mini player (one shell at a time).
+final _forkMiniPlayerKey = GlobalKey();
+
+/// Set while a swipe up on the card hands over to the player: where the
+/// swipe left the morph and its speed, for the route it opens.
+(double, double)? _forkOpenAt;
 
 extension _ForkPlayerTab on _AppShellState {
-  /// The phone shell with `ForkNavPlayerButton` raised over the nav bar's
-  /// Absorbing icon, the tab's label left under it. It is laid over the
-  /// whole shell, not put in the bar, because the bar clips what pokes out
-  /// of it and a destination's icon takes taps only inside 24 dp. It rides
-  /// with the bar when scrolling hides it. With nothing to open it draws
-  /// nothing and the bar's own icon shows.
-  Widget _forkWithPlayerButton(Widget scaffold) {
-    if (!_forkPlayerTab) return scaffold;
-    final podcastsShown = _podcastsShown(context.read<LibraryProvider>());
-    final tabs = _destTabs(podcastsShown);
-    final slot = tabs.indexOf('absorbing');
-    if (slot < 0) return scaffold;
-    final mq = MediaQuery.of(context);
-    final landscape =
-        mq.size.shortestSide < 600 && mq.orientation == Orientation.landscape;
-    // Where the bar draws the icon: its 32 dp indicator sits centred with
-    // the label under it, or alone in the short landscape bar.
-    final barH = landscape
-        ? 56.0
-        : (NavigationBarTheme.of(context).height ?? 80.0);
-    final iconBottom = landscape ? barH / 2 + 16 : (barH - 52) / 2 + 32;
-    final inset = mq.padding.bottom;
-    final w = mq.size.width / tabs.length;
-    const box = 160.0;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        scaffold,
-        Positioned(
-          left: w * slot + w / 2 - box / 2,
-          width: box,
-          height: box,
-          bottom: inset + barH - iconBottom - 2,
-          child: AnimatedBuilder(
-            animation: _navBarAnimController,
-            builder: (context, child) {
-              final shown = _navBarAnimController.value;
-              if (shown < 0.02) return const SizedBox.shrink();
-              return Transform.translate(
-                offset: Offset(0, (1 - shown) * (barH + inset + 40)),
-                child: child,
-              );
-            },
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: ForkNavPlayerButton(
-                coverKey: _forkNavPlayerKey,
-                frontItem: _frontAbsorbingItem,
-                coverSide: landscape ? 40 : 60,
-                onOpen: () => unawaited(_forkOpenPlayer()),
-                onPlayPause: () => _runNavHoldAction('playPause'),
-                onLongPress: () {
-                  HapticFeedback.mediumImpact();
-                  unawaited(_runNavHold('absorbing'));
-                },
-              ),
-            ),
-          ),
-        ),
-      ],
+  /// The phone nav bar with `ForkMiniPlayer` on top of it. The pair is the
+  /// Scaffold's bottom bar, so pages (and their floating switchers) end
+  /// above the card. Both slide away and back whole on scroll
+  /// (`ForkBottomLayers`), the card over the bar.
+  Widget _forkWithMiniPlayer(Widget nav) {
+    if (!_forkPlayerTab) return nav;
+    return ForkBottomLayers(
+      shown: _navBarAnimController,
+      card: ForkMiniPlayer(
+        key: _forkMiniPlayerKey,
+        frontItem: _frontAbsorbingItem,
+        onOpen: () => unawaited(_forkOpenPlayer()),
+        onPlayPause: () => _runNavHoldAction('playPause'),
+        canOpen: () =>
+            !_expandedIsOpen &&
+            _navBarAnimController.value >= 0.99 &&
+            !PlayerSettings.einkMode,
+        onOpenAt: (at, velocity) {
+          _forkOpenAt = (at, velocity);
+          unawaited(_forkOpenPlayer());
+          _forkOpenAt = null;
+        },
+      ),
+
+      nav: nav,
     );
   }
 
-  /// The player button's centre as an alignment on the screen, or null when
-  /// the nav bar isn't showing it.
-  Alignment? _forkNavPlayerOrigin() {
-    if (!_forkPlayerTab) return null;
-    final box = _forkNavPlayerKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    final screen = MediaQuery.sizeOf(context);
-    if (screen.isEmpty) return null;
-    final c = box.localToGlobal(box.size.center(Offset.zero));
-    // A nav bar slid away by scrolling leaves its button below the screen.
-    if (c.dy > screen.height) return null;
-    return Alignment(
-      (c.dx / screen.width) * 2 - 1,
-      (c.dy / screen.height) * 2 - 1,
-    );
+  /// The card the player morphs from, while it is on screen.
+  ForkPlayerAnchor? _forkMiniPlayerAnchor() {
+    if (!_forkPlayerTab || _navBarAnimController.value < 0.99) return null;
+    return forkMiniPlayerAnchor(_forkMiniPlayerKey);
   }
 
-  /// The player's route: from the nav button, with the queue in More.
-  PageRoute<void> _forkPlayerRoute(Map<String, dynamic> item) =>
-      ForkExpandedCardRoute(
-        collapseOrigin: _forkNavPlayerOrigin(),
-        child: ExpandedCard(
-          item: item,
-          player: _player,
-          onManageQueue: _forkPlayerTab ? _forkOpenQueueManager : null,
-        ),
-      );
-
-  /// A tap on the nav slot that is the player button opens the player
-  /// instead of a page. Returns whether it did.
-  bool _forkOpensPlayer(int page) {
-    if (page != 2 || !_forkPlayerTab) return false;
-    unawaited(_forkOpenPlayer());
-    return true;
+  /// The player's route: from the mini player, with the queue in More.
+  PageRoute<void> _forkPlayerRoute(Map<String, dynamic> item) {
+    return ForkExpandedCardRoute(
+      collapseFrom: _forkPlayerTab ? _forkMiniPlayerAnchor : null,
+      openAt: _forkOpenAt?.$1,
+      openVelocity: _forkOpenAt?.$2 ?? 0,
+      child: ExpandedCard(
+        item: item,
+        player: _player,
+        onManageQueue: _forkPlayerTab ? _forkOpenQueueManager : null,
+      ),
+    );
   }
 
   /// Opens the full player: the loaded book's or, with nothing loaded, the
@@ -124,6 +77,16 @@ extension _ForkPlayerTab on _AppShellState {
   /// opens nothing (a caller like adding an account starts no playback).
   Future<void> _forkOpenPlayer({bool waitForBook = false}) async {
     if (!mounted || _expandedIsOpen) return;
+    final castItem = _forkCastItem();
+    if (castItem != null) {
+      // Casting stops the local player; the card and the player follow the
+      // cast. Upstream's own switch to Absorbing when a cast starts only
+      // keeps it in front, as the Absorbing page did.
+      final key = castItem.remove('_forkKey') as String;
+      context.read<LibraryProvider>().moveAbsorbingToFront(key);
+      if (waitForBook) return;
+      return _forkPushPlayer(castItem);
+    }
     if (waitForBook) {
       await _forkPlaybackSettled();
       if (!mounted || _expandedIsOpen || !_player.hasBook) return;
@@ -143,14 +106,49 @@ extension _ForkPlayerTab on _AppShellState {
       );
       return;
     }
+    await _forkPushPlayer(front);
+  }
+
+  Future<void> _forkPushPlayer(Map<String, dynamic> item) async {
     _expandedIsOpen = true;
     _syncPlayerOnScreen();
     await Navigator.of(
       context,
       rootNavigator: true,
-    ).push(_forkPlayerRoute(front));
+    ).push(_forkPlayerRoute(item));
     _expandedIsOpen = false;
     _syncPlayerOnScreen();
+  }
+
+  /// The item being cast, as the Absorbing list holds it or made from the
+  /// cast's own details, with its list key under `_forkKey`; null when not
+  /// casting.
+  Map<String, dynamic>? _forkCastItem() {
+    final id = _cast.castingItemId;
+    if (!_cast.isCasting || id == null) return null;
+    final ep = _cast.castingEpisodeId;
+    final key = ep != null ? '$id-$ep' : id;
+    final cached = context.read<LibraryProvider>().absorbingItemCache[key];
+    return {
+      ...?cached,
+      if (cached == null) ...{
+        'id': id,
+        'media': {
+          'metadata': {
+            'title': _cast.castingTitle ?? '',
+            'authorName': _cast.castingAuthor ?? '',
+          },
+          'duration': _cast.castingDuration,
+        },
+        if (ep != null)
+          'recentEpisode': {
+            'id': ep,
+            'title': _cast.castingTitle,
+            'duration': _cast.castingDuration,
+          },
+      },
+      '_forkKey': key,
+    };
   }
 
   /// Waits for playback a caller is starting: until a new book finishes
@@ -179,6 +177,18 @@ extension _ForkPlayerTab on _AppShellState {
     await settled.future.timeout(const Duration(seconds: 8), onTimeout: () {});
     grace.cancel();
     _player.removeListener(onChange);
+  }
+
+  /// Keeps the book just loaded at the front of the Absorbing list, as the
+  /// Absorbing page did while it was showing; the mini player falls back to
+  /// that front item when nothing is loaded.
+  void _forkKeepPlayingInFront() {
+    final id = _player.currentItemId;
+    if (id == null || !_player.hasBook) return;
+    final ep = _player.currentEpisodeId;
+    context.read<LibraryProvider>().moveAbsorbingToFront(
+      ep != null ? '$id-$ep' : id,
+    );
   }
 
   /// Opens the queue sheet. It lives on the Absorbing page, which phones

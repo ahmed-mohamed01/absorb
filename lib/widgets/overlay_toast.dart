@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'fork/mini_player.dart' show forkToastLift;
 
 OverlayEntry? _currentToast;
 
@@ -110,7 +111,7 @@ class _LiveToast extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Positioned(
-      bottom: MediaQuery.of(context).viewInsets.bottom + 100,
+      bottom: MediaQuery.of(context).viewInsets.bottom + 100 + forkToastLift(), // Fork: clears the mini player
       left: 32,
       right: 32,
       child: Center(
@@ -196,7 +197,7 @@ class _AnimatedToastState extends State<_AnimatedToast>
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Positioned(
-      bottom: MediaQuery.of(context).viewInsets.bottom + 100,
+      bottom: MediaQuery.of(context).viewInsets.bottom + 100 + forkToastLift(), // Fork: clears the mini player
       left: 32,
       right: 32,
       child: FadeTransition(

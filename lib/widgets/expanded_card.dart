@@ -831,7 +831,7 @@ class _ExpandedCardState extends State<ExpandedCard> {
                                       _startPlayback();
                                     }
                                   } : null,
-                                  child: Container(
+                                  child: Container(key: forkPlayerCoverKey(context), // Fork: the mini player's cover lands here
                                   width: coverW,
                                   height: coverH,
                                   decoration: BoxDecoration(

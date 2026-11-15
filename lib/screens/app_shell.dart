@@ -66,7 +66,7 @@ import '../services/wording.dart';
 import '../services/android_auto_service.dart';
 import '../services/carplay_service.dart';
 import '../widgets/expanded_card.dart';
-import '../widgets/fork/nav_player_button.dart'; // Fork
+import '../widgets/fork/mini_player.dart'; // Fork
 import '../widgets/fork/home_edit.dart'; // Fork
 import '../widgets/desktop_account_button.dart';
 import '../widgets/desktop_collapsible_sidebar.dart';
@@ -679,7 +679,7 @@ class _AppShellState extends State<AppShell>
         'home',
         'library',
         if (podcastsShown) 'podcasts',
-        'absorbing',
+        if (!_forkPlayerTab) 'absorbing', // Fork: no Absorbing tab on phones
         if (_statsTabShown) 'stats',
         'settings',
       ];
@@ -858,6 +858,7 @@ class _AppShellState extends State<AppShell>
     _lastItemId = itemId;
 
     if (itemChanged || newBook) _deriveCoverScheme();
+    if (itemChanged && _forkPlayerTab) _forkKeepPlayingInFront(); // Fork
 
     if ((newBook || playStarted || itemChanged) && !_expandedIsOpen) {
       _maybeAutoExpand();
@@ -1134,7 +1135,7 @@ class _AppShellState extends State<AppShell>
                   allowPinnedSidebar: desktopRequested &&
                       usesExtendedDesktopSidebar(workspaceTier),
                 )
-              : _kForkShellLayout ? _forkWithPlayerButton(Scaffold(body: _buildPageStack(context), bottomNavigationBar: _buildBottomNav(context))) : // Fork
+              : _kForkShellLayout ? Scaffold(body: _buildPageStack(context), bottomNavigationBar: _forkWithMiniPlayer(_buildBottomNav(context))) : // Fork
               Scaffold(
                   body: _buildPageStack(context),
                   bottomNavigationBar: _buildBottomNav(context),
@@ -1698,7 +1699,6 @@ class _AppShellState extends State<AppShell>
     if (!await _preparePaneForNavigation()) return;
     final lib = context.read<LibraryProvider>();
     final page = _pageForDest(dest, podcastsShown);
-    if (_forkOpensPlayer(page)) return; // Fork
     if (page == 1 &&
         _currentIndex == 1 &&
         dest == _selectedDest(lib, podcastsShown) &&
@@ -1766,7 +1766,7 @@ class _AppShellState extends State<AppShell>
     final podcastsShown = _podcastsShown(lib);
     final destinations = _buildDestinations(context, podcastsShown);
     return SizeTransition(
-      sizeFactor: _navBarAnimController,
+      sizeFactor: _forkPlayerTab ? kAlwaysCompleteAnimation : _navBarAnimController, // Fork: ForkBottomLayers slides it
       axisAlignment: 1.0,
       // NavigationBar has no per-destination long-press, so map the press x
       // to a destination slot. Plain taps pass through untouched.
@@ -2488,6 +2488,7 @@ class _AppShellState extends State<AppShell>
           label: l.appShellPodcastsTab,
           tooltip: '',
         ),
+      if (!_forkPlayerTab) // Fork: no Absorbing tab on phones
       NavigationDestination(
         icon: const _AnimatedWaveIcon(size: 24, active: false),
         selectedIcon: const _AnimatedWaveIcon(size: 24, active: true),

@@ -1473,7 +1473,7 @@ class PlayerSettings {
   static Future<void> setSnappyTransitions(bool value) =>
       _set('snappyTransitions', value);
 
-  static Future<bool> getClassicWording() => _get('classicWording', false);
+  static Future<bool> getClassicWording() => _get('classicWording', true); // Fork: plain wording by default
   static Future<void> setClassicWording(bool value) =>
       _set('classicWording', value);
 

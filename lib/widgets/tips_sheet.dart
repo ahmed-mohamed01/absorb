@@ -103,6 +103,7 @@ void showTipsSheet(BuildContext context) {
               title: l.tipsSheetSeriesNavigationTitle,
               desc: l.tipsSheetSeriesNavigationDesc,
             ),
+            if (AppPlatform.lacksPhonePlugins) // Fork: phones have no card swiper
             _tipCard(cs, tt,
               icon: Icons.swipe_rounded,
               title: l.tipsSheetSwipeBetweenBooksTitle,

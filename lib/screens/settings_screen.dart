@@ -837,7 +837,7 @@ class SettingsScreenState extends State<SettingsScreen> {
     final validIds = ids.toSet();
     final podcastTab = await PlayerSettings.getPodcastTabEnabled();
     final tabs = navHoldTabs
-        .where((t) => t != 'podcasts' || podcastTab)
+        .where((t) => (t != 'podcasts' || podcastTab) && (t != 'absorbing' || AppPlatform.lacksPhonePlugins)) // Fork: phones have no Absorbing slot
         .toList();
     final chosen = <String, String?>{};
     for (final tab in tabs) {
@@ -2492,7 +2492,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                               segments: [
                                 ButtonSegment(value: 0, label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.startScreenHome, maxLines: 1))),
                                 ButtonSegment(value: 1, label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.startScreenLibrary, maxLines: 1))),
-                                if (AppPlatform.lacksPhonePlugins) // Fork: phones have no Absorbing page; its nav slot opens the player
+                                if (AppPlatform.lacksPhonePlugins) // Fork: phones have no Absorbing page; the mini player opens the player
                                 ButtonSegment(value: 2, label: FittedBox(fit: BoxFit.scaleDown, child: Text(Wording.of(context).startScreenAbsorb, maxLines: 1))),
                                 if (_statsTabShown)
                                   ButtonSegment(value: 3, label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.startScreenStats, maxLines: 1))),
@@ -2896,6 +2896,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                   isExpanded: _expandedSection == 'Absorbing Cards',
                   onExpansionChanged: (v) => _onSectionExpanded('Absorbing Cards', v),
                   children: [
+                    if (AppPlatform.lacksPhonePlugins) // Fork: phones always open the full player (mini player)
                     SwitchListTile(
                       title: Text(l.fullScreenPlayer),
                       subtitle: Text(
@@ -2907,6 +2908,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                         PlayerSettings.setFullScreenPlayer(v);
                       } : null,
                     ),
+                    if (AppPlatform.lacksPhonePlugins) // Fork: with the switch above
                     const Divider(height: 1, indent: 16, endIndent: 16),
                     SwitchListTile(
                       title: Text(l.coverPlayPause),
