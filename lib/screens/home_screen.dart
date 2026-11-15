@@ -1479,6 +1479,7 @@ class _ContinueListeningCardState extends State<_ContinueListeningCard> {
                           // Reserve 2 lines of title height so the author row
                           // stays in a consistent position whether the title
                           // wraps or not.
+                          if (covers?.showTitle ?? true) // Fork: Customize home can hide it
                           SizedBox(
                             height: covers == null ? 30 : null, // Fork: one line on the Dashboard, as the other shelves have
                             child: Text(
@@ -1492,7 +1493,7 @@ class _ContinueListeningCardState extends State<_ContinueListeningCard> {
                               ),
                             ),
                           ),
-                          if (author.isNotEmpty) ...[
+                          if (author.isNotEmpty && (covers?.showAuthor ?? true)) ...[ // Fork: Customize home can hide it
                             const SizedBox(height: 2),
                             Text(
                               author,

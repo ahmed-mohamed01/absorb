@@ -39,7 +39,7 @@ class ForkDashboardShelfGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final covers = ForkDashboardCovers.of(context, entities, coverAspectRatio);
+    final covers = ForkDashboardCovers.of(context, entities, coverAspectRatio, home: false);
     final ratio = forkCellRatioForSlot(covers.slot);
     return GridView.builder(
       controller: scrollController,

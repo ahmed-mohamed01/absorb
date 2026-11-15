@@ -4,7 +4,9 @@
 // its own controls (dashboard_widgets.dart) and the corner buttons turn into
 // Cancel and Done (home_menu.dart). Done saves the shelves and widgets to
 // the account's BookOrbit Dashboard settings (the web shows the same) and
-// the strip's hide switch on this device. Home's shelf loop goes through
+// the strip's hide switch and the shelf cards' look (cover size, titles,
+// authors; the Cards box under Add shelf) on this device. The look shows
+// live while editing and goes back on Cancel. Home's shelf loop goes through
 // `forkEditableShelves` (one line in home_screen.dart). New text is plain
 // constants. See FORK_NOTES.md.
 import 'dart:convert';
@@ -19,6 +21,7 @@ import '../../services/fork/dashboard_layout_model.dart';
 import '../../services/fork/dashboard_widgets_model.dart';
 import '../../services/fork/home_prefs.dart';
 import '../../services/user_account_service.dart';
+import '../../utils/desktop_workspace.dart';
 import '../overlay_toast.dart';
 import 'dashboard_home.dart';
 import 'shelf_sheet_frame.dart';
@@ -51,6 +54,10 @@ class ForkHomeEdit extends ChangeNotifier {
 
   ForkDashboardLayout? _draft;
   ForkDashboardLayout? _start;
+  ForkHomeLook? _startLook;
+
+  /// The account whose look is held while editing (`ForkHomePrefs.holdLookFor`).
+  String? _lookScope;
 
   /// The server and user being edited, so a draft never reaches another
   /// account (`_who`).
@@ -81,7 +88,8 @@ class ForkHomeEdit extends ChangeNotifier {
 
   static String _snapshot(ForkDashboardLayout l) => jsonEncode([l.scrollers, l.widgets, l.hideWidgets]);
 
-  bool get _dirty => _draft != null && _snapshot(_draft!) != _snapshot(_start!);
+  bool get _dirty =>
+      _draft != null && (_snapshot(_draft!) != _snapshot(_start!) || ForkHomePrefs.look.value != _startLook);
 
   static String _who(BuildContext context) {
     final auth = context.read<AuthProvider>();
@@ -123,6 +131,9 @@ class ForkHomeEdit extends ChangeNotifier {
     }
     _start = read.layout;
     _draft = read.layout.copy();
+    _startLook = ForkHomePrefs.look.value;
+    _lookScope = UserAccountService().activeScopeKey;
+    ForkHomePrefs.holdLookFor = _lookScope;
     _scopes = read.scopes;
     _account = who;
     notifyListeners();
@@ -134,6 +145,12 @@ class ForkHomeEdit extends ChangeNotifier {
     if (d == null || _saving) return;
     change(d);
     notifyListeners();
+  }
+
+  /// Shows the shelf cards with [look] while editing; Done saves it.
+  void setLook(ForkHomeLook look) {
+    if (_draft == null || _saving) return;
+    ForkHomePrefs.look.value = look;
   }
 
   /// Leaves edit mode without saving, asking first when something changed.
@@ -161,6 +178,14 @@ class ForkHomeEdit extends ChangeNotifier {
     _start = null;
     _account = null;
     _saving = false;
+    // Back to the saved look while the edited account is still signed in;
+    // another account already loaded its own (`ForkHomePrefs.load`).
+    final same = _lookScope == UserAccountService().activeScopeKey;
+    if (_startLook != null && same) ForkHomePrefs.look.value = _startLook!;
+    _startLook = null;
+    _lookScope = null;
+    ForkHomePrefs.holdLookFor = null;
+    if (!same) ForkHomePrefs.load();
     notifyListeners();
   }
 
@@ -193,7 +218,11 @@ class ForkHomeEdit extends ChangeNotifier {
       }
       // The hide switch is per account: skip it if the account changed
       // while saving.
-      if (context.mounted && _who(context) == _account) await ForkHomePrefs.setHideWidgets(draft.hideWidgets);
+      if (context.mounted && _who(context) == _account) {
+        await ForkHomePrefs.setHideWidgets(draft.hideWidgets);
+        _startLook = ForkHomePrefs.look.value;
+        await ForkHomePrefs.setLook(_startLook!);
+      }
       // The new shelves and widgets are in before the frames go, so nothing
       // jumps twice.
       if (shelves) await library.refresh();
@@ -272,7 +301,7 @@ List<Widget> forkEditableShelves(
   final edit = ForkHomeEdit.instance;
   return [
     ListenableBuilder(
-      listenable: edit,
+      listenable: _shelvesListenable,
       builder: (context, _) {
         final draft = edit.draft;
         if (draft == null || !context.read<LibraryProvider>().homeDashboard) {
@@ -305,12 +334,20 @@ List<Widget> forkEditableShelves(
                 child: _AddShelfButton(full: !draft.canAddShelf, onTap: () => edit.addShelf(context)),
               ),
             ),
+            // Desktop shelves keep upstream's cards, so the look has no say there.
+            if (!isDesktopWorkspace(context))
+              SliverToBoxAdapter(
+                child: _CardsBox(look: ForkHomePrefs.look.value, onChanged: edit.setLook),
+              ),
           ],
         );
       },
     ),
   ];
 }
+
+/// What Home's shelves rebuild on: edit mode and the cards' look.
+final _shelvesListenable = Listenable.merge([ForkHomeEdit.instance, ForkHomePrefs.look]);
 
 String _sectionId(Map<String, dynamic> s) => ForkScrollerConfig.sectionId(
   ForkScrollerConfig(
@@ -449,6 +486,96 @@ class _AddShelfButton extends StatelessWidget {
         minimumSize: const Size.fromHeight(48),
         side: BorderSide(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35)),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(forkCornerRadius(context))),
+      ),
+    );
+  }
+}
+
+/// The Cards box under Add shelf: the shelf cards' cover size and whether
+/// they show titles and authors.
+class _CardsBox extends StatelessWidget {
+  final ForkHomeLook look;
+  final ValueChanged<ForkHomeLook> onChanged;
+  const _CardsBox({required this.look, required this.onChanged});
+
+  static const _sizes = {'small': 'Small', 'medium': 'Medium', 'large': 'Large'};
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final heading = forkShelfHeading(context, dashboard: true);
+    final radius = forkControlRadius(context);
+    Widget toggle(String label, bool value, ValueChanged<bool> set) => SwitchListTile(
+      title: Text(label),
+      value: value,
+      onChanged: set,
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+    );
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 16, 8, 0),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      decoration: forkEditFrame(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.photo_size_select_large_rounded, size: heading?.iconSize ?? 22, color: heading?.iconColor ?? cs.primary),
+              const SizedBox(width: 10),
+              Text('Cards', style: heading?.style ?? tt.titleLarge),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text('Cover size', style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+          const SizedBox(height: 8),
+          // A grey track with a raised, neutral selected segment, as the
+          // Match view's tabs.
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(radius + 2),
+            ),
+            child: Row(
+              children: [
+                for (final e in _sizes.entries)
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      selected: e.key == look.coverSize,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onChanged((coverSize: e.key, titles: look.titles, authors: look.authors)),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          decoration: BoxDecoration(
+                            color: e.key == look.coverSize ? cs.surfaceContainerHighest : Colors.transparent,
+                            borderRadius: BorderRadius.circular(radius),
+                            border: Border.all(color: e.key == look.coverSize ? cs.outlineVariant : Colors.transparent),
+                          ),
+                          child: Text(
+                            e.value,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: e.key == look.coverSize ? cs.onSurface : cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          toggle('Titles', look.titles, (v) => onChanged((coverSize: look.coverSize, titles: v, authors: look.authors))),
+          toggle('Authors', look.authors, (v) => onChanged((coverSize: look.coverSize, titles: look.titles, authors: v))),
+        ],
       ),
     );
   }

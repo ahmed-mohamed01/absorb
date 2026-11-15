@@ -4,6 +4,7 @@
 import 'unattended_policy.dart';
 import '../player_settings.dart';
 import '../scoped_prefs.dart';
+import 'home_prefs.dart';
 import 'theme/theme_store.dart';
 
 class ForkSettings {
@@ -52,6 +53,7 @@ class ForkSettings {
       (a, b) => (saved - a).abs() <= (saved - b).abs() ? a : b,
     );
     await ForkTheme.load();
+    await ForkHomePrefs.load();
   }
 
   static Future<void> setStillListeningCheck(bool value) async {
