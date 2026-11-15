@@ -5269,6 +5269,8 @@ window.absorbSentenceView = (function () {
   return {
     set: function (text, key, dir, o) {
       ensure(o);
+      // Fork: leaving word mode's view (fork/word-view.js) for a sentence.
+      if (window.absorbForkWordLeave && absorbForkWordLeave(inner)) { cur = null; shownKey = null; }
       if (cur && key === shownKey) {
         if (!o.image) cur.textContent = text;
         styled(cur, o);
@@ -5306,6 +5308,8 @@ window.absorbSentenceView = (function () {
       el.style.transform = 'translateX(0)';
       return true;
     },
+    // Fork: fork/word-view.js paints into the same box.
+    forkBox: function (o) { ensure(o); cur = null; shownKey = null; return inner; },
     hide: function () {
       if (box && box.parentNode) box.parentNode.removeChild(box);
       box = null; inner = null; cur = null; shownKey = null;

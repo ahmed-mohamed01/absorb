@@ -67,6 +67,7 @@ import 'equalizer_sheet.dart';
 import 'sleep_timer_sheet.dart';
 import 'fork/publisher_styling.dart';
 import 'fork/reader_font_picker.dart';
+import 'fork/word_reading_mode.dart';
 
 typedef _ReaderAction = ({
   IconData icon,
@@ -324,6 +325,9 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   static const _kSentenceMode = 'ereader_sentence_mode';
   static const _kSentencesAtATime = 'ereader_sentences_at_a_time';
   static const _kSentenceWpm = 'ereader_sentence_wpm';
+  // Fork: word mode (speed reading) on sentence mode's split book.
+  final _word = ForkWordMode();
+  bool get _focusView => _sentenceMode || _word.on;
   DateTime? _readAlongSeenSince;
   DateTime _readAlongOffPageLog = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -536,8 +540,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   late final EreaderVolumeNav _volumeNav = EreaderVolumeNav(
     onPrev: () {
       if (_autoScroll) return;
-      if (_sentenceMode) {
-        _sentenceStep(false);
+      if (_focusView) {
+        _focusStep(false);
         return;
       }
       _userMoved('volume key');
@@ -545,8 +549,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     },
     onNext: () {
       if (_autoScroll) return;
-      if (_sentenceMode) {
-        _sentenceStep(true);
+      if (_focusView) {
+        _focusStep(true);
         return;
       }
       _userMoved('volume key');
@@ -558,8 +562,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// along knows the reader moved on purpose and doesn't pull the page back.
   void _keyTurn(bool forward) {
     if (_autoScroll) return;
-    if (_sentenceMode) {
-      _sentenceStep(forward);
+    if (_focusView) {
+      _focusStep(forward);
       return;
     }
     _userMoved('keyboard');
@@ -576,7 +580,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     if (start < 0 || start >= list.length) return const [];
     if (list[start].image != null) return [list[start]];
     final out = <_Sentence>[];
-    for (var i = start; i < list.length && out.length < _sentencesAtATime; i++) {
+    for (var i = start; i < list.length && out.length < _groupSize; i++) {
       if (list[i].image != null) break;
       out.add(list[i]);
     }
@@ -588,7 +592,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     if (end <= 0) return 0;
     if (list[end - 1].image != null) return end - 1;
     var start = end;
-    while (start > 0 && end - start < _sentencesAtATime && list[start - 1].image == null) {
+    while (start > 0 && end - start < _groupSize && list[start - 1].image == null) {
       start--;
     }
     return start;
@@ -596,17 +600,29 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   _Sentence? get _currentSentence => _shownSentences.firstOrNull;
 
-  Future<void> _updateSentenceMode(bool on) async {
-    if (on == _sentenceMode) return;
+  // Fork: word mode walks one sentence at a time, word by word.
+  int get _groupSize => _word.on ? 1 : _sentencesAtATime;
+  List<String> get _currentWords {
+    final s = _currentSentence;
+    return s == null || s.image != null ? const [] : ForkWordMode.splitWords(s.text);
+  }
+
+  Future<void> _updateSentenceMode(bool on, {bool word = false}) async {
+    if (on == _focusView && word == _word.on) return;
+    final wasOn = _focusView;
     if (on && _autoScroll) await _toggleAutoScroll();
     if (!mounted) return;
+    _stopSentenceAuto();
     setState(() {
-      _sentenceMode = on;
+      _sentenceMode = on && !word;
+      _word
+        ..on = on && word
+        ..index = 0;
       _sentenceAtEnd = false;
     });
-    await ScopedPrefs.setBool(_kSentenceMode, on);
+    await ScopedPrefs.setBool(_kSentenceMode, _sentenceMode);
     if (on) {
-      await _startSentenceMode();
+      if (!wasOn) await _startSentenceMode();
       return;
     }
     _stopSentenceAuto();
@@ -654,12 +670,13 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     if (!mounted) return;
     setState(() {
       _sentencesLoading = false;
-      if (loaded != null && _sentenceMode) {
+      if (loaded != null && _focusView) {
         _sentenceSection = loaded.section;
         _sentenceIndex = loaded.at;
+        _word.index = 0;
       }
     });
-    if (loaded != null && _sentenceMode) {
+    if (loaded != null && _focusView) {
       debugPrint('[Sentence] on at section ${loaded.section} sentence ${loaded.at} '
           'of ${_sentences.length} item=${widget.itemId}');
       _prefetchSentences();
@@ -711,8 +728,28 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     unawaited(_loadSentences(next));
   }
 
-  void _sentenceStep(bool forward) {
-    if (!_sentenceMode || _sentenceSection < 0 || _sentencesLoading) return;
+  // Fork: a step in whichever focus view is up.
+  void _focusStep(bool forward, {bool byUser = true}) =>
+      _word.on ? _wordStep(forward, byUser: byUser) : _sentenceStep(forward);
+
+  // Fork: a word on, or back; past either end of the sentence it carries
+  // into the next (or the last word of the one before).
+  void _wordStep(bool forward, {bool byUser = true}) {
+    if (!_word.on || _sentenceSection < 0 || _sentencesLoading) return;
+    final words = _currentWords;
+    final at = _word.index.clamp(0, max(0, words.length - 1)).toInt();
+    if (forward ? at + 1 < words.length : at > 0) {
+      _sentenceDir = forward ? 1 : -1;
+      setState(() => _word.index = at + (forward ? 1 : -1));
+      if (byUser) _userMoved('word');
+      _armSentenceAuto();
+      return;
+    }
+    _sentenceStep(forward, byUser: byUser);
+  }
+
+  void _sentenceStep(bool forward, {bool byUser = true}) {
+    if (!_focusView || _sentenceSection < 0 || _sentencesLoading) return;
     final list = _sentences;
     _sentenceDir = forward ? 1 : -1;
     if (forward) {
@@ -721,15 +758,21 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         unawaited(_sentenceMoveSection(1));
         return;
       }
-      setState(() => _sentenceIndex += n);
+      setState(() {
+        _sentenceIndex += n;
+        _word.index = 0;
+      });
     } else {
       if (_sentenceIndex <= 0) {
         unawaited(_sentenceMoveSection(-1));
         return;
       }
-      setState(() => _sentenceIndex = _groupStartBefore(list, _sentenceIndex));
+      setState(() {
+        _sentenceIndex = _groupStartBefore(list, _sentenceIndex);
+        _word.index = ForkWordMode.lastIndex;
+      });
     }
-    _afterSentenceMove();
+    _afterSentenceMove(byUser: byUser);
   }
 
   /// Carries on into the next (or previous) section that has any text.
@@ -750,6 +793,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
           _sentenceAtEnd = false;
           _sentenceSection = sec;
           _sentenceIndex = dir > 0 ? 0 : _groupStartBefore(list, list.length);
+          _word.index = dir > 0 ? 0 : ForkWordMode.lastIndex;
         });
         _afterSentenceMove();
         _prefetchSentences();
@@ -772,7 +816,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     _sentenceSyncTimer?.cancel();
     _sentenceSyncTimer = Timer(const Duration(milliseconds: 350), () {
       final s = _currentSentence;
-      if (mounted && _sentenceMode && s != null) {
+      if (mounted && _focusView && s != null) {
         unawaited(_epubController?.display(cfi: s.cfi));
       }
     });
@@ -791,7 +835,14 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   void _armSentenceAuto() {
     _sentenceAutoTimer?.cancel();
-    if (!_sentenceAuto || !_sentenceMode) return;
+    if (!_sentenceAuto || !_focusView) return;
+    if (_word.on) {
+      final ms = _currentSentence?.image != null ? 3000 : _word.msFor(_currentWords);
+      _sentenceAutoTimer = Timer(Duration(milliseconds: ms), () {
+        if (mounted && _sentenceAuto && _word.on) _wordStep(true, byUser: false);
+      });
+      return;
+    }
     final shown = _shownSentences;
     final words = shown.fold<int>(
         0, (n, s) => n + s.text.split(RegExp(r'\s+')).length);
@@ -815,7 +866,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// resumes once the narration reaches what they are looking at.
   void _sentenceFollowClip(OverlayClip clip) {
     final id = clip.fragment;
-    if (id == null || !_sentenceMode) return;
+    if (id == null || !_focusView) return;
     final sec = clip.section;
     final list = _sentenceCache[sec];
     if (list == null) {
@@ -830,7 +881,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     if (i < 0) return;
     final shown = sec == _sentenceSection &&
         i >= _sentenceIndex &&
-        i < _sentenceIndex + _sentencesAtATime;
+        i < _sentenceIndex + _groupSize;
     if (_readAlongBrowsing) {
       if (shown) setState(() => _readAlongBrowsing = false);
       return;
@@ -840,6 +891,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     setState(() {
       _sentenceSection = sec;
       _sentenceIndex = i;
+      _word.index = 0;
       _sentenceAtEnd = false;
     });
     _afterSentenceMove(byUser: false);
@@ -850,11 +902,23 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// Called from build so font, theme and transition changes repaint too.
   void _paintSentence(Color fg, Color fgDim) {
     final wc = _epubController?.webViewController;
-    if (wc == null || !_sentenceMode) return;
+    if (wc == null || !_focusView) return;
     final l = AppLocalizations.of(context)!;
     final waiting = _sentencesLoading || (_sentenceSection < 0 && !_sentenceAtEnd);
     final shown = _shownSentences;
     final picture = waiting || _sentenceAtEnd ? null : shown.firstOrNull?.image;
+    final words = _word.on ? _currentWords : const <String>[];
+    if (!waiting && !_sentenceAtEnd && picture == null && words.isNotEmpty) {
+      final page = _resolvePalette(context);
+      unawaited(wc.evaluateJavascript(
+          source: _word.paintScript(words,
+              bg: page.bgColor,
+              fg: page.fgColor,
+              accent: Theme.of(context).colorScheme.primary,
+              family: _font.family.isEmpty ? 'inherit' : _font.family,
+              fontSize: _fontSize.toDouble())));
+      return;
+    }
     final text = waiting
         ? ''
         : _sentenceAtEnd
@@ -872,7 +936,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       'size': (_fontSize * 1.35).round(),
       'lineHeight': _lineHeight + 0.1,
       'align': _alignLeft ? 'left' : 'center',
-      'transition': PlayerSettings.einkMode ? 'none' : _sentenceTransition,
+      'transition': PlayerSettings.einkMode || _word.on ? 'none' : _sentenceTransition,
       'dim': css(fgDim),
       if (picture != null) 'image': picture,
     };
@@ -903,17 +967,17 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
           final fy = cons.maxHeight > 0 ? d.localPosition.dy / cons.maxHeight : 0.5;
           switch (_tapZones.actionAt(frac, fy)) {
             case 'prev':
-              _sentenceStep(false);
+              _focusStep(false);
             case 'next':
-              _sentenceStep(true);
+              _focusStep(true);
             case 'menu':
               _toggleControls();
           }
         },
         onHorizontalDragEnd: (d) {
           final v = d.primaryVelocity ?? 0;
-          if (v < -200) _sentenceStep(true);
-          if (v > 200) _sentenceStep(false);
+          if (v < -200) _focusStep(true);
+          if (v > 200) _focusStep(false);
         },
         child: Padding(
           padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom),
@@ -954,6 +1018,11 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                       style: TextStyle(color: fgDim, fontSize: 12),
                     ),
                     const Spacer(),
+                    if (_word.on)
+                      ..._word.wpmControls(fg, fgDim, (v) => _word.setWpm(v).then((_) {
+                            if (mounted) setState(() {});
+                            _armSentenceAuto();
+                          })),
                     IconButton(
                       tooltip: l.readerSentenceAutoAdvance,
                       onPressed: _toggleSentenceAuto,
@@ -1158,6 +1227,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     _sentenceMode = await ScopedPrefs.getBool(_kSentenceMode) ?? false;
     _sentencesAtATime = (await ScopedPrefs.getInt(_kSentencesAtATime) ?? 1).clamp(1, 5);
     _sentenceWpm = (await ScopedPrefs.getInt(_kSentenceWpm) ?? 250).clamp(100, 600);
+    await _word.load();
     final transition = await ScopedPrefs.getString(_kSentenceTransition);
     if (transition == 'fade' || transition == 'slide' || transition == 'burst') {
       _sentenceTransition = transition!;
@@ -3162,18 +3232,20 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 ],
 
                 if (_settingsTab == 2) ...[
+                // Fork: Standard / Sentence / Word in place of the switch.
+                const SizedBox(height: 12),
+                ForkWordMode.modePicker(_sentenceMode ? 'sentence' : _word.on ? 'word' : 'none', (mode) {
+                  _updateSentenceMode(mode != 'none', word: mode == 'word').then((_) {
+                    if (ctx.mounted) setSheetState(() {});
+                  });
+                }),
                 const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(l.readerSentenceMode, style: tt.bodyMedium),
-                  subtitle: Text(l.readerSentenceModeHint,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                  value: _sentenceMode,
-                  onChanged: (v) {
-                    setSheetState(() {});
-                    _updateSentenceMode(v);
-                  },
-                ),
+                if (_focusView)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(_word.on ? ForkWordText.hint : l.readerSentenceModeHint,
+                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  ),
                 if (_sentenceMode) ...[
                   Row(children: [
                     Icon(Icons.short_text_rounded, size: 20, color: cs.onSurfaceVariant),
@@ -3255,6 +3327,21 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   ),
                   const SizedBox(height: 12),
                 ],
+                if (_word.on)
+                  _word.settings(
+                    context: ctx,
+                    section: section,
+                    pageBg: _resolvePalette(context).bgColor,
+                    pageFg: _resolvePalette(context).fgColor,
+                    themes: [for (final p in _kReaderPalettes) (id: p.id, label: p.label, bg: p.bgColor, fg: p.fgColor)],
+                    pickedTheme: _themeId.isEmpty ? _resolvePalette(context).id : _themeId,
+                    onTheme: _updateReaderTheme,
+                    onWpm: _armSentenceAuto,
+                    onLook: () {
+                      if (mounted) setState(() {});
+                    },
+                    refresh: () => setSheetState(() {}),
+                  ),
                 ],
 
                 if (_settingsTab == 1) ...[
@@ -3697,7 +3784,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   Future<void> _toggleAutoScroll() async {
-    if (!_autoScroll && _sentenceMode) await _updateSentenceMode(false);
+    if (!_autoScroll && _focusView) await _updateSentenceMode(false);
     if (_autoScroll) {
       await _epubController?.autoScrollStop();
       _cancelAutoScrollSleep();
@@ -5400,11 +5487,11 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final seeked = (pos - _narrationLastPos).abs() > 3;
     _narrationLastPos = pos;
     var heard = pos - svc.offsetSeconds;
-    if (_sentenceMode && !seeked) heard -= 0.15 * player.speed;
+    if (_focusView && !seeked) heard -= 0.15 * player.speed;
     final clip = n.clipAt(heard);
     final id = clip?.fragment;
     if (clip == null || id == null) return;
-    if (_sentenceMode) {
+    if (_focusView) {
       _sentenceFollowClip(clip);
       return;
     }
@@ -7267,7 +7354,16 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   final h = cons.maxHeight;
                   _readerTapAt(e.localPosition.dx / w, h > 0 ? e.localPosition.dy / h : 0.5, 'flutterPtr');
                 },
-                child: SizedBox.expand(child: viewer),
+                // Fork: whole screen pixels, or a dark hairline shows down
+                // the page's edge (see forkWholePixels).
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: forkWholePixels(cons.maxWidth, ctx),
+                    height: forkWholePixels(cons.maxHeight, ctx),
+                    child: viewer,
+                  ),
+                ),
               ),
             ),
           ),
@@ -8177,7 +8273,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 if (_autoScroll || _readAlongOn) _publisherStyling.clearAnchor();
                 _currentCfi = value.startCfi;
                 _firstShownCfi ??= value.startCfi;
-                if (_sentenceMode && _sentenceSection < 0 && !_sentencesLoading) {
+                if (_focusView && _sentenceSection < 0 && !_sentencesLoading) {
                   unawaited(_startSentenceMode());
                 }
                 _queueCurlShot();
@@ -8236,7 +8332,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
           // The tap zone editor lives in the viewer area, under this layer,
           // so the layer steps aside while the zones are being edited.
-          if (_sentenceMode && !_editingTapZones)
+          if (_focusView && !_editingTapZones)
             Positioned.fill(child: _buildSentenceView(bg, fg, fgDim, accent)),
 
           // Top overlay: what you are reading and how far in. Controls live
