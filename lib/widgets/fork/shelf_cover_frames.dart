@@ -179,19 +179,22 @@ class ForkDashboardCovers {
   /// The shelf's cover shapes.
   final ForkShelfFrames frames;
 
-  /// The width of a Library tile at the current cover size.
+  /// The width of a Library tile at the current cover size, times the
+  /// shelf's scale.
   final double tileWidth;
 
   ForkDashboardCovers._(this.frames, this.tileWidth);
 
   /// The covers of [entities] on a shelf whose cover setting is [setting]. A
-  /// playlist entry nests its book, so its shape is read from that.
-  factory ForkDashboardCovers.of(BuildContext context, List<dynamic> entities, double setting) =>
+  /// playlist entry nests its book, so its shape is read from that. [scale]
+  /// shrinks or grows the tiles from the Library grid's.
+  factory ForkDashboardCovers.of(BuildContext context, List<dynamic> entities, double setting,
+          {double scale = 1.0}) =>
       ForkDashboardCovers._(
         forkGridFrames([
           for (final e in entities) (e is Map<String, dynamic> ? e['libraryItem'] : null) ?? e,
         ], setting),
-        coverGridTileWidth(context),
+        coverGridTileWidth(context) * scale,
       );
 
   /// The slot every cover on the shelf sits in.
