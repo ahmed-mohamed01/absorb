@@ -2113,8 +2113,22 @@ function setupRenditionBlocking() {
       return originalPrev();
     };
 
+    // A jump, or a question of where the page is, while the next page is
+    // shown for its picture would start from, or answer with, that page.
+    var originalReport = rendition.reportLocation.bind(rendition);
+    rendition.reportLocation = function () {
+      absorbPeekBack();
+      return originalReport();
+    };
+    var originalCurrent = rendition.currentLocation.bind(rendition);
+    rendition.currentLocation = function () {
+      absorbPeekBack();
+      return originalCurrent();
+    };
+
     // Override display() - this is what actually changes the page
     rendition.display = function (cfi) {
+      absorbPeekBack();
       if (hasActiveSelection()) {
         console.log('Blocked display() - selection active, cfi:', cfi);
         if (window.__absorbLogMoves) blindNotify("absorbAutoScrollLog", "display blocked by a selection " + cfi);
@@ -2193,10 +2207,59 @@ function next() {
     return;
   }
   if (rendition) {
+    absorbPeekBack();
     finishTurnSlide();
     turnAnimate = true;
     rendition.next();
   }
+}
+
+// Absorb patch: the app pictures the next page ahead of a turn, so the turn
+// can show it at once instead of waiting for the page to turn. With the page
+// covered by a picture of itself, this shows the next page for a moment
+// without turning to it: epub.js is told to ignore the scroll, so nothing is
+// reported or saved, and absorbPeekBack puts the page back. Anything that
+// moves the page or asks where it is puts it back first (see
+// setupRenditionBlocking). Only for a next page that is already laid out, and
+// not for fixed-layout books, whose spreads turn two pages at a time; false
+// otherwise.
+var peekFrom = null;
+var peekTo = null;
+function absorbPeekNext() {
+  var m = rendition && rendition.manager;
+  if (!m || peekFrom !== null || !m.isPaginated || m.settings.axis !== "horizontal" ||
+      m.settings.fullsize || m.settings.direction === "rtl" || scrolledFlow() ||
+      (m.layout && m.layout.name === "pre-paginated") ||
+      hasActiveSelection() || turnSlide) {
+    return false;
+  }
+  var c = m.container;
+  var page = (m.layout && m.layout.delta) || c.clientWidth;
+  if (!page || c.scrollLeft + page + c.clientWidth > c.scrollWidth + 1) return false;
+  peekFrom = c.scrollLeft;
+  m.ignore = true;
+  c.scrollLeft = peekFrom + page;
+  peekTo = c.scrollLeft;
+  return true;
+}
+
+// True while the page is still exactly a page ahead, as absorbPeekNext left
+// it: nothing has put it back or moved it since.
+function absorbPeekHeld() {
+  var m = rendition && rendition.manager;
+  return !!m && peekFrom !== null && Math.abs(m.container.scrollLeft - peekTo) < 1;
+}
+
+function absorbPeekBack() {
+  var m = rendition && rendition.manager;
+  if (!m || peekFrom === null) return;
+  // Back by the page it went ahead, from wherever it is now: epub.js
+  // dropping a chapter on the left moves the scroll without a word.
+  var c = m.container;
+  m.ignore = true;
+  c.scrollLeft = c.scrollLeft - (peekTo - peekFrom);
+  peekFrom = null;
+  peekTo = null;
 }
 
 //move to previous page
@@ -2207,6 +2270,7 @@ function previous() {
     return;
   }
   if (rendition) {
+    absorbPeekBack();
     finishTurnSlide();
     turnAnimate = true;
     rendition.prev();

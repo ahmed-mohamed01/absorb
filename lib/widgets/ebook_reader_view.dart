@@ -414,6 +414,27 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   final List<bool> _pendingTurns = [];
   int _curlRun = 0; // a newer turn makes an older one stop where it is
   Completer<bool>? _curlLanded;
+  // The live page turning under a curl; a curl waits on it before it is
+  // put away, so the page it leaves showing is the one it turned to.
+  Future<void>? _curlTurning;
+  // Pictures of the page before each of the last few pages turned forward
+  // to, by the later page's CFI, so a turn back starts at once instead of
+  // turning the page and picturing it first.
+  final Map<String, ui.Image> _shotBefore = {};
+  // A picture of the page after this one, taken while the reader reads, so
+  // a turn forward shows it at once rather than once the page has turned.
+  ui.Image? _nextShot;
+  String? _nextShotCfi;
+  // Picturing the next page, which shows it for a moment under a cover; a
+  // turn waits for the page to be put back first.
+  Future<void>? _peeking;
+  // A picture of the page is being taken (and maybe of the next).
+  bool _shooting = false;
+  // Counts look changes and moves, so a picture taken across one is dropped.
+  int _shotLooks = 0;
+  int _relocations = 0;
+  // Where the page moved to while a turn played, settled once it ends.
+  EpubLocation? _relocatedInTurn;
   EdgeInsets _curlInset = EdgeInsets.zero;
   // A sideways drag curling the page.
   int? _curlPointer;
@@ -1036,6 +1057,9 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       // relocations until we're back (they'll be resize artifacts).
       if (_readerActive) {
         _bgCfi = _currentCfi;
+        // Frames stop in the background, and with them a turn in play, so
+        // the page it turned to is saved now.
+        _saveHeldRelocation();
         unawaited(_narrationCarryReadingSpot());
         if (_logReading) unawaited(_sendReadingTime());
       }
@@ -1291,8 +1315,12 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   bool get _curlOn => kDrawnTurnStyles.contains(_turnNow) && !_scroll && !_autoScroll;
 
   // A ripple shows the new page coming through either way, so going back
-  // needs no picture of the earlier page first; only a curl plays backward.
-  bool get _revealsUnder => _turnNow != 'curl';
+  // needs no picture of the earlier page first; a curl or flip plays
+  // backward, bringing the earlier page back over this one.
+  bool get _revealsUnder => !_rolls;
+
+  // The turns that roll the page away and back, rather than dissolve it.
+  bool get _rolls => _turnNow == 'curl' || _turnNow == 'flip';
 
   // The page itself only knows that the app draws these turns.
   void _applyTurnStyle() =>
@@ -1302,6 +1330,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         'none' => l.readerPageTurnNone,
         'slide' => l.readerPageTurnSlide,
         'curl' => l.readerPageTurnCurl,
+        'flip' => 'Flip',
         _ => l.readerPageTurnRipple,
       };
 
@@ -1570,7 +1599,19 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   @override
+  void deactivate() {
+    // Closed mid turn: the page it turned to is saved now, while the
+    // reader can still reach the server, rather than when the turn ends.
+    _saveHeldRelocation();
+    _relocatedInTurn = null;
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
+    // A turn still playing stops here, with nothing queued behind it.
+    _curlRun++;
+    _pendingTurns.clear();
     _sentenceAutoTimer?.cancel();
     _sentenceSyncTimer?.cancel();
     _narrationSpotTimer?.cancel();
@@ -1700,6 +1741,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final run = ++_curlRun;
     _curling = true;
     try {
+      await _peeking;
+      if (run != _curlRun) return;
       final shot = (fresh ? null : _readyCurlShot) ?? await _pictureOfPage();
       if (run != _curlRun) return;
       if (shot == null) {
@@ -1707,28 +1750,100 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         return;
       }
       final origin = _turnOrigin(forward);
-      if (forward || _revealsUnder) {
-        _curl.show(shot, origin: origin, grabY: origin.dy);
-        // A curl lifts the page where it was touched.
-        if (_turnNow == 'curl') _curl.follow(Offset(max(origin.dx, _curl.size.width * 0.75), origin.dy));
+      // A turn asked for fresh (read along, with its highlight just moved)
+      // doesn't use a picture of the next page taken before.
+      final next = forward && !fresh ? _readyNextShot : null;
+      if (next != null) {
+        // The next page is pictured already: it shows past the turning page
+        // from the start, and the live page turns under them both.
+        _curl.show(shot, under: next, origin: origin, grabY: origin.dy);
         await WidgetsBinding.instance.endOfFrame;
         if (run != _curlRun) return;
-        forward ? c.next() : c.prev();
+        _curlTurning = _turnUnderLiveCurl(c, true, run, wait: const Duration(milliseconds: 700), leaving: shot);
+        await _settleCurl(away: true);
+        await _curlTurning;
+      } else if (forward || _revealsUnder) {
+        final curl = _rolls;
+        _curl.show(shot, origin: origin, grabY: origin.dy, blankUnder: curl);
+        final w = _curl.size.width;
+        if (curl) {
+          // The page underneath takes a fifth of a second or so to turn, and
+          // until it has only plain paper can show past the turning page. So
+          // the page only stirs while it does, showing next to none of it,
+          // and turns over at speed once the next page is there to see.
+          _curl.follow(Offset(w * 0.97, origin.dy));
+          _curl.creep(Offset(w * 0.9, origin.dy), const Duration(milliseconds: 300));
+        }
+        await WidgetsBinding.instance.endOfFrame;
+        if (run != _curlRun) return;
+        await _turnUnderLiveCurl(c, forward, run, wait: const Duration(milliseconds: 350), leaving: shot);
+        if (run != _curlRun) return;
         await _settleCurl(away: true);
       } else {
-        final prev = await _turnUnderCurl(c, forward: false, cover: shot, run: run);
+        final kept = _shotBefore[_currentCfi];
+        if (kept == null) {
+          // The page before has to be turned to and pictured first.
+          _curl.show(shot);
+          _curl.stirBack();
+        }
+        final prev = kept ?? await _turnUnderCurl(c, forward: false, cover: shot, run: run);
         if (prev == null || run != _curlRun) return;
         _curl.show(prev, under: shot, away: 1, origin: origin, grabY: origin.dy);
-        await _settleCurl(away: false);
+        if (kept != null) await _turnBehindKept(c, run);
+        if (run != _curlRun) return;
+        await _settleCurl(away: false, laying: true);
+        await _curlTurning;
       }
     } finally {
       if (run == _curlRun) _endCurl();
     }
   }
 
+  /// What a move to a new page updates around the page: progress, the
+  /// bookmark, highlights, and the saved spot.
+  void _settleRelocation(EpubLocation value) {
+    if (!mounted) return;
+    if (_autoScroll || _readAlongOn) _publisherStyling.clearAnchor();
+    if (_sentenceMode && _sentenceSection < 0 && !_sentencesLoading) {
+      unawaited(_startSentenceMode());
+    }
+    _queueCurlShot();
+    _updateBookmarkState();
+    _repaintHighlightMarks();
+    // The start page shown while waiting to jump to another app's
+    // saved percentage isn't the reader's spot - don't save it.
+    // Turning off it (or a find / read along move) drops the jump.
+    if (_pendingPercentJump != null) {
+      if (value.startCfi == _firstShownCfi) return;
+      _pendingPercentJump = null;
+    }
+    if (_locationsReady) {
+      // Trust the percentage only once epub.js has built its
+      // location index. Before that it reports a bogus spine
+      // estimate that jumps around (e.g. 75% then 25%) — pushing
+      // it would corrupt the server's percent and could even mark
+      // the book finished (isFinished = progress >= 1.0).
+      setState(() => _progress = value.progress);
+      _syncProgress(_publisherStyling.anchor ?? value.startCfi, value.progress);
+    } else {
+      // Still save the fresh position, but keep the last-known-good
+      // percentage so the stored progress never regresses.
+      _syncProgress(_publisherStyling.anchor ?? value.startCfi, _progress);
+    }
+  }
+
+  /// Saves where a turn still in play moved the page, without the rest of
+  /// what settling it does.
+  void _saveHeldRelocation() {
+    final value = _relocatedInTurn;
+    if (value == null || !mounted) return;
+    if (_pendingPercentJump != null && value.startCfi == _firstShownCfi) return;
+    _syncProgress(_publisherStyling.anchor ?? value.startCfi, _locationsReady ? value.progress : _progress);
+  }
+
   /// Plays a turn out, quickly when more are waiting behind it.
-  Future<void> _settleCurl({required bool away}) {
-    final settling = _curl.settle(away: away);
+  Future<void> _settleCurl({required bool away, bool laying = false}) {
+    final settling = _curl.settle(away: away, laying: laying);
     if (_pendingTurns.isNotEmpty) _curl.hurry();
     return settling;
   }
@@ -1741,6 +1856,10 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   void _endCurl() {
     _curling = false;
+    final relocated = _relocatedInTurn;
+    _relocatedInTurn = null;
+    if (relocated != null) _settleRelocation(relocated);
+    _curlTurning = null;
     _curlDragReady = false;
     _curl.hide();
     _queueCurlShot();
@@ -1759,6 +1878,39 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     return _pictureOfPage();
   }
 
+  /// Turns the live page under a curl and, once it has landed and drawn,
+  /// lets it show past the curl.
+  /// [leaving] is the picture of the page turned away from, kept for a turn
+  /// back to it.
+  Future<void> _turnUnderLiveCurl(EpubController c, bool forward, int run,
+      {required Duration wait, ui.Image? leaving}) async {
+    final landed = _curlLanded = Completer<bool>();
+    forward ? c.next() : c.prev();
+    final moved = await landed.future.timeout(wait, onTimeout: () => false);
+    if (identical(_curlLanded, landed)) _curlLanded = null;
+    if (run != _curlRun) return;
+    final cfi = _currentCfi;
+    // Let the page that landed draw before it shows.
+    await WidgetsBinding.instance.endOfFrame;
+    if (run != _curlRun) return;
+    if (moved && forward && leaving != null && cfi != null) {
+      _shotBefore.remove(cfi);
+      _shotBefore[cfi] = leaving;
+      while (_shotBefore.length > 3) {
+        _shotBefore.remove(_shotBefore.keys.first);
+      }
+    }
+    _curl.revealUnder();
+  }
+
+  /// Going back to a page already pictured: the curl is up with that picture,
+  /// so the live page turns back behind it while the curl plays.
+  Future<void> _turnBehindKept(EpubController c, int run) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (run != _curlRun) return;
+    _curlTurning = _turnUnderCover(c, false, run);
+  }
+
   /// Turns the real page while a picture covers it, and waits for it to land.
   Future<bool> _turnUnderCover(EpubController c, bool forward, int run) async {
     final landed = _curlLanded = Completer<bool>();
@@ -1774,20 +1926,50 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   Future<ui.Image?> _pictureOfPage() async {
     final wc = _epubController?.webViewController;
     if (wc == null) return null;
-    final started = DateTime.now();
     try {
-      final bytes = await wc.takeScreenshot(
-          screenshotConfiguration: ScreenshotConfiguration(compressFormat: CompressFormat.JPEG, quality: 92));
-      if (bytes == null || bytes.isEmpty) return null;
-      final codec = await ui.instantiateImageCodec(bytes);
-      final image = (await codec.getNextFrame()).image;
-      debugPrint('[PageCurl] pictured the page in ${DateTime.now().difference(started).inMilliseconds}ms '
-          '(${image.width}x${image.height})');
-      return image;
+      // The web view sometimes hands back a black picture while it is still
+      // drawing; turned over the page, that blacks the screen out. Try again
+      // once it has drawn, and turn without the curl if it is still black.
+      for (var attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) {
+          await WidgetsBinding.instance.endOfFrame;
+          await Future.delayed(const Duration(milliseconds: 60));
+          if (!mounted) return null;
+        }
+        final bytes = await wc.takeScreenshot(
+            screenshotConfiguration: ScreenshotConfiguration(compressFormat: CompressFormat.JPEG, quality: 92));
+        if (bytes == null || bytes.isEmpty) return null;
+        if (!mounted) return null;
+        if (await _pictureIsBlank(bytes)) {
+          debugPrint('[PageCurl] the picture of the page came back black (try ${attempt + 1})');
+          continue;
+        }
+        final codec = await ui.instantiateImageCodec(bytes);
+        final image = (await codec.getNextFrame()).image;
+        return image;
+      }
+      return null;
     } catch (e) {
       debugPrint('[PageCurl] could not picture the page: $e');
       return null;
     }
+  }
+
+  /// True when a picture of a page that isn't black came out all but black.
+  Future<bool> _pictureIsBlank(Uint8List bytes) async {
+    if (!mounted || _resolvePalette(context).bgColor.computeLuminance() < 0.02) return false;
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 24);
+    final small = (await codec.getNextFrame()).image;
+    final data = await small.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final total = small.width * small.height;
+    small.dispose();
+    if (data == null || total == 0) return false;
+    var black = 0;
+    for (var i = 0; i < total; i++) {
+      final o = i * 4;
+      if (data.getUint8(o) + data.getUint8(o + 1) + data.getUint8(o + 2) < 30) black++;
+    }
+    return black > total * 0.9;
   }
 
   ui.Image? get _readyCurlShot => _curlShotCfi != null && _curlShotCfi == _currentCfi ? _curlShot : null;
@@ -1797,19 +1979,89 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     if (!_curlOn) return;
     _curlShotTimer?.cancel();
     _curlShotTimer = Timer(const Duration(milliseconds: 300), () async {
+      // One picturing at a time: while the next page is pictured, the page
+      // is a page ahead, and a picture taken then would be of that page.
+      if (_shooting) {
+        _queueCurlShot();
+        return;
+      }
       if (!mounted || _curling || !_curlOn) return;
-      final cfi = _currentCfi;
-      final shot = await _pictureOfPage();
-      if (shot == null || !mounted || _curling || _currentCfi != cfi) return;
-      _curlShot = shot;
-      _curlShotCfi = cfi;
+      _shooting = true;
+      try {
+        final cfi = _currentCfi;
+        final looks = _shotLooks;
+        final shot = await _pictureOfPage();
+        if (shot == null || !mounted || _curling || _currentCfi != cfi || looks != _shotLooks) return;
+        _curlShot = shot;
+        _curlShotCfi = cfi;
+        if (_picturesAhead && cfi != null && _nextShotCfi != cfi) {
+          final peek = _peeking = _pictureNextPage(cfi, shot, looks);
+          await peek;
+          if (identical(_peeking, peek)) _peeking = null;
+        }
+      } finally {
+        _shooting = false;
+      }
     });
+  }
+
+  // Picturing the next page puts the page a page ahead for a moment, which
+  // read along and sentence mode would take for the reader moving, and which
+  // would move a selection. Their turns picture the page fresh anyway.
+  bool get _picturesAhead => _rolls && !_readAlongOn && !_sentenceMode && _selectionText == null;
+
+  ui.Image? get _readyNextShot => _nextShotCfi != null && _nextShotCfi == _currentCfi ? _nextShot : null;
+
+  /// Pictures the page after this one without turning to it: with the page
+  /// covered by [cover], a picture of itself, the next page is shown for a
+  /// moment, pictured, and the page put back. Nothing changes on screen.
+  Future<void> _pictureNextPage(String cfi, ui.Image cover, int looks) async {
+    final wc = _epubController?.webViewController;
+    if (wc == null) return;
+    _curl.show(cover);
+    var peeked = false;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _curling || _currentCfi != cfi) return;
+      final moves = _relocations;
+      peeked = await wc.evaluateJavascript(source: 'absorbPeekNext()') == true;
+      if (!peeked || !mounted) return;
+      // Let the next page paint before it is pictured.
+      await WidgetsBinding.instance.endOfFrame;
+      await Future.delayed(const Duration(milliseconds: 40));
+      if (!mounted) return;
+      final next = await _pictureOfPage();
+      // Kept only if the page stayed a page ahead the whole time: a jump, a
+      // resize or a look change meanwhile makes it a picture of something
+      // else.
+      final held = await wc.evaluateJavascript(source: 'absorbPeekHeld()') == true;
+      if (next != null && held && _currentCfi == cfi && moves == _relocations && looks == _shotLooks) {
+        _nextShot = next;
+        _nextShotCfi = cfi;
+      }
+    } catch (e) {
+      debugPrint('[PageCurl] could not picture the next page: $e');
+    } finally {
+      if (peeked) {
+        try {
+          await wc.evaluateJavascript(source: 'absorbPeekBack()');
+          // The cover stays until the page is back.
+          await WidgetsBinding.instance.endOfFrame;
+          await Future.delayed(const Duration(milliseconds: 40));
+        } catch (_) {}
+      }
+      if (mounted && !_curling) _curl.hide();
+    }
   }
 
   /// The page looks different now (a highlight, the theme, the font).
   void _refreshCurlShot() {
+    _shotLooks++;
     _curlShotCfi = null;
     _curlShot = null;
+    _shotBefore.clear();
+    _nextShot = null;
+    _nextShotCfi = null;
     _queueCurlShot();
   }
 
@@ -1835,8 +2087,14 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final d = e.localPosition - down;
     final at = e.localPosition + _curlInset.topLeft;
     if (_curlDragForward == null) {
-      if (d.dx.abs() < 14 || d.dx.abs() < d.dy.abs() * 1.2) {
-        if (d.dy.abs() > 14) _curlDownAt = null;
+      // From near a side the page can be taken by its corner and flipped up
+      // on a slant; elsewhere only a sideways drag turns it.
+      final w = _curl.size.width;
+      final nearSide = w > 0 && (down.dx < w * 0.3 || down.dx > w * 0.7);
+      // Judged once the finger has come a little way, by which way it went.
+      if (d.distance < 14) return;
+      if (d.dx.abs() < d.dy.abs() * (nearSide ? 0.5 : 1.2)) {
+        _curlDownAt = null;
         return;
       }
       // A finger that rested before moving was pressing to select text.
@@ -1845,6 +2103,10 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         return;
       }
       _curlDragForward = d.dx < 0;
+      // The real page turns as the drag starts, long before the finger
+      // lifts; read along has to know now, or it pulls the page back to the
+      // narration mid turn.
+      _userMoved('swipe');
       _curlDragLast = at;
       _curlDragStart = down + _curlInset.topLeft;
       unawaited(_startCurlDrag(_curlDragForward!, down + _curlInset.topLeft));
@@ -1861,6 +2123,13 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   Offset _curlDragPoint(bool forward, Offset at) {
     final w = _curl.size.width;
     if (_turnNow == 'curl') return forward ? at : Offset(2 * at.dx - w, at.dy);
+    // A flip turns as far as the finger has moved, as Play Books does: it
+    // has gone once the finger has come 0.84 of the way across.
+    if (_turnNow == 'flip') {
+      final moved = (forward ? _curlDragStart.dx - at.dx : at.dx - _curlDragStart.dx) / (w * 0.84);
+      final away = (forward ? moved : 1 - moved).clamp(0.0, 1.0);
+      return Offset(w - 2 * w * away, at.dy);
+    }
     final away =
         ((forward ? _curlDragStart.dx - at.dx : at.dx - _curlDragStart.dx) / (w * 0.8)).clamp(0.0, 1.0);
     return Offset(w - 2 * w * away, at.dy);
@@ -1872,6 +2141,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final run = ++_curlRun;
     _curling = true;
     _curlDragReady = false;
+    await _peeking;
+    if (run != _curlRun) return;
     final shot = _readyCurlShot ?? await _pictureOfPage();
     if (run != _curlRun) return;
     if (shot == null) {
@@ -1880,18 +2151,31 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       return;
     }
     if (forward || _revealsUnder) {
-      _curl.show(shot, grabY: start.dy, origin: start);
+      // Plain paper shows past the curl until the page underneath has
+      // turned, rather than this page again.
+      final next = forward ? _readyNextShot : null;
+      _curl.show(shot, under: next, grabY: start.dy, origin: start, blankUnder: _rolls && next == null);
       await WidgetsBinding.instance.endOfFrame;
       if (run != _curlRun) return;
-      forward ? c.next() : c.prev();
+      _curlTurning = _turnUnderLiveCurl(c, forward, run, wait: const Duration(milliseconds: 700), leaving: shot);
     } else {
-      final prev = await _turnUnderCurl(c, forward: false, cover: shot, run: run);
+      final kept = _shotBefore[_currentCfi];
+      if (kept == null) {
+        // The page before has to be turned to and pictured first.
+        _curl.show(shot);
+        _curl.stirBack();
+      }
+      final prev = kept ?? await _turnUnderCurl(c, forward: false, cover: shot, run: run);
       if (run != _curlRun) return;
       if (prev == null) {
         _endCurl();
         return;
       }
       _curl.show(prev, under: shot, away: 1, grabY: start.dy, origin: start);
+      if (kept != null) {
+        await _turnBehindKept(c, run);
+        if (run != _curlRun) return;
+      }
     }
     _curlDragReady = true;
     final decided = _curlDragDecision;
@@ -1934,6 +2218,9 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       // for a curl going back: then it is the page before, and the real page
       // is already on it.
       await _curl.settle(away: forward || _revealsUnder ? complete : !complete);
+      // The live page may still be on its way; putting the curl away now
+      // would show the page it is leaving.
+      await _curlTurning;
       if (run != _curlRun || complete || c == null) return;
       await _turnUnderCover(c, !forward, run);
     } finally {
@@ -2316,7 +2603,10 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final now = highlights(after);
     for (final a in was.values) {
       final b = now[a.id];
-      if (b == null || b.color != a.color) _epubController?.removeHighlight(cfi: a.cfi);
+      if (b == null || b.color != a.color) {
+        _epubController?.removeHighlight(cfi: a.cfi);
+        _refreshCurlShot();
+      }
     }
     for (final b in now.values) {
       final a = was[b.id];
@@ -2329,6 +2619,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// greys, some next to invisible, so there every highlight is one shade that
   /// stands out from the page: dark on a light one, light on a dark one.
   void _paintHighlight(String cfi, HighlightColor color) {
+    // Pictures taken for page turns don't have it yet.
+    _refreshCurlShot();
     if (PlayerSettings.einkMode) {
       final darkPage = _resolvePalette(context).bgColor.computeLuminance() < 0.3;
       _epubController?.addHighlight(
@@ -2385,10 +2677,18 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     // The layout is still settling when these first draw (load-rescue and
     // settle re-displays, font apply), and the boxes don't follow the text
     // when it moves - repaint once things calm down.
-    Future.delayed(const Duration(milliseconds: 900),
-        () { if (mounted) _repaintHighlightMarks(); });
-    Future.delayed(const Duration(milliseconds: 2600),
-        () { if (mounted) _repaintHighlightMarks(); });
+    // The pictures taken for page turns show the boxes where they were, so
+    // they are taken again too.
+    Future.delayed(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      _repaintHighlightMarks();
+      _refreshCurlShot();
+    });
+    Future.delayed(const Duration(milliseconds: 2600), () {
+      if (!mounted) return;
+      _repaintHighlightMarks();
+      _refreshCurlShot();
+    });
   }
 
   /// Highlight boxes are computed once when the mark is drawn; a reflow after
@@ -2396,7 +2696,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// painted synced highlights a few lines away from their own text. The marks
   /// keep live DOM ranges, so re-rendering the panes puts every box back.
   void _repaintHighlightMarks() {
-    _refreshCurlShot();
     if (!_annotations.any((a) => a.type == AnnotationType.highlight)) return;
     _epubController?.webViewController?.evaluateJavascript(source: '''
       try {
@@ -2511,6 +2810,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   Future<void> _removeHighlight(EbookAnnotation annotation) async {
     _epubController?.removeHighlight(cfi: annotation.cfi);
+    _refreshCurlShot();
     await _annotationService.delete(
       itemId: widget.itemId,
       annotationId: annotation.id,
@@ -5384,6 +5684,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final n = _narration;
     if (!mounted || !_readAlongOn || !_narrationReadAlong || n == null) return;
     if (_narrationTickBusy) return;
+    // The page is a page ahead while the next one is pictured.
+    if (_peeking != null) return;
     final player = AudioPlayerService();
     if (player.currentItemId != widget.itemId) {
       _stopReadAlong();
@@ -6039,6 +6341,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   Future<void> _readAlongTick() async {
     if (!mounted || !_readAlongOn) return;
+    // The page is a page ahead while the next one is pictured.
+    if (_peeking != null) return;
     final player = AudioPlayerService();
     if (player.currentItemId != widget.itemId) {
       _stopReadAlong();
@@ -8164,6 +8468,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
               },
               onRelocated: (value) {
                 if (!mounted) return;
+                _relocations++;
                 final landed = _curlLanded;
                 if (landed != null && !landed.isCompleted) landed.complete(true);
                 _readAlongTurnPending = null;
@@ -8174,35 +8479,19 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   _bgDrifted = true;
                   return;
                 }
-                if (_autoScroll || _readAlongOn) _publisherStyling.clearAnchor();
                 _currentCfi = value.startCfi;
                 _firstShownCfi ??= value.startCfi;
-                if (_sentenceMode && _sentenceSection < 0 && !_sentencesLoading) {
-                  unawaited(_startSentenceMode());
+                // Mid-turn, the rest waits for the turn to finish: it
+                // rebuilds the reader, which held the turn still for a tenth
+                // of a second or more and made it jump to the end.
+                if (_curling) {
+                  // Turning off the start page drops a jump still waiting
+                  // for its saved percentage, now, as it would have.
+                  if (value.startCfi != _firstShownCfi) _pendingPercentJump = null;
+                  _relocatedInTurn = value;
+                  return;
                 }
-                _queueCurlShot();
-                _updateBookmarkState();
-                _repaintHighlightMarks();
-                // The start page shown while waiting to jump to another app's
-                // saved percentage isn't the reader's spot - don't save it.
-                // Turning off it (or a find / read along move) drops the jump.
-                if (_pendingPercentJump != null) {
-                  if (value.startCfi == _firstShownCfi) return;
-                  _pendingPercentJump = null;
-                }
-                if (_locationsReady) {
-                  // Trust the percentage only once epub.js has built its
-                  // location index. Before that it reports a bogus spine
-                  // estimate that jumps around (e.g. 75% then 25%) — pushing
-                  // it would corrupt the server's percent and could even mark
-                  // the book finished (isFinished = progress >= 1.0).
-                  setState(() => _progress = value.progress);
-                  _syncProgress(_publisherStyling.anchor ?? value.startCfi, value.progress);
-                } else {
-                  // Still save the fresh position, but keep the last-known-good
-                  // percentage so the stored progress never regresses.
-                  _syncProgress(_publisherStyling.anchor ?? value.startCfi, _progress);
-                }
+                _settleRelocation(value);
               },
               onTouchDown: (x, y) {
                 _touchDownX = x;
@@ -8225,8 +8514,9 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                     _userMoved(_scroll ? 'scroll' : 'swipe');
                     // The page can relocate before the finger lifts, while
                     // the place was still held, so save where it came to.
+                    // A turn drawn over the page saves when it ends.
                     final cfi = _currentCfi;
-                    if (cfi != null) _syncProgress(cfi, _progress);
+                    if (cfi != null && !_curling) _syncProgress(cfi, _progress);
                   }
                   return;
                 }

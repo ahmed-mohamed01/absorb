@@ -167,6 +167,7 @@ flutter:
     - assets/foliate/foliate-js/vendor/
   shaders:
     - shaders/page_ripple.frag
+    - shaders/page_curl.frag
   fonts:
     - family: NotoSansJP
       fonts:
