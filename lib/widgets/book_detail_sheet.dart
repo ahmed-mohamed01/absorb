@@ -88,6 +88,7 @@ import 'fork/watchlist_cover_badges.dart';
 import '../screens/fork/watchlist_release_screen.dart';
 import 'fork/edit_metadata_page.dart';
 import 'fork/cover_flight.dart';
+import 'fork/mini_player.dart' show ForkMiniPlayer; // Fork
 part 'fork/book_detail_fork.dart';
 part 'fork/book_detail_redesign.dart';
 part 'fork/watchlist_detail.dart';

@@ -24,6 +24,9 @@ String? _forkBookOpening;
 /// when [context] has gone.
 void _forkOpenWhenReady(BuildContext context, String itemId, void Function(BuildContext) open) {
   if (_forkBookOpening == itemId) return;
+  // A book opened brings back a swiped-away mini player, which a paused
+  // book otherwise has no way back to.
+  ForkMiniPlayer.hidden.value = false;
   final ready = _forkPrepareBookSheet(context, itemId);
   if (ready == null) {
     _forkBookOpening = null;

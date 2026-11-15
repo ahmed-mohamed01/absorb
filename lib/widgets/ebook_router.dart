@@ -16,6 +16,7 @@ import 'ebook_reader_view.dart';
 import 'pdf_reader_view.dart';
 import 'foliate_reader_view.dart';
 import 'overlay_toast.dart';
+import 'fork/mini_player.dart' show forkMiniPlayerReading; // Fork
 
 /// Lower-cased ebook format (no dot) for an ABS ebookFile. Shares the cache's
 /// format-first derivation so the router, cache and readers can never disagree
@@ -116,6 +117,7 @@ Future<void> openEbookReader(
         icon: Icons.menu_book_outlined);
     return;
   }
+  forkMiniPlayerReading(); // Fork: no paused mini player over a book
   await Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute(builder: (_) => viewer),
   );

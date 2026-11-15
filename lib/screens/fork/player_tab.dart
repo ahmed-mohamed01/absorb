@@ -18,6 +18,9 @@ final _forkMiniPlayerKey = GlobalKey();
 /// swipe left the morph and its speed, for the route it opens.
 (double, double)? _forkOpenAt;
 
+/// The book or episode last moved to the front of the Absorbing list.
+String? _forkFrontKey;
+
 extension _ForkPlayerTab on _AppShellState {
   /// The phone nav bar with `ForkMiniPlayer` on top of it. The pair is the
   /// Scaffold's bottom bar, so pages (and their floating switchers) end
@@ -27,20 +30,28 @@ extension _ForkPlayerTab on _AppShellState {
     if (!_forkPlayerTab) return nav;
     return ForkBottomLayers(
       shown: _navBarAnimController,
-      card: ForkMiniPlayer(
-        key: _forkMiniPlayerKey,
-        frontItem: _frontAbsorbingItem,
-        onOpen: () => unawaited(_forkOpenPlayer()),
-        onPlayPause: () => _runNavHoldAction('playPause'),
-        canOpen: () =>
-            !_expandedIsOpen &&
-            _navBarAnimController.value >= 0.99 &&
-            !PlayerSettings.einkMode,
-        onOpenAt: (at, velocity) {
-          _forkOpenAt = (at, velocity);
-          unawaited(_forkOpenPlayer());
-          _forkOpenAt = null;
-        },
+      // Settings and Customize home are no place for the player: it folds
+      // away there, as hidden, without counting as dismissed.
+      card: ListenableBuilder(
+        listenable: ForkHomeEdit.instance,
+        builder: (_, card) => ForkMiniPlayer(
+          key: _forkMiniPlayerKey,
+          away:
+              _currentIndex == 4 ||
+              (_currentIndex == 0 && ForkHomeEdit.instance.editing),
+          frontItem: _frontAbsorbingItem,
+          onOpen: () => unawaited(_forkOpenPlayer()),
+          onPlayPause: () => _runNavHoldAction('playPause'),
+          canOpen: () =>
+              !_expandedIsOpen &&
+              _navBarAnimController.value >= 0.99 &&
+              !PlayerSettings.einkMode,
+          onOpenAt: (at, velocity) {
+            _forkOpenAt = (at, velocity);
+            unawaited(_forkOpenPlayer());
+            _forkOpenAt = null;
+          },
+        ),
       ),
 
       nav: nav,
@@ -55,6 +66,9 @@ extension _ForkPlayerTab on _AppShellState {
 
   /// The player's route: from the mini player, with the queue in More.
   PageRoute<void> _forkPlayerRoute(Map<String, dynamic> item) {
+    // Opening the player brings back a swiped-away mini player, for it to
+    // close into.
+    ForkMiniPlayer.hidden.value = false;
     return ForkExpandedCardRoute(
       collapseFrom: _forkPlayerTab ? _forkMiniPlayerAnchor : null,
       openAt: _forkOpenAt?.$1,
@@ -84,7 +98,10 @@ extension _ForkPlayerTab on _AppShellState {
       // keeps it in front, as the Absorbing page did.
       final key = castItem.remove('_forkKey') as String;
       context.read<LibraryProvider>().moveAbsorbingToFront(key);
-      if (waitForBook) return;
+      // Only the cast starting (upstream's `_onCastChanged`, which runs
+      // before it records the cast) keeps it in front without opening;
+      // the rest, like a bookmark of the cast book, open the player.
+      if (waitForBook && !_wasCasting) return;
       return _forkPushPlayer(castItem);
     }
     if (waitForBook) {
@@ -186,9 +203,12 @@ extension _ForkPlayerTab on _AppShellState {
     final id = _player.currentItemId;
     if (id == null || !_player.hasBook) return;
     final ep = _player.currentEpisodeId;
-    context.read<LibraryProvider>().moveAbsorbingToFront(
-      ep != null ? '$id-$ep' : id,
-    );
+    final key = ep != null ? '$id-$ep' : id;
+    // Called on every player change; acts when the book or the episode
+    // changed (another episode of the same show keeps the item id).
+    if (key == _forkFrontKey) return;
+    _forkFrontKey = key;
+    context.read<LibraryProvider>().moveAbsorbingToFront(key);
   }
 
   /// Opens the queue sheet. It lives on the Absorbing page, which phones

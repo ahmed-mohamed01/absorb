@@ -11,8 +11,10 @@ import '../../services/audio_player_service.dart';
 import '../../services/chromecast_service.dart';
 import '../../utils/app_platform.dart';
 import '../../utils/duration_format.dart';
+import 'mini_player_rules.dart';
 import 'player_route.dart';
 
+export 'mini_player_rules.dart';
 export 'player_route.dart' show ForkExpandedCardRoute, ForkPlayerAnchor;
 
 /// The card under [key] (a [ForkMiniPlayer]'s), for the full player to morph
@@ -22,9 +24,35 @@ ForkPlayerAnchor? forkMiniPlayerAnchor(GlobalKey key) {
   return state is _ForkMiniPlayerState ? state._anchor() : null;
 }
 
-/// How far toasts sit higher on phones, to clear the mini player.
-double forkToastLift() =>
-    AppPlatform.lacksPhonePlugins ? 0 : ForkMiniPlayer.height + 12;
+/// How far toasts sit higher on phones, to clear the mini player: the room
+/// the card takes on screen now, so none while it is hidden, away (Settings,
+/// Customize home), empty or scrolled off with the nav.
+double forkToastLift() => AppPlatform.lacksPhonePlugins
+    ? 0
+    : _RenderBottomLayers.cardRoom > 0
+    ? _RenderBottomLayers.cardRoom + 12
+    : 0;
+
+/// Whether audio is playing, locally or on a cast (buffering included).
+bool _forkAudible(AudioPlayerService player, ChromecastService cast) =>
+    (player.hasBook && player.isPlaying) ||
+    (cast.isCasting &&
+        forkCastAudible(
+          playing: cast.isPlaying,
+          buffering: cast.playbackState == CastPlaybackState.buffering,
+        ));
+
+/// Opening an ebook with no audio playing hides the mini player, as a swipe
+/// down does: the paused book's card has no business over the reading.
+/// `ebook_router.dart` calls it.
+void forkMiniPlayerReading() {
+  if (AppPlatform.lacksPhonePlugins) return;
+  if (forkMiniPlayerHidesForReading(
+    playing: _forkAudible(AudioPlayerService(), ChromecastService()),
+  )) {
+    ForkMiniPlayer.hidden.value = true;
+  }
+}
 
 /// Fork: the phone shell's mini player, a card above the nav bar in place of
 /// the Absorbing tab (`player_tab.dart` places it). It shows the book the
@@ -36,6 +64,9 @@ double forkToastLift() =>
 /// ([ForkPlayerMorphPreview]) and hands it to the player's route. It
 /// hides with the nav bar when scrolling down.
 ///
+/// A swipe down hides it ([hidden]) until audio next starts playing; its
+/// room folds away with it, so the page's floating switchers drop with it.
+/// A swipe left or right clears it the same way and pauses what plays.
 /// With nothing to open it takes no room.
 class ForkMiniPlayer extends StatefulWidget {
   final VoidCallback onOpen;
@@ -52,6 +83,10 @@ class ForkMiniPlayer extends StatefulWidget {
   /// (route values a second).
   final void Function(double at, double velocity) onOpenAt;
 
+  /// On a screen with no place for the player (Settings, Customize home):
+  /// it folds away as when hidden, without being dismissed.
+  final bool away;
+
   const ForkMiniPlayer({
     super.key,
     required this.onOpen,
@@ -59,16 +94,21 @@ class ForkMiniPlayer extends StatefulWidget {
     required this.frontItem,
     required this.canOpen,
     required this.onOpenAt,
+    this.away = false,
   });
 
   static const double height = 64;
+
+  /// Hidden by a swipe down or by opening an ebook, until audio next plays.
+  /// Not saved: a fresh start shows it again.
+  static final hidden = ValueNotifier<bool>(false);
 
   @override
   State<ForkMiniPlayer> createState() => _ForkMiniPlayerState();
 }
 
 class _ForkMiniPlayerState extends State<ForkMiniPlayer>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _player = AudioPlayerService();
   final _cast = ChromecastService();
   int _back = 10;
@@ -97,11 +137,105 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
   /// before the player's content starts to show, which the preview can't.
   static const _handOver = 0.45;
 
+  /// 0 shown, 1 hidden: the card fades and drops while its room folds
+  /// away. A swipe down drives it under the finger.
+  late final AnimationController _hide = AnimationController(
+    vsync: this,
+    value: _hiddenNow ? 1 : 0,
+  );
+  bool _dismissing = false;
+
+  /// A swipe down's travel to hide the card: its height and margins.
+  static const _hideSpan = ForkMiniPlayer.height + 12;
+
+  /// A sideways swipe's travel, in pixels; thrown off the screen it clears
+  /// the card.
+  late final AnimationController _slide = AnimationController.unbounded(
+    vsync: this,
+  );
+
+  void _slideUpdate(DragUpdateDetails d) {
+    if (_hide.value > 0) return;
+    _slide.value += d.primaryDelta ?? 0;
+  }
+
+  void _slideEnd(double vx, {bool cancelled = false}) {
+    final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
+    final x = _slide.value;
+    final thrown = !cancelled && forkSwipeClears(x: x, vx: vx, width: width);
+    if (!thrown) {
+      _slide.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+      return;
+    }
+    _slide
+        .animateTo(
+          x.sign * width,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        )
+        .whenComplete(() {
+          if (mounted) _clear();
+        });
+  }
+
+  /// Cleared: what plays pauses, and the card stays away until audio plays
+  /// again. Hidden first, so the pause doesn't count as a change to come
+  /// back for.
+  void _clear() {
+    ForkMiniPlayer.hidden.value = true;
+    if (_cast.isCasting) {
+      // Paused while buffering too, so the cast doesn't play on.
+      unawaited(_cast.pause());
+    } else if (_player.hasBook && _player.isPlaying) {
+      unawaited(_player.pause());
+    }
+  }
+
+  /// A tap opens the player, but not one that ends a sideways swipe.
+  void _tap() {
+    if (_slide.value != 0 || _slide.isAnimating) return;
+    widget.onOpen();
+  }
+
+  void _onHidden() {
+    // Shown again, the card is back where it belongs.
+    if (!ForkMiniPlayer.hidden.value) _slide.value = 0;
+    _animateHide();
+  }
+
+  bool get _hiddenNow => ForkMiniPlayer.hidden.value || widget.away;
+
+  @override
+  void didUpdateWidget(ForkMiniPlayer old) {
+    super.didUpdateWidget(old);
+    if (old.away != widget.away) _animateHide();
+  }
+
+  void _animateHide() => _hide.animateTo(
+    _hiddenNow ? 1 : 0,
+    duration: const Duration(milliseconds: 260),
+    curve: Curves.easeOutCubic,
+  );
+
   void _swipeUpdate(DragUpdateDetails d) {
     final dy = d.primaryDelta ?? 0;
+    if (_dismissing) {
+      _hide.value = (_hide.value + dy / _hideSpan).clamp(0.0, 1.0);
+      return;
+    }
     // Easing back from the last swipe: this one starts once it has.
     if (_drag.isAnimating) return;
     if (_preview == null) {
+      if (dy > 0) {
+        _hide.stop();
+        _dismissing = true;
+        _hide.value = (_hide.value + dy / _hideSpan).clamp(0.0, 1.0);
+        return;
+      }
       if (dy >= 0 || !widget.canOpen()) return;
       final anchor = _anchor();
       if (anchor == null) return;
@@ -130,6 +264,16 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
   }
 
   void _swipeEnd(double vy, {bool cancelled = false}) {
+    if (_dismissing) {
+      _dismissing = false;
+      final v = vy / _hideSpan;
+      if (!cancelled && forkSwipeHides(hide: _hide.value, v: v)) {
+        ForkMiniPlayer.hidden.value = true;
+      }
+      // Hidden, or not far enough: settles either way.
+      _animateHide();
+      return;
+    }
     if (_preview == null || _dragAnchor == null) return;
     final v = -vy / _dragSpan;
     // A cancelled swipe (something else took the screen) always goes back.
@@ -165,7 +309,8 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
   }
 
   ForkPlayerAnchor? _anchor() {
-    if (!mounted) return null;
+    // Hidden, the player opens with its own drop and fade.
+    if (!mounted || _hide.value > 0) return null;
     Rect? rect(GlobalKey k) {
       final box = k.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) return null;
@@ -200,6 +345,8 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
     super.initState();
     _player.addListener(_onPlayer);
     _cast.addListener(_onPlayer);
+    ForkMiniPlayer.hidden.addListener(_onHidden);
+    _wasPlaying = _playing;
     PlayerSettings.settingsChanged.addListener(_loadSkips);
     _loadSkips();
     _syncTick();
@@ -209,6 +356,7 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
   void dispose() {
     _player.removeListener(_onPlayer);
     _cast.removeListener(_onPlayer);
+    ForkMiniPlayer.hidden.removeListener(_onHidden);
     PlayerSettings.settingsChanged.removeListener(_loadSkips);
     _tick?.cancel();
     _preview
@@ -216,18 +364,27 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
       ..dispose();
     _preview = null;
     _drag.dispose();
+    _hide.dispose();
+    _slide.dispose();
     super.dispose();
   }
 
+  bool get _playing => _forkAudible(_player, _cast);
+  bool _wasPlaying = false;
+
   void _onPlayer() {
+    final playing = _playing;
+    if (forkMiniPlayerReturns(wasPlaying: _wasPlaying, playing: playing)) {
+      ForkMiniPlayer.hidden.value = false;
+    }
+    _wasPlaying = playing;
     _syncTick();
     if (_player.currentLibraryId != _skipLib) _loadSkips();
     if (mounted) setState(() {});
   }
 
   void _syncTick() {
-    if ((_player.hasBook && _player.isPlaying) ||
-        (_cast.isCasting && _cast.isPlaying)) {
+    if (_playing) {
       _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() {});
       });
@@ -240,11 +397,14 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
   void _loadSkips() {
     final libId = _player.currentLibraryId;
     _skipLib = libId;
+    // A later library's lookup wins: one that resolves late is dropped.
     PlayerSettings.getEffectiveBackSkip(libraryId: libId).then((v) {
-      if (mounted && v != _back) setState(() => _back = v);
+      if (mounted && libId == _skipLib && v != _back) setState(() => _back = v);
     });
     PlayerSettings.getEffectiveForwardSkip(libraryId: libId).then((v) {
-      if (mounted && v != _forward) setState(() => _forward = v);
+      if (mounted && libId == _skipLib && v != _forward) {
+        setState(() => _forward = v);
+      }
     });
     // Time left as the full player shows it.
     PlayerSettings.getSpeedAdjustedTime().then((v) {
@@ -252,19 +412,51 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
     });
   }
 
-  IconData _skipIcon(int s, bool forward) => forward
-      ? switch (s) {
-          5 => Icons.forward_5_rounded,
-          10 => Icons.forward_10_rounded,
-          30 => Icons.forward_30_rounded,
-          _ => Icons.rotate_right_rounded,
-        }
-      : switch (s) {
-          5 => Icons.replay_5_rounded,
-          10 => Icons.replay_10_rounded,
-          30 => Icons.replay_30_rounded,
-          _ => Icons.rotate_left_rounded,
-        };
+  /// The skip icon; amounts without one of their own carry their seconds,
+  /// as the desktop bar's do.
+  Widget _skipIcon(int s, bool forward, Color color) {
+    final builtIn = switch ((s, forward)) {
+      (5, true) => Icons.forward_5_rounded,
+      (10, true) => Icons.forward_10_rounded,
+      (30, true) => Icons.forward_30_rounded,
+      (5, false) => Icons.replay_5_rounded,
+      (10, false) => Icons.replay_10_rounded,
+      (30, false) => Icons.replay_30_rounded,
+      _ => null,
+    };
+    if (builtIn != null) return Icon(builtIn, size: 28);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Icon(
+          forward ? Icons.rotate_right_rounded : Icons.rotate_left_rounded,
+          size: 28,
+        ),
+        Text(
+          '$s',
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            color: color,
+            fontSize: 9,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The card's motion around [child], one tree whether it is shown or
+  /// empty: arriving or leaving, it grows and shrinks rather than jumping.
+  Widget _motion(Widget child) => ForkCardMotion(
+    hide: _hide,
+    slide: _slide,
+    drop: _hideSpan * 0.5,
+    child: AnimatedSize(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+      child: child,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -329,15 +521,12 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
       }
     }
     // Arriving or leaving, the card grows and shrinks rather than jumping.
-    if (itemId == null) {
-      return const AnimatedSize(
-        duration: Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
-        child: SizedBox(width: double.infinity),
-      );
-    }
+    // The same tree either way, so an arriving card grows into place.
+    if (itemId == null) return _motion(const SizedBox(width: double.infinity));
 
-    final playing = casting ? _cast.isPlaying : loaded && _player.isPlaying;
+    final playing = casting
+        ? _forkAudible(_player, _cast)
+        : loaded && _player.isPlaying;
     final sub = [
       if (author != null && author.isNotEmpty) author,
       if (left != null) l.nowPlayingTimeLeft(formatHm(left)),
@@ -348,7 +537,11 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
         : CachedNetworkImage(
             imageUrl: coverUrl,
             fit: BoxFit.cover,
-            memCacheWidth: 144,
+            // At the cover's real pixel size: a smaller decode, stretched
+            // up, read dimmer and softer than the flying cover it replaces
+            // when the player lands.
+            memCacheWidth: (48 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+            httpHeaders: lib.mediaHeaders,
             fadeInDuration: Duration.zero,
             fadeOutDuration: Duration.zero,
             useOldImageOnUrlChange: true,
@@ -370,6 +563,10 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
             imageUrl: coverUrl,
             fit: BoxFit.cover,
             memCacheWidth: 720,
+            httpHeaders: lib.mediaHeaders,
+            // Smoothed as it shrinks, so its thin lines match the card's
+            // own cover rather than staying brighter until it lands.
+            filterQuality: FilterQuality.medium,
             fadeInDuration: Duration.zero,
             fadeOutDuration: Duration.zero,
             placeholder: (_, __) => cover,
@@ -389,50 +586,92 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
             : () => forward
                   ? _player.skipForward(_forward)
                   : _player.skipBackward(_back),
-        icon: Icon(_skipIcon(forward ? _forward : _back, forward), size: 28),
+        icon: _skipIcon(forward ? _forward : _back, forward, fg),
         color: fg,
-        tooltip: '',
+        tooltip: forward ? l.skipForward : l.skipBack,
       ),
     );
 
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOutCubic,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+    // Hiding, its room folds away, so the page's switchers drop with it.
+    return _motion(
+      _card(
+        context,
+        cs,
+        l,
+        title,
+        sub,
+        cover,
+        fg,
+        playing,
+        casting,
+        skip,
+        progress,
+      ),
+    );
+  }
+
+  Widget _card(
+    BuildContext context,
+    ColorScheme cs,
+    AppLocalizations l,
+    String? title,
+    String sub,
+    Widget cover,
+    Color fg,
+    bool playing,
+    bool casting,
+    Widget Function(bool forward) skip,
+    double progress,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // The Semantics below gives screen readers the tap and the swipes.
+        excludeFromSemantics: true,
+        onTap: _tap,
+        onVerticalDragUpdate: _swipeUpdate,
+        onVerticalDragEnd: (d) => _swipeEnd(d.primaryVelocity ?? 0),
+        onVerticalDragCancel: () => _swipeEnd(0, cancelled: true),
+        onHorizontalDragUpdate: _slideUpdate,
+        onHorizontalDragEnd: (d) => _slideEnd(d.primaryVelocity ?? 0),
+        onHorizontalDragCancel: () => _slideEnd(0, cancelled: true),
+        child: Semantics(
+          button: true,
+          label: '${l.openNowPlayingTooltip}: ${title ?? ''}',
           onTap: widget.onOpen,
-          onVerticalDragUpdate: _swipeUpdate,
-          onVerticalDragEnd: (d) => _swipeEnd(d.primaryVelocity ?? 0),
-          onVerticalDragCancel: () => _swipeEnd(0, cancelled: true),
-          child: Semantics(
-            button: true,
-            label: title,
-            child: Container(
-              key: _cardKey,
-              height: ForkMiniPlayer.height,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: cs.outlineVariant.withValues(alpha: 0.5),
-                ),
+          customSemanticsActions: {
+            const CustomSemanticsAction(label: _kHideAction): () =>
+                ForkMiniPlayer.hidden.value = true,
+            const CustomSemanticsAction(label: _kClearAction): _clear,
+          },
+          child: Container(
+            key: _cardKey,
+            height: ForkMiniPlayer.height,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: cs.outlineVariant.withValues(alpha: 0.5),
               ),
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  Row(
-                    children: [
-                      const SizedBox(width: 8),
-                      ClipRRect(
-                        key: _coverKey,
-                        borderRadius: BorderRadius.circular(6),
-                        child: SizedBox(width: 48, height: 48, child: cover),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
+            ),
+            child: Stack(
+              alignment: AlignmentDirectional.centerStart,
+              children: [
+                Row(
+                  children: [
+                    const SizedBox(width: 8),
+                    ClipRRect(
+                      key: _coverKey,
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(width: 48, height: 48, child: cover),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      // Large text stays on its two lines in the 64 dp card.
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.3,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -460,14 +699,19 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
                           ],
                         ),
                       ),
-                      skip(false),
-                      Semantics(
-                        button: true,
-                        label: playing ? 'Pause' : 'Play',
-                        child: GestureDetector(
-                          onTap: casting
-                              ? _cast.togglePlayPause
-                              : widget.onPlayPause,
+                    ),
+                    skip(false),
+                    Semantics(
+                      button: true,
+                      label: playing ? 'Pause' : 'Play',
+                      child: GestureDetector(
+                        // A 48 dp target around the 44 dp button.
+                        behavior: HitTestBehavior.opaque,
+                        onTap: casting
+                            ? _cast.togglePlayPause
+                            : widget.onPlayPause,
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
                           child: Container(
                             width: 44,
                             height: 44,
@@ -485,29 +729,75 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
                           ),
                         ),
                       ),
-                      skip(true),
-                      const SizedBox(width: 4),
-                    ],
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 3,
-                    child: LinearProgressIndicator(
-                      value: progress.clamp(0.0, 1.0),
-                      color: cs.primary,
-                      backgroundColor: cs.onSurface.withValues(alpha: 0.12),
                     ),
+                    skip(true),
+                    const SizedBox(width: 4),
+                  ],
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 3,
+                  child: LinearProgressIndicator(
+                    value: progress.clamp(0.0, 1.0),
+                    color: cs.primary,
+                    backgroundColor: cs.onSurface.withValues(alpha: 0.12),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Screen reader actions for the card's swipes.
+const _kHideAction = 'Hide player';
+const _kClearAction = 'Clear and pause';
+
+/// The mini player card's hide and sideways motion: [hide] (0 shown, 1
+/// hidden) folds its room away as it fades and drops by [drop]; [slide]
+/// moves it sideways in pixels as it fades. The tree keeps one shape at
+/// rest and in motion: a wrapper added mid-swipe rebuilt the card's gesture
+/// detector and dropped the finger after its first move.
+class ForkCardMotion extends StatelessWidget {
+  final Animation<double> hide;
+  final Animation<double> slide;
+  final double drop;
+  final Widget child;
+
+  const ForkCardMotion({
+    super.key,
+    required this.hide,
+    required this.slide,
+    required this.drop,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: Listenable.merge([hide, slide]),
+    child: child,
+    builder: (context, child) {
+      final h = hide.value;
+      final x = slide.value;
+      final width = MediaQuery.sizeOf(context).width;
+      return Align(
+        alignment: Alignment.topCenter,
+        heightFactor: 1 - h,
+        child: Opacity(
+          opacity: ((1 - h) * (1 - x.abs() / width)).clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(x, drop * h),
+            child: IgnorePointer(ignoring: h >= 1, child: child),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 /// Fork: the phone shell's bottom layers, the mini player over the nav bar,
@@ -543,6 +833,10 @@ class _RenderBottomLayers extends RenderBox
         RenderBoxContainerDefaultsMixin<RenderBox, _LayerData> {
   _RenderBottomLayers(this._shown);
 
+  /// The room the card takes on screen at the last layout (one shell at a
+  /// time), for `forkToastLift`.
+  static double cardRoom = 0;
+
   Animation<double> _shown;
   set shown(Animation<double> value) {
     if (value == _shown) return;
@@ -561,6 +855,7 @@ class _RenderBottomLayers extends RenderBox
   @override
   void detach() {
     _shown.removeListener(markNeedsLayout);
+    cardRoom = 0;
     super.detach();
   }
 
@@ -582,6 +877,7 @@ class _RenderBottomLayers extends RenderBox
     final n = nav.size.height;
     (card.parentData! as _LayerData).offset = Offset.zero;
     (nav.parentData! as _LayerData).offset = Offset(0, m * v);
+    cardRoom = m * v;
     size = constraints.constrain(Size(width, (m + n) * v));
   }
 

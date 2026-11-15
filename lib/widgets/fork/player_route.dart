@@ -10,7 +10,12 @@ import 'motion.dart';
 /// The full-screen player's route with the fork's motion, pushed in place
 /// of upstream's `ExpandedCardRoute`, which stays as upstream has it.
 class ForkExpandedCardRoute extends ForkPlayerRoute {
-  ForkExpandedCardRoute({required this.child, super.collapseFrom, super.openAt, super.openVelocity});
+  ForkExpandedCardRoute({
+    required this.child,
+    super.collapseFrom,
+    super.openAt,
+    super.openVelocity,
+  });
 
   final Widget child;
 
@@ -24,7 +29,11 @@ class ForkExpandedCardRoute extends ForkPlayerRoute {
   bool get opaque => true;
 
   @override
-  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) => child;
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => child;
 }
 
 /// The full-screen player's route motion.
@@ -65,8 +74,9 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
 
   /// How far a finger travels across the whole transition, so the player
   /// stays under it: the drop, or the card's top edge to the screen's top.
-  double _dragSpan(Size screen) =>
-      _anchor != null ? ForkPlayerMorphPreview.span(_anchor!, screen) : screen.height * _drop;
+  double _dragSpan(Size screen) => _anchor != null
+      ? ForkPlayerMorphPreview.span(_anchor!, screen)
+      : screen.height * _drop;
 
   /// The card this transition morphs from, measured as it starts.
   ForkPlayerAnchor? _anchor;
@@ -109,11 +119,22 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
 
   void _dragStart() {
     final c = controller;
-    if (_dragging || !isCurrent || !isActive || c == null || PlayerSettings.einkMode) return;
+    if (_dragging ||
+        !isCurrent ||
+        !isActive ||
+        c == null ||
+        PlayerSettings.einkMode)
+      return;
     // Grabbing the player while it is still opening would swap its opening
     // motion for the finger's in one frame; only a settled player, or one
     // springing back from an earlier swipe, can be caught.
     if (!c.isCompleted && _heldBy == null) return;
+    // The close's card, measured now: the first step under the finger is
+    // scaled by it, before the next frame would measure it.
+    if (!_anchorTaken) {
+      _anchorTaken = true;
+      _anchor = collapseFrom?.call();
+    }
     _dragging = true;
     _spring++;
     c.stop();
@@ -135,7 +156,8 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
   bool _dragEnd(double flick, double velocity, {bool cancelled = false}) {
     if (!_dragging) return false;
     _dragging = false;
-    final dismiss = !cancelled &&
+    final dismiss =
+        !cancelled &&
         (flick > 0.35 || (flick > -0.35 && controller!.value < 0.5));
     if (!dismiss) {
       _springBack(-velocity);
@@ -177,8 +199,18 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
     return f;
   }
 
+  /// The morph value shown in the last frame, and, for a close that began
+  /// before the player had finished opening, that value and the route's
+  /// when it began: the close carries on from what was on screen.
+  double _shownT = 0;
+  (double, double)? _closeFrom;
+
   @override
   bool didPop(void result) {
+    final c0 = controller;
+    _closeFrom = c0 != null && !c0.isCompleted && c0.value > 0
+        ? (_shownT, c0.value)
+        : null;
     // Popped by something else mid-swipe: the swipe no longer owns the page.
     final v = _releaseVelocity ?? (_dragging ? 0.0 : null);
     _dragging = false;
@@ -188,7 +220,9 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
     final c = controller;
     if (c != null && _heldBy != null) {
       if (v != null && c.value > 0) {
-        c.animateBackWith(routeSpring(c.value, 0, v)).whenCompleteOrCancel(_releaseGesture);
+        c
+            .animateBackWith(routeSpring(c.value, 0, v))
+            .whenCompleteOrCancel(_releaseGesture);
       } else {
         _releaseGesture();
       }
@@ -211,8 +245,12 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
   }
 
   @override
-  Widget buildTransitions(BuildContext context, Animation<double> animation,
-      Animation<double> secondaryAnimation, Widget child) {
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
     return BackGestureFollower(
       route: this,
       child: AnimatedBuilder(
@@ -221,15 +259,22 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
         builder: (context, child) {
           // Under the finger the close follows it linearly; otherwise it
           // springs in, and on the way out the arrival curve runs backwards.
+          final from = _closeFrom;
           final t = _gesture
               ? animation.value
+              : animation.status == AnimationStatus.reverse && from != null
+              // Closed mid-open: down from what was shown, without a jump
+              // to the close curve.
+              ? from.$1 * animation.value / from.$2
               : animation.status == AnimationStatus.reverse
-                  ? _anchor != null
-                      // Morphing, it settles into the card rather than
-                      // speeding into it.
-                      ? 1 - Motion.standard.transform(1 - animation.value)
-                      : Motion.enter.transform(animation.value)
-                  : Motion.slide.transform(animation.value);
+              ? _anchor != null
+                    // Morphing, it leaves at once and settles into the
+                    // card. An ease-in-out here sat still, then dropped
+                    // the player's content in a single frame.
+                    ? 1 - Curves.easeOutCubic.transform(1 - animation.value)
+                    : Motion.enter.transform(animation.value)
+              : Motion.slide.transform(animation.value);
+          _shownT = t;
           // A transition starting from rest measures the card afresh.
           if (animation.value >= 1 || animation.value <= 0) {
             _anchorTaken = false;
@@ -255,7 +300,12 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
     );
   }
 
-  Widget _morph(BuildContext context, ForkPlayerAnchor? anchor, double t, Widget child) {
+  Widget _morph(
+    BuildContext context,
+    ForkPlayerAnchor? anchor,
+    double t,
+    Widget child,
+  ) {
     var target = _coverTarget();
     if (target != null && t >= 1) _lastCoverTarget = target;
     target ??= _lastCoverTarget;
@@ -300,13 +350,21 @@ Widget _morphLayer(
   // only as it fills the screen.
   final radius = moving
       ? (anchor.radius + (20 - anchor.radius) * (t * 4).clamp(0.0, 1.0)) *
-          (1 - ((t - 0.85) / 0.15).clamp(0.0, 1.0))
+            (1 - ((t - 0.85) / 0.15).clamp(0.0, 1.0))
       : 0.0;
   final cs = Theme.of(context).colorScheme;
-  // Over the card's own content at first, so it fades out as the frame
-  // leaves and back in as it returns.
-  final fill = Color.lerp(cs.surfaceContainerHigh, cs.surfaceContainerLowest, t)!
-      .withValues(alpha: moving ? (t / 0.2).clamp(0.0, 1.0) : 0);
+  // Over the card's own content, which fades in while the frame settles
+  // onto the card (from half again the card's height), so the two arrive
+  // as one. Fading by time left either an empty outline far bigger than
+  // the card or an empty box the content popped into.
+  final covering = moving
+      ? ((frame.height - card.height) / (card.height * 0.5)).clamp(0.0, 1.0)
+      : 0.0;
+  final fill = Color.lerp(
+    cs.surfaceContainerHigh,
+    cs.surfaceContainerLowest,
+    t,
+  )!.withValues(alpha: covering);
   // The player's own content arrives once the cover is nearly in place.
   // With no card to morph from (scrolled away), the drop-and-fade.
   final shown = moving ? ((t - 0.5) / 0.35).clamp(0.0, 1.0) : t;
@@ -321,8 +379,14 @@ Widget _morphLayer(
   if (moving) {
     // Before the player has ever been measured: a square across the
     // screen's width, near the top, as the player lays it out.
-    final box = target ??
-        Rect.fromLTWH(32, screen.height * 0.2, screen.width - 64, screen.width - 64);
+    final box =
+        target ??
+        Rect.fromLTWH(
+          32,
+          screen.height * 0.2,
+          screen.width - 64,
+          screen.width - 64,
+        );
     final land = Rect.fromLTWH(
       frame.left + box.left * scale,
       contentTop + box.top * scale,
@@ -361,7 +425,9 @@ Widget _morphLayer(
                   borderRadius: edge,
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.45 * (t / 0.2).clamp(0.0, 1.0)),
+                      color: Colors.black.withValues(
+                        alpha: 0.45 * (t / 0.2).clamp(0.0, 1.0) * covering,
+                      ),
                       blurRadius: 24,
                       offset: const Offset(0, -2),
                     ),
@@ -379,8 +445,11 @@ Widget _morphLayer(
           child: content == null
               ? const SizedBox.expand()
               : Transform(
-                  transform: Matrix4.translationValues(frame.left, contentTop + drop, 0)
-                    ..scale(scale, scale, 1),
+                  transform: Matrix4.translationValues(
+                    frame.left,
+                    contentTop + drop,
+                    0,
+                  )..scale(scale, scale, 1),
                   child: Opacity(opacity: shown, child: content),
                 ),
         ),
@@ -394,7 +463,12 @@ Widget _morphLayer(
                   decoration: BoxDecoration(
                     borderRadius: edge,
                     border: Border.all(
-                      color: cs.outlineVariant.withValues(alpha: 0.5 * (1 - t)),
+                      // Gone by the time the frame sits on the card, whose own edge
+                      // shows through: drawn over it, the two edges doubled
+                      // and the card looked to dim as the player left.
+                      color: cs.outlineVariant.withValues(
+                        alpha: 0.5 * (1 - t) * covering,
+                      ),
                     ),
                   ),
                 ),
@@ -412,7 +486,13 @@ Widget _morphLayer(
           ),
         )
       else
-        const Positioned(left: 0, top: 0, width: 0, height: 0, child: SizedBox()),
+        const Positioned(
+          left: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+          child: SizedBox(),
+        ),
     ],
   );
 }
@@ -424,7 +504,11 @@ Widget _morphLayer(
 class ForkPlayerMorphPreview extends StatelessWidget {
   final ForkPlayerAnchor anchor;
   final Animation<double> t;
-  const ForkPlayerMorphPreview({super.key, required this.anchor, required this.t});
+  const ForkPlayerMorphPreview({
+    super.key,
+    required this.anchor,
+    required this.t,
+  });
 
   /// How far a finger travels across the whole morph, so the frame's top
   /// stays under it.
@@ -433,18 +517,18 @@ class ForkPlayerMorphPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: AnimatedBuilder(
-          animation: t,
-          builder: (context, _) => t.value <= 0
-              ? const SizedBox.shrink()
-              : _morphLayer(
-                  context,
-                  anchor: anchor,
-                  t: t.value,
-                  target: ForkPlayerRoute._lastCoverTarget,
-                ),
-        ),
-      );
+    child: AnimatedBuilder(
+      animation: t,
+      builder: (context, _) => t.value <= 0
+          ? const SizedBox.shrink()
+          : _morphLayer(
+              context,
+              anchor: anchor,
+              t: t.value,
+              target: ForkPlayerRoute._lastCoverTarget,
+            ),
+    ),
+  );
 }
 
 /// The mini player card a [ForkPlayerRoute] morphs from, on the screen.
@@ -492,11 +576,14 @@ ForkPlayerRoute? _playerRoute(BuildContext context) {
 
 double _screenHeight(BuildContext context) => MediaQuery.sizeOf(context).height;
 
-void forkPlayerDragStart(BuildContext context) => _playerRoute(context)?._dragStart();
+void forkPlayerDragStart(BuildContext context) =>
+    _playerRoute(context)?._dragStart();
 
 void forkPlayerDragUpdate(BuildContext context, DragUpdateDetails details) {
   final route = _playerRoute(context);
-  route?._dragUpdate((details.primaryDelta ?? 0) / route._dragSpan(MediaQuery.sizeOf(context)));
+  route?._dragUpdate(
+    (details.primaryDelta ?? 0) / route._dragSpan(MediaQuery.sizeOf(context)),
+  );
 }
 
 /// Whether the released swipe closes the player.
@@ -505,9 +592,11 @@ bool forkPlayerDragEnd(BuildContext context, DragEndDetails details) {
   final route = _playerRoute(context);
   // Without a swipe being followed (e-ink, or not this route), a quick flick
   // closes the player as before.
-  if (route == null || !route._dragging) return velocity * _screenHeight(context) > 300;
+  if (route == null || !route._dragging)
+    return velocity * _screenHeight(context) > 300;
   final span = route._dragSpan(MediaQuery.sizeOf(context));
   return route._dragEnd(velocity, (details.primaryVelocity ?? 0) / span);
 }
 
-void forkPlayerDragCancel(BuildContext context) => _playerRoute(context)?._dragEnd(0, 0, cancelled: true);
+void forkPlayerDragCancel(BuildContext context) =>
+    _playerRoute(context)?._dragEnd(0, 0, cancelled: true);

@@ -858,7 +858,7 @@ class _AppShellState extends State<AppShell>
     _lastItemId = itemId;
 
     if (itemChanged || newBook) _deriveCoverScheme();
-    if (itemChanged && _forkPlayerTab) _forkKeepPlayingInFront(); // Fork
+    if (_forkPlayerTab) _forkKeepPlayingInFront(); // Fork
 
     if ((newBook || playStarted || itemChanged) && !_expandedIsOpen) {
       _maybeAutoExpand();
