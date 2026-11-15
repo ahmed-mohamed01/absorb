@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../services/fork/cover_frame.dart';
 import '../../services/fork/fork_settings.dart';
+import '../../services/fork/home_prefs.dart';
 import '../books_sheet_shared.dart' show coverGridTileWidth;
 
 // Fork-owned: the cover shapes where each BookOrbit book comes in its own
@@ -183,19 +184,34 @@ class ForkDashboardCovers {
   /// shelf's scale.
   final double tileWidth;
 
-  ForkDashboardCovers._(this.frames, this.tileWidth);
+  /// Whether the shelf's cards show their titles and their authors
+  /// (Customize home; always on in a shelf's sheet).
+  final bool showTitle, showAuthor;
+
+  ForkDashboardCovers._(this.frames, this.tileWidth, this.showTitle, this.showAuthor);
 
   /// The covers of [entities] on a shelf whose cover setting is [setting]. A
   /// playlist entry nests its book, so its shape is read from that. [scale]
-  /// shrinks or grows the tiles from the Library grid's.
+  /// shrinks or grows the tiles from the Library grid's. On [home] the tiles
+  /// also take Customize home's cover size, titles and authors.
   factory ForkDashboardCovers.of(BuildContext context, List<dynamic> entities, double setting,
-          {double scale = 1.0}) =>
-      ForkDashboardCovers._(
-        forkGridFrames([
-          for (final e in entities) (e is Map<String, dynamic> ? e['libraryItem'] : null) ?? e,
-        ], setting),
-        coverGridTileWidth(context) * scale,
-      );
+      {double scale = 1.0, bool home = true}) {
+    final look = ForkHomePrefs.look.value;
+    return ForkDashboardCovers._(
+      forkGridFrames([
+        for (final e in entities) (e is Map<String, dynamic> ? e['libraryItem'] : null) ?? e,
+      ], setting),
+      coverGridTileWidth(context) * scale * (home ? ForkHomePrefs.coverScale : 1.0),
+      !home || look.titles,
+      !home || look.authors,
+    );
+  }
+
+  /// A shelf card's text height, [full] with the title's lines ([title]) or
+  /// the author's ([author]) taken out when hidden, and nothing at all with
+  /// both hidden.
+  double textHeight(double full, double title, double author) =>
+      !showTitle && !showAuthor ? 0 : full - (showTitle ? 0 : title) - (showAuthor ? 0 : author);
 
   /// The slot every cover on the shelf sits in.
   double get slot => forkDashboardSlot(frames);
@@ -212,9 +228,13 @@ class ForkDashboardCovers {
   /// 1.2, a 2 px gap and the author in labelSmall at its 16 px line, both at
   /// the phone's font size [textScaler]). The card is then 10 px from its
   /// edge to the cover and to the text all round.
-  double heroRowHeight(TextScaler textScaler) =>
-      coverHeight + 14 + forkHeroTextPadding.vertical
-      + textScaler.scale(12) * 1.2 + 2 + textScaler.scale(11) * 16 / 11;
+  /// A hidden title or author takes its line out; with both hidden only the
+  /// padding under the cover is left.
+  double heroRowHeight(TextScaler textScaler) => !showTitle && !showAuthor
+      ? coverHeight + 14 + forkHeroTextPadding.top
+      : coverHeight + 14 + forkHeroTextPadding.vertical
+          + (showTitle ? textScaler.scale(12) * 1.2 : 0)
+          + (showAuthor ? 2 + textScaler.scale(11) * 16 / 11 : 0);
 }
 
 /// The padding of a Continue card's text on the Dashboard: 10 px from the
@@ -225,3 +245,11 @@ const EdgeInsets forkHeroTextPadding = EdgeInsets.fromLTRB(10, 6, 10, 10);
 /// alone when there is no slot.
 Widget forkCoverInSlot(double? slot, Widget cover) =>
     slot == null ? cover : AspectRatio(aspectRatio: slot, child: Center(child: cover));
+
+/// Whether a shelf card shows its title: always, except on a Dashboard shelf
+/// ([coverSlot] set, which only Home's shelves pass a `BookCard`) with
+/// Customize home's titles off.
+bool forkCardShowsTitle(double? coverSlot) => coverSlot == null || ForkHomePrefs.look.value.titles;
+
+/// Whether a shelf card shows its author, as [forkCardShowsTitle].
+bool forkCardShowsAuthor(double? coverSlot) => coverSlot == null || ForkHomePrefs.look.value.authors;

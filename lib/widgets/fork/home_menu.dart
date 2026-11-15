@@ -1,5 +1,5 @@
 // Fork-owned: the two buttons in Home's top corner. The first opens a menu
-// with the signed-in user and server, Settings, Customize home and Themes;
+// with the signed-in user and server, Customize home, Themes and Settings;
 // the second, a bell with the unread count, opens BookOrbit's notifications
 // (notifications_sheet.dart). Hooked from home_screen.dart's header
 // actions.
@@ -335,9 +335,9 @@ class _MenuPanel extends StatelessWidget {
           ),
           Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
           const SizedBox(height: 4),
-          _MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: onSettings),
           _MenuRow(icon: Icons.dashboard_customize_outlined, label: 'Customize home', onTap: onCustomize),
           _MenuRow(icon: Icons.palette_outlined, label: 'Themes', onTap: onThemes),
+          _MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: onSettings),
           const SizedBox(height: 4),
         ],
       ),

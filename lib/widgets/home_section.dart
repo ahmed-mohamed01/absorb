@@ -125,7 +125,7 @@ class HomeSection extends StatelessWidget {
             ? 200 * scale
             : isAuthorSection
                 ? 170 * scale
-                : (covers?.coverHeight ?? cardWidth / coverAspectRatio) + textBlock;
+                : (covers?.coverHeight ?? cardWidth / coverAspectRatio) + (covers?.textHeight(textBlock, lineHeight(tt.labelMedium) * (isRectCover ? 1 : 2) + (subtitleLine ? lineHeight(tt.labelSmall) : 0), lineHeight(tt.labelSmall)) ?? textBlock); // Fork: Customize home can hide the title and author
 
     final heading = forkShelfHeading(context, dashboard: context.read<LibraryProvider>().homeDashboard); // Fork: bigger on the Dashboard
     // A collection or playlist row starts on the last book finished, with
