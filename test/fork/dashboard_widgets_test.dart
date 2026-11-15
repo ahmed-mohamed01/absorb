@@ -126,6 +126,24 @@ void main() {
     expect(find.text('Last 7 days'), findsOneWidget);
   });
 
+  for (final textScale in [1.0, 1.3, 2.0]) {
+    testWidgets('Currently Reading shows two whole rows at ${textScale}x text', (tester) async {
+      await _pump(tester, width: 400, textScale: textScale);
+      final list = tester.getRect(find
+          .ancestor(of: find.byKey(const ValueKey('fork-widget-book-b2')), matching: find.byType(Scrollable))
+          .first);
+      final first = tester.getRect(find.byKey(const ValueKey('fork-widget-book-b1')));
+      final second = tester.getRect(find.byKey(const ValueKey('fork-widget-book-b2')));
+      expect(first.top, greaterThanOrEqualTo(list.top));
+      expect(second.bottom, lessThanOrEqualTo(list.bottom));
+      if (textScale == 1.0) {
+        // The third row starts below the card, scrolled into view on demand.
+        final third = find.byKey(const ValueKey('fork-widget-book-b3'));
+        expect(third.evaluate().isEmpty || tester.getRect(third).top >= list.bottom, isTrue);
+      }
+    });
+  }
+
   testWidgets('tapping a book row opens that book', (tester) async {
     final opened = <String>[];
     await _pump(tester, width: 400, textScale: 1, onOpenBook: opened.add);
@@ -149,9 +167,10 @@ void main() {
     expect(playerOpens, 1);
     expect(opened, isEmpty);
 
-    await tester.tap(find.text('Third Book'));
+    // The card shows two rows; the playing book moved up, so the first is second.
+    await tester.tap(find.textContaining('A Very Long Title'));
     await tester.pump();
-    expect(opened, ['b3']);
+    expect(opened, ['b1']);
     expect(playerOpens, 1);
 
     // Paused, the same row opens the book again.
@@ -164,7 +183,7 @@ void main() {
         onOpenPlayer: () => playerOpens++);
     await tester.tap(find.text('Second Book'));
     await tester.pump();
-    expect(opened, ['b3', 'b2']);
+    expect(opened, ['b1', 'b2']);
     expect(playerOpens, 1);
   });
 
