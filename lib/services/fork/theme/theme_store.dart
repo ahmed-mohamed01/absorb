@@ -85,7 +85,7 @@ class ForkThemeState {
   int get hashCode => Object.hash(prefs, fromCover, followBookOrbit, absorbBackground, absorbLook);
 }
 
-/// A theme the user saved from the Custom page, kept on this device for the
+/// A theme the user saved from the Custom sheet, kept on this device for the
 /// account. Its mode is left out: the mode stays Absorb's own setting.
 @immutable
 class ForkSavedTheme {
@@ -165,7 +165,7 @@ class ForkTheme {
   static const _absorbLookKey = 'forkThemeAbsorbLook';
   static const _savedKey = 'forkThemeSaved';
 
-  /// The themes saved from the Custom page, oldest first.
+  /// The themes saved from the Custom sheet, oldest first.
   static final ValueNotifier<List<ForkSavedTheme>> saved = ValueNotifier(const []);
 
   /// The saved theme being worn, if any.
@@ -189,7 +189,7 @@ class ForkTheme {
   /// the old theme (theme_reveal.dart takes its snapshot here).
   static VoidCallback? beforeChange;
 
-  /// The Theme page replaces upstream's App colour and background intensity
+  /// The Themes sheet replaces upstream's App colour and background intensity
   /// controls in Appearance, except under the Absorb theme, which is them.
   static bool get replacesUpstreamColor => !notifier.value.absorbLook;
 
@@ -626,7 +626,7 @@ class ForkThemeSync {
   }
 
   /// Sends now whatever is waiting, or reads the account's theme if nothing is
-  /// (the Theme page's Check again).
+  /// (the Themes sheet's Check again).
   static Future<void> syncNow() async {
     _cancelQueued();
     _lastFresh = null;

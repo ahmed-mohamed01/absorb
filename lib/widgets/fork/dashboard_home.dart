@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/api_service.dart';
+import 'home_edit.dart';
 
 export '../../services/fork/cover_frame.dart';
 
@@ -30,9 +31,9 @@ String forkSectionLabel(bool fromSyncedConfig, String? label, String fallback) =
 bool? forkDashboardConfigured(ApiService? api) =>
     api is BookOrbitApiService ? api.forkDashboardConfigured : null;
 
-/// The dimmed line under the Dashboard Home's last shelf. It says where the
-/// shelves and widgets are set, or asks the user to turn on syncing there
-/// when the shelf config is not synced.
+/// The dimmed line under the Dashboard Home's last shelf. It points to
+/// Customize home, which sets the shelves and widgets (and turns on syncing
+/// when the shelf config is not synced).
 class ForkDashboardFooter extends StatelessWidget {
   /// True when the BookOrbit shelf config is synced to the server, false when
   /// it is not, and null when that is not known yet (nothing is shown).
@@ -42,16 +43,22 @@ class ForkDashboardFooter extends StatelessWidget {
   const ForkDashboardFooter({super.key, required this.configured});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: ForkHomeEdit.instance,
+        builder: (context, _) => _line(context),
+      );
+
+  Widget _line(BuildContext context) {
     final known = configured;
-    if (known == null) return const SizedBox.shrink();
+    // Customize home has its own controls; the hint would only repeat them.
+    if (known == null || ForkHomeEdit.instance.editing) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
       child: Text(
         known
-            ? 'Shelves and widgets are set in BookOrbit › Dashboard'
-            : 'Turn on Sync across sessions in BookOrbit › Dashboard to show your shelves here',
+            ? 'Change shelves and widgets with Customize home in the top menu'
+            : 'Pick your shelves with Customize home in the top menu',
         textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
       ),

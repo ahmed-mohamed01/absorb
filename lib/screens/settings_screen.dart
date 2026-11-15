@@ -48,7 +48,6 @@ import '../screens/transcription_settings_screen.dart';
 import '../main.dart' show applyThemeMode, applyTrustAllCerts, applyFlatBackground, applyColorSource, applyManualSeed, applyGradientIntensity, applyUseColorEverywhere, applyEinkModeTheme, applyOrientationLock, localeNotifier, flatNotifier, gradientIntensityNotifier, snappyTransitionsNotifier;
 import '../services/fork/theme/theme_store.dart'; // Fork
 import '../widgets/fork/theme/backdrop.dart'; // Fork
-import '../widgets/fork/theme/theme_screen.dart'; // Fork
 import '../services/wording.dart';
 import '../utils/app_platform.dart';
 import '../utils/share_origin.dart';
@@ -73,6 +72,8 @@ import '../utils/desktop_workspace.dart';
 import '../widgets/desktop_wheel_scroll_region.dart';
 import '../widgets/sign_in_again.dart';
 import '../widgets/fork/watchlist_settings.dart';
+import '../widgets/fork/home_menu.dart' show forkHomeMenu; // Fork
+import '../widgets/fork/server_admin_row.dart'; // Fork
 import '../widgets/fork/fork_settings_screen.dart';
 import '../services/fork/library_flow.dart';
 
@@ -2167,7 +2168,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
 
-                if (auth.isBookOrbit && (_boNotificationsOn || _boAchievementsOn == true))
+                if (auth.isBookOrbit && !forkHomeMenu && (_boNotificationsOn || _boAchievementsOn == true)) // Fork: in Home's bell and Stats' Awards
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                     child: Row(children: [
@@ -2210,7 +2211,7 @@ class SettingsScreenState extends State<SettingsScreen> {
 
                 // ── Admin Controls ──
                 // The desktop sidebar carries the admin button instead.
-                if (auth.isAdmin && !isDesktopWorkspace(context))
+                if (auth.isAdmin && !isDesktopWorkspace(context) && !forkHomeMenu) // Fork: in the account sheet
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     child: Material(
@@ -2257,7 +2258,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
 
-                if (auth.bookOrbitAdmin?.any == true && !isDesktopWorkspace(context))
+                if (auth.bookOrbitAdmin?.any == true && !isDesktopWorkspace(context) && !forkHomeMenu) // Fork: in the account sheet
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     child: Material(
@@ -2344,7 +2345,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                                 ButtonSegment(value: 'light', label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.themeLight, maxLines: 1))),
                                 ButtonSegment(value: 'system', label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.themeAuto, maxLines: 1))),
                               ],
-                              selected: {forkShownMode(context)}, // Fork: the Theme page and BookOrbit change it too
+                              selected: {forkShownMode(context)}, // Fork: the Themes sheet and BookOrbit change it too
                               onSelectionChanged: _loaded ? (selected) {
                                 final mode = selected.first;
                                 setState(() => _themeMode = mode);
@@ -2420,7 +2421,6 @@ class SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     const Divider(height: 1, indent: 16, endIndent: 16),
-                    const ForkThemeSettingsTile(), // Fork
                     if (!ForkTheme.replacesUpstreamColor) // Fork
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -5821,6 +5821,7 @@ class SettingsScreenState extends State<SettingsScreen> {
               ),
             Divider(height: 1, indent: 20, endIndent: 20, color: cs.onSurface.withValues(alpha: 0.06)),
           ],
+          if (forkHomeMenu) ForkServerAdminRow(sheet: ctx, issueCount: _adminIssueCount, updateVersion: _serverUpdate?.latestVersion, onReturn: _loadAdminIssueCount), // Fork
           // Other accounts
           if (otherAccounts.isNotEmpty) ...[
             const SizedBox(height: 4),

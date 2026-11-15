@@ -29,7 +29,7 @@ ForkThemeState forkWatchTheme(BuildContext context) {
 }
 
 /// The mode Absorb wears, rebuilding [context] when it changes (settings_screen
-/// hook: Appearance's mode picker, which the Theme page can change too).
+/// hook: Appearance's mode picker, which the Themes sheet can change too).
 String forkShownMode(BuildContext context) {
   forkWatchTheme(context);
   return ForkTheme.shownMode;

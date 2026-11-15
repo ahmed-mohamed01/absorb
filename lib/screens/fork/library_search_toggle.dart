@@ -113,3 +113,15 @@ mixin _ForkSearchToggle on State<LibraryScreen>, TickerProvider {
     );
   }
 }
+
+/// Fork: shows the Watchlist's Recent releases, as its Recent pill does;
+/// `forkOpenWatchlistReleases` (shell_account.dart) calls it for a release
+/// notification. Here because this part already reaches the screen's state.
+extension ForkWatchlistReleases on LibraryScreenState {
+  void forkShowWatchlistReleases() {
+    final reload = WatchlistReleaseFilter.when != WatchlistWhen.outNow;
+    WatchlistReleaseFilter.when = WatchlistWhen.outNow;
+    if (_currentTab != 0) _tabController?.animateTo(0);
+    if (reload) _applyWatchlistSort();
+  }
+}

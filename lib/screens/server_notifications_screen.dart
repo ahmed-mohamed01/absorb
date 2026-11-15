@@ -15,18 +15,19 @@ import '../widgets/book_detail_sheet.dart' show showBookDetailSheet;
 import '../widgets/overlay_toast.dart';
 import 'fork/awards_view.dart'; // Fork: was achievements_screen.dart
 import 'book_requests_screen.dart';
+import '../widgets/fork/notifications_sheet.dart'; // Fork
 
 /// A notification that just came in, shown as a toast wherever the app is.
 /// Tapping it opens the list. The list itself shows new ones as they come.
 void showIncomingNotificationToast(ServerNotification n) {
-  if (ServerNotificationsScreen._open > 0) return;
+  if (ServerNotificationsScreen._open > 0 || ForkNotifications.isOpen) return; // Fork: or the sheet is open
   final navigator = rootNavigatorKey.currentState;
   if (navigator == null) return;
   showNavigatorOverlayToast(
     navigator,
     n.message == null ? n.title : '${n.title}: ${n.message}',
     icon: notificationCategoryIcon(n.category),
-    onTap: () => navigator.push(MaterialPageRoute(builder: (_) => const ServerNotificationsScreen())),
+    onTap: () => ForkNotifications.open(navigator.context), // Fork: the notifications sheet
   );
 }
 

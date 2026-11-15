@@ -12,7 +12,7 @@ import 'package:workmanager/workmanager.dart';
 import '../main.dart' show rootNavigatorKey;
 import '../providers/auth_provider.dart';
 import '../providers/library_provider.dart';
-import '../screens/server_notifications_screen.dart';
+import '../widgets/fork/notifications_sheet.dart'; // Fork: was server_notifications_screen.dart
 import '../screens/upcoming_releases_screen.dart';
 import '../widgets/episode_list_sheet.dart';
 import 'api_service.dart';
@@ -194,7 +194,7 @@ class EpisodeNotificationService {
         if (ctx != null && ctx.mounted) {
           try {
             if (ctx.read<AuthProvider>().apiService != null) {
-              Navigator.push(ctx, MaterialPageRoute(builder: (_) => const ServerNotificationsScreen()));
+              ForkNotifications.open(ctx); // Fork: the notifications sheet
               return;
             }
           } catch (_) {}

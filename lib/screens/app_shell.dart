@@ -67,6 +67,7 @@ import '../services/android_auto_service.dart';
 import '../services/carplay_service.dart';
 import '../widgets/expanded_card.dart';
 import '../widgets/fork/nav_player_button.dart';
+import '../widgets/fork/home_edit.dart';
 import '../widgets/desktop_account_button.dart';
 import '../widgets/desktop_collapsible_sidebar.dart';
 import '../widgets/desktop_now_playing_bar.dart';
@@ -90,6 +91,7 @@ import '../utils/app_platform.dart';
 import '../utils/desktop_workspace.dart';
 
 part 'fork/player_tab.dart';
+part 'fork/shell_account.dart';
 
 class AppShell extends StatefulWidget {
   final bool startOnAbsorbing;
@@ -112,6 +114,9 @@ class AppShell extends StatefulWidget {
 
   /// Fork: Stats by its tab, or as a page when the tab is hidden.
   static void openStatsGlobal() => _AppShellState._instance?._openStats();
+
+  /// Fork: the account sheet, for Home's corner menu.
+  static void forkOpenAccountMenu() => _AppShellState._instance?._forkOpenAccountMenu();
 
   /// Track when expanded card is opened/closed externally (e.g. chevron tap).
   static void setExpandedOpen(bool open) {
@@ -1135,6 +1140,7 @@ class _AppShellState extends State<AppShell>
 
   void _handleBack(bool didPop, Object? _) {
     if (didPop) return;
+    if (_currentIndex == 0 && _paneNavigatorKey.currentState?.canPop() != true && forkHomeEditBack(context)) return; // Fork: back cancels Customize home, after an open pane
 
     if (AppPlatform.lacksPhonePlugins) {
       final pane = _paneNavigatorKey.currentState;

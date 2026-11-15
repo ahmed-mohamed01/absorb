@@ -74,7 +74,7 @@ class BoPalette {
     final key = (p, brightness, coverAccent, flat);
     final hit = _resolved.remove(key);
     final palette = hit ?? _build(p, brightness, coverAccent: coverAccent, flat: flat);
-    // Most recently used last; enough for the Theme page's tiles in both modes.
+    // Most recently used last; enough for the Themes sheet's tiles in both modes.
     _resolved[key] = palette;
     if (_resolved.length > 96) _resolved.remove(_resolved.keys.first);
     return palette;

@@ -25,6 +25,8 @@ import '../widgets/library_picker_sheet.dart';
 import '../widgets/fork/library_icon.dart';
 import '../widgets/fork/dashboard_home.dart';
 import '../widgets/fork/dashboard_widgets.dart';
+import '../widgets/fork/home_edit.dart';
+import '../widgets/fork/home_menu.dart';
 import '../widgets/fork/shelf_cover_frames.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/book_detail_sheet.dart';
@@ -724,7 +726,8 @@ class HomeScreenState extends State<HomeScreen>
                               ),
                             ),
                           ),
-                        if (!lib.isOffline && !lib.homeDashboard)
+                        const ForkHomeCornerButtons(), // Fork
+                        if (!lib.isOffline && !lib.homeDashboard && !forkHomeMenu) // Fork: in ForkHomeCornerButtons
                           GestureDetector(
                             onTap: () => HomeCustomizeSheet.show(context),
                             child: Container(
@@ -841,7 +844,7 @@ class HomeScreenState extends State<HomeScreen>
 
                   // ── All sections (including Continue Listening) ──
                   if (!lib.isLoading)
-                    ...(_cachedSections ?? []).expand((section) {
+                    ...forkEditableShelves(_cachedSections ?? [], (section) { // Fork: Customize home edits in place
                       final id = section['id'] as String? ?? '';
                       final isPlaylist = id.startsWith('playlist:');
                       final isCollection = id.startsWith('collection:');
