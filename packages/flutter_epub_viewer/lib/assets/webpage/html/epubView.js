@@ -60,7 +60,7 @@ function snapToPageBoundary() {
     var settings = rendition.settings || {};
     // Only paginated horizontal flows have page boundaries to snap to.
     if (settings.flow && String(settings.flow).indexOf('scrolled') === 0) return;
-    if (settings.defaultDirection === 'rtl') return;
+    if ((settings.direction || settings.defaultDirection) === 'rtl') return;
     var manager = rendition.manager;
     if (manager.settings && manager.settings.axis === 'vertical') return;
     var container = manager.container;
@@ -3610,37 +3610,6 @@ function setFontSize(fontSize) {
   rendition.getContents().forEach(applyPublisherOverride);
   rendition.reportLocation();
   if (blindRendition) autoScrollResync();
-}
-
-function readerBookDirection() {
-  return book && book.package && book.package.metadata.direction === "rtl" ? "rtl" : "ltr";
-}
-
-async function readerSettingsExcerpt() {
-  const location = rendition && rendition.location;
-  if (!location || !location.start || !location.end) return [];
-  const start = location.start.cfi;
-  const end = location.end.cfi;
-  if (!start || !end || location.start.index !== location.end.index) return [];
-  const range = await book.getRange(makeRangeCfi(start, end));
-  if (!range) return [];
-  const text = range.toString().replace(/\s+/g, " ").trim().slice(0, 1000);
-  if (!text) return [];
-  let sentences;
-  if (typeof Intl.Segmenter === "function") {
-    const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
-    sentences = [];
-    for (const item of segmenter.segment(text)) {
-      sentences.push(item.segment);
-      if (sentences.length === 2) break;
-    }
-  } else {
-    sentences = text.match(/[^.!?。！？]+[.!?。！？]*/g) || [text];
-  }
-  return sentences.slice(0, 2).map(sentence => {
-    const excerpt = Array.from(sentence.trim());
-    return excerpt.length > 140 ? excerpt.slice(0, 139).join("") + "…" : excerpt.join("");
-  });
 }
 
 //get current page text

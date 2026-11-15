@@ -8,7 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_epub_viewer/flutter_epub_viewer.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart'
-    show CompressFormat, InAppWebViewController, ScreenshotConfiguration;
+    show CompressFormat, InAppWebView, InAppWebViewController,
+        InAppWebViewInitialData, InAppWebViewSettings, ScreenshotConfiguration;
 import 'package:url_launcher/url_launcher.dart';
 import 'dictionary_sheet.dart';
 import '../services/dictionary_service.dart';
@@ -66,6 +67,7 @@ import 'chromecast_button.dart';
 import 'equalizer_sheet.dart';
 import 'sleep_timer_sheet.dart';
 import 'fork/publisher_styling.dart';
+import 'fork/reader_font_picker.dart';
 import 'fork/word_reading_mode.dart';
 
 part 'fork/ebook_reader_settings.dart';
@@ -77,39 +79,6 @@ typedef _ReaderAction = ({
   bool enabled,
   VoidCallback onTap,
 });
-
-/// Reader background/text presets (e-reader themes). Colors are hex so they
-/// feed both the WebView CSS and the Flutter overlays.
-class _ReaderPalette {
-  final String id;
-  final String label;
-  final String bg; // '#rrggbb'
-  final String fg;
-  final String? darkBg;
-  final String? darkFg;
-  const _ReaderPalette(this.id, this.label, this.bg, this.fg, [this.darkBg, this.darkFg]);
-  _ReaderPalette get dark => darkBg == null ? this : _ReaderPalette(id, label, darkBg!, darkFg!);
-  Color get bgColor => Color(int.parse('FF${bg.substring(1)}', radix: 16));
-  Color get fgColor => Color(int.parse('FF${fg.substring(1)}', radix: 16));
-}
-
-const _kReaderPalettes = [
-  _ReaderPalette('light', 'Light', '#ffffff', '#121212'),
-  _ReaderPalette('sepia', 'Sepia', '#f4ecd8', '#5b4636'),
-  _ReaderPalette('gray', 'Gray', '#333537', '#e6e6e6'),
-  _ReaderPalette('dark', 'AMOLED', '#000000', '#ffffff'),
-  _ReaderPalette('default', 'Default', '#f9f7f1', '#243743', '#202522', '#ebece6'),
-  _ReaderPalette('crimson', 'Crimson', '#faeaf0', '#532c42', '#3d2733', '#f8d9e6'),
-  _ReaderPalette('meadow', 'Meadow', '#e3e9d5', '#34432a', '#303827', '#e0e5c1'),
-  _ReaderPalette('rosewood', 'Rosewood', '#f2dce0', '#5c3340', '#462e33', '#efd0d2'),
-  _ReaderPalette('azure', 'Azure', '#dce9f8', '#263955', '#292f47', '#d7dffa'),
-  _ReaderPalette('dawnlight', 'Dawnlight', '#edf1de', '#28515a', '#17373f', '#cee2de'),
-  _ReaderPalette('ember', 'Ember', '#f5e7bf', '#574323', '#343025', '#f0dcab'),
-  _ReaderPalette('aurora', 'Aurora', '#e5eaf5', '#384459', '#323645', '#e2e8f4'),
-  _ReaderPalette('ocean', 'Ocean', '#d9eff0', '#20545c', '#20353c', '#c5e5e6'),
-  _ReaderPalette('mist', 'Mist', '#efe2f6', '#493458', '#3a2d4d', '#ead8f4'),
-];
-
 
 class EbookReaderView extends StatefulWidget {
   final String itemId;
@@ -278,6 +247,9 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   Timer? _readAlongTimer;
   double? _readAlongLineStart;
   double _readAlongLineLastWord = 0;
+  int? _bookHighlightColor;
+  String? _bookReadAlongMode;
+  Brightness? _lastReaderBrightness;
   int _readAlongColor = PlayerSettings.defaultReadAlongColor;
   String _readAlongMode = 'word';
   // Words in the sentence as the page spells it, and as the transcript line
@@ -328,6 +300,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   bool _sentencesLoading = false;
   bool _sentenceAtEnd = false;
   int _sentenceMoveRun = 0;
+  bool _settingsSheetOpen = false;
   int _settingsTab = 0;
   int _settingsTabDir = 1;
   double _settingsSwipe = 0;
@@ -497,7 +470,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   Map<String, Object?> _bookAppearance = {};
   bool _editBookAppearance = false;
   Future<void> _appearanceWrites = Future.value();
-  int _readerFontSelection = 0;
   double _letterSpacing = -1;
   double _wordSpacing = -1;
   double _indent = -1;
@@ -663,7 +635,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     return s == null || s.image != null ? const [] : ForkWordMode.splitWords(s.text);
   }
 
-  Future<void> _updateSentenceMode(bool on, {bool word = false}) async {
+  Future<void> _updateSentenceMode(bool on, {bool word = false, bool persist = true, bool start = true}) async {
     if (on == _focusView && word == _word.on) return;
     final wasOn = _focusView;
     if (on && _autoScroll) await _toggleAutoScroll();
@@ -676,9 +648,9 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         ..index = 0;
       _sentenceAtEnd = false;
     });
-    await ScopedPrefs.setBool(_kSentenceMode, _sentenceMode);
+    if (persist) await _saveAppearance(_kSentenceMode, _sentenceMode);
     if (on) {
-      if (!wasOn) await _startSentenceMode();
+      if (start && !wasOn) await _startSentenceMode();
       return;
     }
     _stopSentenceAuto();
@@ -696,13 +668,13 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   Future<void> _updateSentencesAtATime(int n) async {
     setState(() => _sentencesAtATime = n.clamp(1, 5));
-    await ScopedPrefs.setInt(_kSentencesAtATime, _sentencesAtATime);
+    await _saveAppearance(_kSentencesAtATime, _sentencesAtATime);
     _armSentenceAuto();
   }
 
   Future<void> _updateSentenceTransition(String style) async {
     setState(() => _sentenceTransition = style);
-    await ScopedPrefs.setString(_kSentenceTransition, style);
+    await _saveAppearance(_kSentenceTransition, style);
   }
 
   void _setSentenceAuto(bool on) {
@@ -712,7 +684,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   Future<void> _updateSentenceWpm(int wpm) async {
     setState(() => _sentenceWpm = wpm.clamp(100, 600));
-    await ScopedPrefs.setInt(_kSentenceWpm, _sentenceWpm);
+    await _saveAppearance(_kSentenceWpm, _sentenceWpm);
     _armSentenceAuto();
   }
 
@@ -1240,6 +1212,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncReaderBrightness();
     if (_entered) return;
     _routeAnim = ModalRoute.of(context)?.animation;
     if (_routeAnim == null || _routeAnim!.isCompleted) {
@@ -1262,42 +1235,18 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   Future<void> _loadSettings() async {
     await _publisherStyling.load();
-    final stored = await ScopedPrefs.getString(_bookAppearanceKey);
-    if (stored != null) {
-      try {
-        _bookAppearance = Map<String, Object?>.from(jsonDecode(stored) as Map);
-      } on FormatException {
-        _bookAppearance = {};
-      } on TypeError {
-        _bookAppearance = {};
-      }
-    }
-    _editBookAppearance = _bookAppearance.isNotEmpty;
-    _setAppearanceValues(await _appearanceValues());
+    await _loadReaderAppearance();
     // Resolve saved BookOrbit font IDs before the initial theme is built.
     try {
       await ReaderFontService().load();
     } catch (error) {
       debugPrint('[EbookReader] Could not read cached fonts: $error');
     }
-    _readerAppearance = await ScopedPrefs.getString(_kAppearance) ?? 'app';
-    final si = (await ScopedPrefs.getInt(_kSpread) ?? 0).clamp(0, 2);
-    _spread = _spreadModes[si];
     final prefs = await SharedPreferences.getInstance();
-    _scroll = prefs.getBool(_kScroll) ?? false;
-    final turn = prefs.getString(_kTurnStyle);
-    if (turn == 'none' || turn == 'slide' || kDrawnTurnStyles.contains(turn)) _turnStyle = turn!;
     _controlsHideAfter = prefs.getInt(_kControlsHide) ?? 5;
     _tapZones = await ReaderTapZones.load();
     _pinTop = await ScopedPrefs.getBool(_kPinTop) ?? false;
-    _sentenceMode = await ScopedPrefs.getBool(_kSentenceMode) ?? false;
-    _sentencesAtATime = (await ScopedPrefs.getInt(_kSentencesAtATime) ?? 1).clamp(1, 5);
-    _sentenceWpm = (await ScopedPrefs.getInt(_kSentenceWpm) ?? 250).clamp(100, 600);
     await _word.load();
-    final transition = await ScopedPrefs.getString(_kSentenceTransition);
-    if (transition == 'fade' || transition == 'slide' || transition == 'burst') {
-      _sentenceTransition = transition!;
-    }
     final barProgress = await ScopedPrefs.getString(_kTopBarProgress);
     if (barProgress == 'chapter' || barProgress == 'both') _topBarProgress = barProgress!;
     _keepAwake = await ScopedPrefs.getBool(_kKeepAwake) ?? true;
@@ -1311,22 +1260,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         .clamp(_autoScrollMin, _autoScrollMax)
         .toDouble();
     if (mounted) setState(() {});
-  }
-
-  // Resolve the active palette; empty selection follows the app's brightness.
-  _ReaderPalette _resolvePalette(BuildContext context) {
-    for (final p in _kReaderPalettes) {
-      if (p.id == _themeId) {
-        return _readerBrightness(context) == Brightness.dark ? p.dark : p;
-      }
-    }
-    if (_readerAppearance == 'app') {
-      return _readerBrightness(context) == Brightness.dark
-          ? _kReaderPalettes[3]
-          : _kReaderPalettes[0];
-    }
-    final palette = _kReaderPalettes.firstWhere((palette) => palette.id == 'default');
-    return _readerBrightness(context) == Brightness.dark ? palette.dark : palette;
   }
 
   ReaderFont get _font => readerFontById(_fontId) ?? kBuiltinReaderFonts.first;
@@ -1344,7 +1277,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     setState(() => _fontId = id);
     await _saveAppearance(_kFont, id);
     await _applyFontFace();
-    if (mounted) _applySettings();
+    if (mounted) await _applySettings();
   }
 
   Future<String> _readerFontFaceCss() async {
@@ -1368,11 +1301,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     paragraphSpacing: _paragraphSpacing,
     verticalMargin: _marginV,
     typography: {
-      if (_letterSpacing >= 0) 'letter-spacing': '${_letterSpacing}em',
-      if (_wordSpacing >= 0) 'word-spacing': '${_wordSpacing}em',
+      ..._readerTypography(),
       if (_indent >= 0) 'text-indent': '${_indent}em',
-      if (_hyphenation) 'hyphens': 'auto',
-      if (_hyphenation) '-webkit-hyphens': 'auto',
     },
   );
 
@@ -1413,7 +1343,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       _spread = mode;
       _remountViewer();
     });
-    await ScopedPrefs.setInt(_kSpread, index);
+    await _saveAppearance(_kSpread, index);
   }
 
   Future<void> _updateScroll(bool on) async {
@@ -1430,7 +1360,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       _scroll = on;
       _remountViewer();
     });
-    await (await SharedPreferences.getInstance()).setBool(_kScroll, on);
+    await _saveAppearance(_kScroll, on);
   }
 
   // E-ink screens smear anything that moves, so pages turn at once there.
@@ -1569,7 +1499,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     setState(() => _turnStyle = style);
     _applyTurnStyle();
     _refreshCurlShot();
-    await (await SharedPreferences.getInstance()).setString(_kTurnStyle, style);
+    await _saveAppearance(_kTurnStyle, style);
   }
 
   EpubTheme _buildTheme(_ReaderPalette p) {
@@ -1596,13 +1526,10 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       '-webkit-overflow-scrolling': 'touch',
       'will-change': 'scroll-position',
     };
-    final textRule = <String, String>{'color': 'inherit !important'};
-    if (_letterSpacing >= 0) textRule['letter-spacing'] = '${_letterSpacing}em !important';
-    if (_wordSpacing >= 0) textRule['word-spacing'] = '${_wordSpacing}em !important';
-    if (_hyphenation) {
-      textRule['hyphens'] = 'auto !important';
-      textRule['-webkit-hyphens'] = 'auto !important';
-    }
+    final textRule = {
+      'color': 'inherit !important',
+      ..._readerTypography(important: true),
+    };
     if (_alignLeft) {
       body['text-align'] = 'left !important';
       textRule['text-align'] = 'left !important';
@@ -1639,9 +1566,10 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   void _changeReaderSettings(VoidCallback change) => setState(change);
 
-  void _applySettings() {
+  Future<void> _applySettings() async {
+    _lastReaderBrightness = _readerBrightness(context);
     _epubController?.setFontSize(fontSize: _fontSize.toDouble());
-    _epubController?.updateTheme(
+    await _epubController?.updateTheme(
       theme: _buildTheme(_resolvePalette(context)),
       publisherStyle: _publisherStyleValues,
     );
@@ -3334,1183 +3262,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     );
   }
 
-  bool _settingsSheetOpen = false;
-
-  Future<void> _showSettingsSheet() async {
-    if (_settingsSheetOpen) return;
-    _settingsSheetOpen = true;
-    try {
-      await _buildSettingsSheet();
-    } finally {
-      _settingsSheetOpen = false;
-    }
-  }
-
-  Future<void> _buildSettingsSheet() async {
-    final localization = AppLocalizations.of(context)!;
-    unawaited(
-      ReaderFontService().refreshCatalog(_readingApi).catchError((Object error) {
-        debugPrint('[EbookReader] Could not load font catalogue: $error');
-      }),
-    );
-    final excerpt = await _readSettingsExcerpt(localization);
-    if (_settingsTab == 1 && _didLoadRescue) await _readBookDirection();
-    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
-    final appTheme = Theme.of(context);
-    var hPreview = _marginH;
-    var vPreview = _marginV;
-    var paraPreview = _paragraphSpacing;
-    var linePreview = _lineHeight;
-    var letterPreview = _letterSpacing;
-    var wordPreview = _wordSpacing;
-    var indentPreview = _indent;
-    var scopeChanging = false;
-    Future<void>? scopeChange;
-    var selectingLayout = false;
-    void resetPreview() {
-      hPreview = _marginH;
-      vPreview = _marginV;
-      paraPreview = _paragraphSpacing;
-      linePreview = _lineHeight;
-      letterPreview = _letterSpacing;
-      wordPreview = _wordSpacing;
-      indentPreview = _indent;
-    }
-
-    void spacing(String key, double value) {
-      final em = value < 0 ? -1.0 : value;
-      setState(() {
-        if (key == _kLetterSpacing) _letterSpacing = em;
-        if (key == _kWordSpacing) _wordSpacing = em;
-        if (key == _kIndent) _indent = em;
-      });
-      _applySettings();
-      unawaited(_saveAppearance(key, em));
-    }
-
-    var sheetRaMode = LyricsService.instance.readAlongMode;
-    var sheetRaColor = LyricsService.instance.readAlongColor;
-    await showAdaptiveActionMenu(
-      context: context,
-      backgroundColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      isScrollControlled: true,
-      desktopScrollWrap: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final l = AppLocalizations.of(ctx)!;
-          final brightness = _readerBrightness(ctx);
-          final readerTheme = brightness == appTheme.brightness
-              ? appTheme
-              : ThemeData(
-                  colorScheme: ColorScheme.fromSeed(
-                    seedColor: appTheme.colorScheme.primary,
-                    brightness: brightness,
-                  ),
-                  useMaterial3: appTheme.useMaterial3,
-                );
-          final cs = readerTheme.colorScheme;
-          final tt = readerTheme.textTheme;
-          Widget section(String title) => Padding(
-            padding: const EdgeInsets.only(top: 16, bottom: 8),
-            child: Text(
-              title,
-              style: tt.labelLarge?.copyWith(
-                color: cs.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          );
-
-          String emLabel(double value) => value < 0
-              ? l.readerParagraphSpacingBook
-              : '${_emLabel(value)} em';
-          Widget slider(
-            String label,
-            String valueLabel,
-            double value,
-            double min,
-            double max,
-            int divisions,
-            ValueChanged<double> preview,
-            ValueChanged<double> commit,
-          ) => _ReaderSettingsSlider(
-            label: label,
-            valueLabel: valueLabel,
-            value: value,
-            minimum: min,
-            maximum: max,
-            divisions: divisions,
-            onPreview: (value) => setSheetState(() => preview(value)),
-            onCommit: commit,
-          );
-          Future<void> switchScope(bool forBook, {bool reset = false}) async {
-            if (scopeChanging) return;
-            setSheetState(() => scopeChanging = true);
-            _readerFontSelection++;
-            try {
-              await _appearanceWrites;
-              if (reset) {
-                await _queueAppearanceWrite(
-                  () => ScopedPrefs.remove(_bookAppearanceKey),
-                );
-                _bookAppearance.clear();
-              }
-              final values = await _appearanceValues(includeBook: forBook);
-              if (!mounted) return;
-              setState(() {
-                final previous = _readerDirection;
-                _editBookAppearance = forBook;
-                _setAppearanceValues(values);
-                if (previous != _readerDirection) _reloadDirection();
-              });
-              if (ctx.mounted) setSheetState(resetPreview);
-              await _applyFontFace();
-              if (mounted) _applySettings();
-            } catch (error) {
-              debugPrint(
-                '[EbookReader] Could not change settings scope: $error',
-              );
-            } finally {
-              if (ctx.mounted) setSheetState(() => scopeChanging = false);
-            }
-          }
-
-          Widget buildPreview(double maxHeight) => _ReaderAppearancePreview(
-            maxHeight: maxHeight,
-            excerpt: excerpt,
-            palette: _resolvePalette(ctx),
-            font: _font,
-            size: _fontSize,
-            lineHeight: linePreview,
-            paragraphSpacing: paraPreview,
-            letterSpacing: letterPreview,
-            wordSpacing: wordPreview,
-            indent: indentPreview,
-            horizontalMargin: hPreview,
-            verticalMargin: vPreview,
-            alignLeft: _alignLeft,
-            highlight: Color(sheetRaColor),
-            wordHighlight: sheetRaMode == 'word',
-          );
-
-          final header = Column(
-            children: [
-              Center(
-                child: Container(
-                  width: 32,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: cs.onSurface.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      l.readerSettings,
-                      style: tt.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: Text(l.done),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              _readerSettingsTabs(readerTheme, [
-                (l.readerAppearance, Icons.palette_outlined),
-                (l.readerReadingMode, Icons.auto_stories_outlined),
-                (l.readerSectionScreen, Icons.smartphone),
-              ], (tab) => _showSettingsTab(tab, setSheetState)),
-              const SizedBox(height: 4),
-            ],
-          );
-          final tabContent = _settingsTabSwitcher(
-            Column(
-              key: ValueKey(_settingsTab),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_settingsTab == 0) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: 168,
-                          minWidth: 136,
-                        ),
-                        child: _readerFontPicker(
-                          ctx,
-                          onChanged: () {
-                            if (ctx.mounted) setSheetState(() {});
-                          },
-                        ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(l.readerFontSize, style: tt.labelMedium),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: l.readerDecrease(l.readerFontSize),
-                                onPressed: _fontSize <= 10
-                                    ? null
-                                    : () {
-                                        _updateFontSize(_fontSize - 1);
-                                        setSheetState(() {});
-                                      },
-                                icon: const Text(
-                                  'A',
-                                  style: TextStyle(fontSize: 15),
-                                ),
-                              ),
-                              Text('$_fontSize px', style: tt.bodyMedium),
-                              IconButton(
-                                tooltip: l.readerIncrease(l.readerFontSize),
-                                onPressed: _fontSize >= 48
-                                    ? null
-                                    : () {
-                                        _updateFontSize(_fontSize + 1);
-                                        setSheetState(() {});
-                                      },
-                                icon: const Text(
-                                  'A',
-                                  style: TextStyle(fontSize: 24),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  section(l.readerAppearance),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<String>(
-                      showSelectedIcon: false,
-                      segments: [
-                        ButtonSegment(
-                          value: 'system',
-                          label: Text(l.readerSystemAppearance),
-                          icon: const Icon(Icons.settings_brightness_outlined),
-                        ),
-                        ButtonSegment(
-                          value: 'light',
-                          label: Text(l.themeLight),
-                          icon: const Icon(Icons.light_mode_outlined),
-                        ),
-                        ButtonSegment(
-                          value: 'dark',
-                          label: Text(l.themeDark),
-                          icon: const Icon(Icons.dark_mode_outlined),
-                        ),
-                      ],
-                      selected: {
-                        _readerAppearance == 'app'
-                            ? 'system'
-                            : _readerAppearance,
-                      },
-                      onSelectionChanged: (selection) {
-                        final appearance = selection.first;
-                        setState(() => _readerAppearance = appearance);
-                        unawaited(
-                          _queueAppearanceWrite(
-                            () =>
-                                ScopedPrefs.setString(_kAppearance, appearance),
-                          ),
-                        );
-                        _applySettings();
-                        if (PlayerSettings.einkMode) _redrawHighlights();
-                        setSheetState(() {});
-                      },
-                    ),
-                  ),
-                  section(l.readerPageColor),
-                  Wrap(
-                    spacing: 2,
-                    runSpacing: 4,
-                    children: [
-                      for (final p in _kReaderPalettes)
-                        _readerColorSwatch(
-                          _readerBrightness(ctx) == Brightness.dark
-                              ? p.dark.bgColor
-                              : p.bgColor,
-                          p.id == _resolvePalette(ctx).id,
-                          p.label,
-                          cs,
-                          () {
-                            _updateReaderTheme(p.id);
-                            setSheetState(() {});
-                          },
-                        ),
-                    ],
-                  ),
-                  section(l.readerHighlightColor),
-                  Wrap(
-                    spacing: 2,
-                    children: [
-                      for (final (index, color)
-                          in PlayerSettings.readAlongPalette.indexed)
-                        _readerColorSwatch(
-                          Color(color),
-                          sheetRaColor == color,
-                          _readerHighlightLabel(l, index),
-                          cs,
-                          () async {
-                            setSheetState(() => sheetRaColor = color);
-                            await PlayerSettings.setReadAlongColor(color);
-                            await LyricsService.instance.reloadDisplayPrefs();
-                          },
-                        ),
-                    ],
-                  ),
-                  ExpansionTile(
-                    key: const PageStorageKey('reader-layout-settings'),
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(l.readerLayoutSettings, style: tt.titleSmall),
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              l.readerTextAlignment,
-                              style: tt.bodyMedium,
-                            ),
-                          ),
-                          SegmentedButton<bool>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment(
-                                value: false,
-                                icon: const Icon(Icons.format_align_justify),
-                                label: Text(l.readerAlignJustified),
-                              ),
-                              ButtonSegment(
-                                value: true,
-                                icon: const Icon(Icons.format_align_left),
-                                label: Text(l.readerAlignLeft),
-                              ),
-                            ],
-                            selected: {_alignLeft},
-                            onSelectionChanged: (selection) {
-                              _updateAlignLeft(selection.first);
-                              setSheetState(() {});
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      slider(
-                        l.readerLineSpacing,
-                        linePreview.toStringAsFixed(1),
-                        linePreview,
-                        1,
-                        2.5,
-                        15,
-                        (v) => linePreview = v,
-                        _updateLineHeight,
-                      ),
-                      slider(
-                        l.readerParagraphSpacing,
-                        emLabel(paraPreview),
-                        paraPreview,
-                        -0.25,
-                        2,
-                        9,
-                        (v) => paraPreview = v,
-                        (v) => _updateParagraphSpacing(v < 0 ? -1 : v),
-                      ),
-                      slider(
-                        l.readerSideMargins,
-                        '${hPreview}px',
-                        hPreview.toDouble(),
-                        0,
-                        64,
-                        16,
-                        (v) => hPreview = v.round(),
-                        (v) => _updateMarginH(v.round()),
-                      ),
-                      slider(
-                        l.readerTopBottom,
-                        '${vPreview}px',
-                        vPreview.toDouble(),
-                        0,
-                        64,
-                        16,
-                        (v) => vPreview = v.round(),
-                        (v) => _updateMarginV(v.round()),
-                      ),
-                      ExpansionTile(
-                        key: const PageStorageKey('reader-advanced-typography'),
-                        tilePadding: EdgeInsets.zero,
-                        title: Text(
-                          l.readerAdvancedTypography,
-                          style: tt.bodyMedium,
-                        ),
-                        children: [
-                          slider(
-                            l.readerLetterSpacing,
-                            emLabel(letterPreview),
-                            letterPreview,
-                            -0.05,
-                            0.3,
-                            7,
-                            (v) => letterPreview = v,
-                            (v) => spacing(_kLetterSpacing, v),
-                          ),
-                          slider(
-                            l.readerWordSpacing,
-                            emLabel(wordPreview),
-                            wordPreview,
-                            -0.05,
-                            1,
-                            21,
-                            (v) => wordPreview = v,
-                            (v) => spacing(_kWordSpacing, v),
-                          ),
-                          slider(
-                            l.readerIndent,
-                            emLabel(indentPreview),
-                            indentPreview,
-                            -0.05,
-                            3,
-                            61,
-                            (v) => indentPreview = v,
-                            (v) => spacing(_kIndent, v),
-                          ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(l.readerHyphenation),
-                            value: _hyphenation,
-                            onChanged: (value) {
-                              setState(() => _hyphenation = value);
-                              _applySettings();
-                              unawaited(_saveAppearance(_kHyphenation, value));
-                              setSheetState(() {});
-                            },
-                          ),
-                        ],
-                      ),
-                      _publisherStyling.switchTile(tt, cs, (value) async {
-                        await _updatePublisherStyling(value);
-                        if (ctx.mounted) setSheetState(() {});
-                      }),
-                    ],
-                  ),
-                ],
-
-                if (_settingsTab == 1) ...[
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<bool>(
-                      showSelectedIcon: false,
-                      segments: [
-                        ButtonSegment(
-                          value: false,
-                          icon: const Icon(Icons.auto_stories_outlined),
-                          label: Text(l.readerStandardMode),
-                        ),
-                        ButtonSegment(
-                          value: true,
-                          icon: const Icon(Icons.short_text),
-                          label: Text(l.readerSentenceLabel),
-                        ),
-                      ],
-                      selected: {_sentenceMode},
-                      onSelectionChanged: (selection) async {
-                        await _updateSentenceMode(selection.first);
-                        if (ctx.mounted) setSheetState(() {});
-                      },
-                    ),
-                  ),
-                  if (!_sentenceMode) ...[
-                    section(l.readerPageLayout),
-                    _readerSettingChoices<int>(
-                          colors: cs,
-                      selected: _scroll ? 3 : _spreadModes.indexOf(_spread),
-                      choices: [
-                        (
-                          0,
-                          l.readerLayoutAuto,
-                          const Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Icon(Icons.menu_book_outlined, size: 25),
-                              Positioned(
-                                left: 4,
-                                child: Text(
-                                  'A',
-                                  style: TextStyle(
-                                    fontSize: 8,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        (
-                          1,
-                          l.readerLayoutSingle,
-                          const Icon(Icons.description_outlined),
-                        ),
-                        (
-                          2,
-                          l.readerLayoutTwoPage,
-                          const Icon(Icons.view_column_outlined),
-                        ),
-                        (3, l.readerScrollLabel, const Icon(Icons.swap_vert)),
-                      ],
-                      onSelected: (value) async {
-                        if (selectingLayout) return;
-                        selectingLayout = true;
-                        try {
-                          await _updatePageLayout(value);
-                        } finally {
-                          selectingLayout = false;
-                          if (ctx.mounted) setSheetState(() {});
-                        }
-                      },
-                    ),
-                    if (!_scroll) ...[
-                      section(l.readerDirection),
-                      _readerSettingChoices<String>(
-                          colors: cs,
-                        selected: _readerDirection,
-                        choices: [
-                          (
-                            'auto',
-                            l.readerLayoutAuto,
-                            _directionCue(_bookDirection),
-                          ),
-                          ('ltr', l.readerLeftToRight, _directionCue('ltr')),
-                          ('rtl', l.readerRightToLeft, _directionCue('rtl')),
-                        ],
-                        onSelected: (value) {
-                          if (_readerDirection == value) return;
-                          setState(() {
-                            _readerDirection = value;
-                            _reloadDirection();
-                          });
-                          unawaited(_saveAppearance(_kDirection, value));
-                          setSheetState(() {});
-                        },
-                      ),
-                      section(l.readerPageTurn),
-                      _readerSettingChoices<String>(
-                          colors: cs,
-                        selected: _turnStyle,
-                        choices: [
-                          (
-                            'none',
-                            l.readerPageTurnNone,
-                            const Icon(Icons.bolt_outlined),
-                          ),
-                          (
-                            'slide',
-                            l.readerPageTurnSlide,
-                            const Icon(Icons.swap_horiz),
-                          ),
-                          (
-                            'curl',
-                            l.readerPageTurnCurl,
-                            const Icon(Icons.note_outlined),
-                          ),
-                          (
-                            'ripple',
-                            l.readerPageTurnRipple,
-                            const Icon(Icons.waves),
-                          ),
-                        ],
-                        onSelected: (value) {
-                          _updateTurnStyle(value);
-                          setSheetState(() {});
-                        },
-                      ),
-                    ],
-                  ],
-                  if (_sentenceMode) ...[
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.short_text_rounded,
-                          size: 20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 12),
-                        Text(l.readerSentencesAtATime, style: tt.bodyMedium),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<int>(
-                        segments: const [
-                          ButtonSegment(value: 1, label: Text('1')),
-                          ButtonSegment(value: 2, label: Text('2')),
-                          ButtonSegment(value: 3, label: Text('3')),
-                          ButtonSegment(value: 5, label: Text('5')),
-                        ],
-                        selected: {_sentencesAtATime},
-                        showSelectedIcon: false,
-                        onSelectionChanged: (s) {
-                          setSheetState(() {});
-                          _updateSentencesAtATime(s.first);
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.animation_rounded,
-                          size: 20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 12),
-                        Text(l.readerSentenceTransition, style: tt.bodyMedium),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final style in const [
-                          'none',
-                          'fade',
-                          'slide',
-                          'burst',
-                        ])
-                          ChoiceChip(
-                            label: Text(switch (style) {
-                              'fade' => l.readerSentenceTransitionFade,
-                              'slide' => l.readerPageTurnSlide,
-                              'burst' => l.readerSentenceTransitionBurst,
-                              _ => l.readerPageTurnNone,
-                            }),
-                            selected: _sentenceTransition == style,
-                            onSelected: (_) {
-                              setSheetState(() {});
-                              _updateSentenceTransition(style);
-                            },
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        l.readerSentenceAutoAdvance,
-                        style: tt.bodyMedium,
-                      ),
-                      value: _sentenceAuto,
-                      onChanged: (v) {
-                        setSheetState(() {});
-                        _setSentenceAuto(v);
-                      },
-                    ),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.speed_rounded,
-                          size: 20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 12),
-                        Text(l.readerSentenceSpeed, style: tt.bodyMedium),
-                        const Spacer(),
-                        Text(
-                          l.readerSentenceWpmValue(_sentenceWpm),
-                          style: tt.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Slider(
-                      value: _sentenceWpm.toDouble(),
-                      min: 100,
-                      max: 600,
-                      divisions: 20,
-                      onChanged: (v) {
-                        setSheetState(() {});
-                        _updateSentenceWpm(v.round());
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                ],
-
-                if (_settingsTab == 2) ...[
-                  section(l.readerSectionTopBar),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.readerPinTopBar, style: tt.bodyMedium),
-                    subtitle: Text(
-                      l.readerPinTopBarHint,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    value: _pinTop,
-                    onChanged: (v) {
-                      setSheetState(() {});
-                      _updatePinTop(v);
-                    },
-                  ),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.linear_scale_rounded,
-                        size: 20,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 12),
-                      Text(l.readerTopBarProgress, style: tt.bodyMedium),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<String>(
-                      segments: [
-                        ButtonSegment(
-                          value: 'book',
-                          label: Text(l.readerTopBarProgressBook),
-                        ),
-                        ButtonSegment(
-                          value: 'chapter',
-                          label: Text(l.readerTopBarProgressChapter),
-                        ),
-                        ButtonSegment(
-                          value: 'both',
-                          label: Text(l.readerTopBarProgressBoth),
-                        ),
-                      ],
-                      selected: {_topBarProgress},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (s) {
-                        setSheetState(() {});
-                        _updateTopBarProgress(s.first);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.readerKeepAwake, style: tt.bodyMedium),
-                    subtitle: Text(
-                      l.readerKeepAwakeHint,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    value: _keepAwake,
-                    onChanged: (v) {
-                      setSheetState(() {});
-                      _updateKeepAwake(v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.timer_outlined,
-                        size: 20,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 12),
-                      Text(l.readerHideControls, style: tt.bodyMedium),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<int>(
-                      segments: [
-                        ButtonSegment(
-                          value: 0,
-                          label: Text(l.readerHideControlsNever),
-                        ),
-                        for (final secs in const [3, 5, 10])
-                          ButtonSegment(
-                            value: secs,
-                            label: Text(l.readerHideControlsAfter(secs)),
-                          ),
-                      ],
-                      selected: {_controlsHideAfter},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (sel) {
-                        setSheetState(() {});
-                        _updateControlsHideAfter(sel.first);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  section(l.readerSectionControls),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.touch_app_outlined),
-                    title: Text(l.readerTapZones, style: tt.bodyMedium),
-                    trailing: const Icon(Icons.chevron_right),
-                    enabled: !_scroll,
-                    onTap: _scroll
-                        ? null
-                        : () {
-                            Navigator.pop(ctx);
-                            _editTapZones();
-                          },
-                  ),
-
-                  // Volume keys turn pages (normal: up = previous, down = next)
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.swap_vert_rounded,
-                        size: 20,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(l.readerVolumeNav, style: tt.bodyMedium),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<String>(
-                      showSelectedIcon: false,
-                      segments: [
-                        ButtonSegment(
-                          value: 'off',
-                          label: Text(l.readerVolumeNavOff),
-                        ),
-                        ButtonSegment(
-                          value: 'normal',
-                          label: Text(l.readerVolumeNavNormal),
-                        ),
-                        ButtonSegment(
-                          value: 'mirrored',
-                          label: Text(l.readerVolumeNavMirrored),
-                        ),
-                      ],
-                      selected: {_volumeNavMode},
-                      onSelectionChanged: (sel) {
-                        final v = sel.first;
-                        setSheetState(() {});
-                        setState(() => _volumeNavMode = v);
-                        PlayerSettings.setEreaderVolumeNav(v);
-                      },
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ),
-                  ),
-                  if (_volumeNavMode != 'off')
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        l.readerVolumeNavWhilePlaying,
-                        style: tt.bodyMedium,
-                      ),
-                      value: _volumeNavWhilePlaying,
-                      onChanged: (v) {
-                        setSheetState(() {});
-                        setState(() => _volumeNavWhilePlaying = v);
-                        PlayerSettings.setEreaderVolumeNavWhilePlaying(v);
-                      },
-                    ),
-                  if (_translators.isNotEmpty)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () async {
-                        await _showTranslatorSheet();
-                        setSheetState(() {});
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.translate_rounded,
-                              size: 20,
-                              color: cs.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 12),
-                            Text(l.readerTranslateWith, style: tt.bodyMedium),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                TranslateService.pick(
-                                  _translators,
-                                  _translateWith,
-                                ).label,
-                                textAlign: TextAlign.end,
-                                overflow: TextOverflow.ellipsis,
-                                style: tt.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 20,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-
-                // Read along, mirrored from the transcription settings so the
-                // reader can change them without leaving the book.
-                if (_settingsTab == 1 &&
-                    (_transcriptionOn || _useNarration)) ...[
-                  // E-ink always follows by sentence, and an EPUB's own
-                  // narration is timed by the sentence, so the choice is hidden.
-                  if (!PlayerSettings.einkMode && !_useNarration) ...[
-                    section(l.readAlong),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<String>(
-                        segments: [
-                          ButtonSegment(
-                            value: 'word',
-                            label: Text(l.readAlongFollowWord),
-                          ),
-                          ButtonSegment(
-                            value: 'sentence',
-                            label: Text(l.readAlongFollowSentence),
-                          ),
-                        ],
-                        selected: {sheetRaMode},
-                        showSelectedIcon: false,
-                        onSelectionChanged: (sel) async {
-                          setSheetState(() => sheetRaMode = sel.first);
-                          await PlayerSettings.setReadAlongMode(sel.first);
-                          await LyricsService.instance.reloadDisplayPrefs();
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                ],
-
-                if (_settingsTab == 2 && _readingApi?.isBookOrbit != true) ...[
-                  section(l.readerSectionStats),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.readerLogReading, style: tt.bodyMedium),
-                    subtitle: Text(
-                      l.readerLogReadingHint,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    value: _logReading,
-                    onChanged: (v) {
-                      _setLogReading(v);
-                      setSheetState(() {});
-                    },
-                  ),
-                ],
-              ],
-            ),
-          );
-          final scope = Wrap(
-            spacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(l.readerAppliesTo, style: tt.bodySmall),
-              DropdownButton<bool>(
-                value: _editBookAppearance,
-                items: [
-                  DropdownMenuItem(value: false, child: Text(l.readerDefaults)),
-                  DropdownMenuItem(value: true, child: Text(l.readerThisBook)),
-                ],
-                onChanged: scopeChanging
-                    ? null
-                    : (value) {
-                        if (value != null && value != _editBookAppearance) {
-                          scopeChange = switchScope(value);
-                        }
-                      },
-              ),
-              if (_editBookAppearance && _bookAppearance.isNotEmpty)
-                TextButton(
-                  onPressed: scopeChanging
-                      ? null
-                      : () {
-                          scopeChange = switchScope(true, reset: true);
-                        },
-                  child: Text(l.readerUseDefaults),
-                ),
-            ],
-          );
-          return SafeArea(
-            child: DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: 0.85,
-              minChildSize: 0.4,
-              maxChildSize: 0.95,
-              builder: (context, scrollController) => GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onHorizontalDragStart: (_) => _settingsSwipe = 0,
-                onHorizontalDragUpdate: (details) =>
-                    _settingsSwipe += details.delta.dx,
-                onHorizontalDragEnd: (details) =>
-                    _settingsSwiped(details, setSheetState),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final previewBox = ColoredBox(
-                      color: cs.surface,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
-                        child: buildPreview(
-                          (constraints.maxHeight * .34).clamp(110.0, 210.0),
-                        ),
-                      ),
-                    );
-                    return Theme(
-                      data: readerTheme,
-                      child: Material(
-                        color: cs.surface,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(20),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: CustomScrollView(
-                                controller: scrollController,
-                                slivers: [
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      20,
-                                      12,
-                                      20,
-                                      4,
-                                    ),
-                                    sliver: SliverToBoxAdapter(child: header),
-                                  ),
-                                  if (_settingsTab == 0)
-                                    if (constraints.maxHeight >= 440)
-                                      PinnedHeaderSliver(child: previewBox)
-                                    else
-                                      SliverToBoxAdapter(child: previewBox),
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      20,
-                                      0,
-                                      20,
-                                      12,
-                                    ),
-                                    sliver: SliverToBoxAdapter(
-                                      child: IgnorePointer(
-                                        ignoring: scopeChanging,
-                                        child: tabContent,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (_settingsTab != 2)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                ),
-                                child: scope,
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    ).whenComplete(_refreshCurlShot);
-    try {
-      await scopeChange;
-      await _appearanceWrites;
-    } catch (error) {
-      debugPrint('[EbookReader] Could not save reader settings: $error');
-    }
-    if (mounted && !_editBookAppearance && _bookAppearance.isNotEmpty) {
-      await _restoreActiveAppearance();
-    }
-  }
-
-  /// A drag of a few dozen px counts, as does a quick flick that covered
-  /// less. Left goes to the next tab, right to the one before.
-  void _settingsSwiped(DragEndDetails d, void Function(void Function()) setSheetState) {
-    final dx = _settingsSwipe;
-    final v = d.primaryVelocity ?? 0;
-    final dir = dx.abs() >= 48
-        ? (dx < 0 ? 1 : -1)
-        : v.abs() >= 150
-            ? (v < 0 ? 1 : -1)
-            : 0;
-    if (dir == 0) return;
-    _showSettingsTab((_settingsTab + dir).clamp(0, 2), setSheetState);
-  }
-
-  void _showSettingsTab(int tab, void Function(void Function()) setSheetState) {
-    if (tab == _settingsTab) return;
-    setSheetState(() {
-      _settingsTabDir = tab > _settingsTab ? 1 : -1;
-      _settingsTab = tab;
-    });
-  }
-
-  /// The chosen tab's settings sliding in from the side the swipe came from.
-  Widget _settingsTabSwitcher(Widget child) {
-    if (PlayerSettings.einkMode) return child;
-    final dir = _settingsTabDir.toDouble();
-    final current = child.key;
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 220),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeIn,
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        alignment: Alignment.topCenter,
-        children: [...previousChildren, if (currentChild != null) currentChild],
-      ),
-      transitionBuilder: (w, animation) {
-        final incoming = w.key == current;
-        final from = Offset((incoming ? 0.12 : -0.12) * dir, 0);
-        return SlideTransition(
-          position: Tween(begin: from, end: Offset.zero).animate(animation),
-          child: FadeTransition(opacity: animation, child: w),
-        );
-      },
-      child: child,
-    );
-  }
-
   static const double _autoScrollMin = 50;
   static const double _autoScrollMax = 800;
 
@@ -6176,7 +4927,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   String _narrationBootstrapSource() =>
-      narrationBootstrap(LyricsService.instance.readAlongColor, eink: PlayerSettings.einkMode);
+      narrationBootstrap(_readerHighlightColor, eink: PlayerSettings.einkMode);
 
   /// Puts the narration script in the page. Fork: with where its sentences
   /// sit, for a book following a timing index.
@@ -6230,7 +4981,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     await LyricsService.instance.reloadDisplayPrefs();
     await _narrationInstall();
     _narrationWentTo = null;
-    _readAlongColor = LyricsService.instance.readAlongColor;
+    _readAlongColor = _readerHighlightColor;
     if (mounted) {
       setState(() {
         _readAlongOn = true;
@@ -6281,8 +5032,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     if (wc == null) return;
     _narrationTickBusy = true;
     try {
-      if (LyricsService.instance.readAlongColor != _readAlongColor) {
-        _readAlongColor = LyricsService.instance.readAlongColor;
+      if (_readerHighlightColor != _readAlongColor) {
+        _readAlongColor = _readerHighlightColor;
         await wc.evaluateJavascript(
             source: 'window.__absorbMO && __absorbMO.setColor("${cssHex(_readAlongColor)}")');
       }
@@ -6506,8 +5257,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     }
     if (!mounted || !_readAlongOn) return;
     LyricsService.instance.readerOwns = true;
-    _readAlongColor = LyricsService.instance.readAlongColor;
-    _readAlongMode = LyricsService.instance.readAlongMode;
+    _readAlongColor = _readerHighlightColor;
+    _readAlongMode = _readerReadAlongMode;
     _readAlongLastPos = player.position.inMilliseconds / 1000.0;
     final wc = _epubController?.webViewController;
     await wc?.evaluateJavascript(source: _readAlongBootstrapSource());
@@ -6532,7 +5283,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   // one is a flash, so there read along follows by sentence whatever the
   // setting says.
   bool get _readAlongWordMode =>
-      !PlayerSettings.einkMode && LyricsService.instance.readAlongMode == 'word';
+      !PlayerSettings.einkMode && _readerReadAlongMode == 'word';
 
   String _readAlongBootstrapSource() {
     final p = _resolvePalette(context);
@@ -6918,14 +5669,14 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final svc = LyricsService.instance;
     // Changing the color or word/sentence tracking in settings applies without
     // leaving the reader.
-    if (svc.readAlongColor != _readAlongColor) {
-      _readAlongColor = svc.readAlongColor;
+    if (_readerHighlightColor != _readAlongColor) {
+      _readAlongColor = _readerHighlightColor;
       _epubController?.webViewController?.evaluateJavascript(
           source: 'window.__absorbRA && '
               '__absorbRA.setColor("${cssHex(_readAlongColor)}")');
     }
-    if (svc.readAlongMode != _readAlongMode) {
-      _readAlongMode = svc.readAlongMode;
+    if (_readerReadAlongMode != _readAlongMode) {
+      _readAlongMode = _readerReadAlongMode;
       _readAlongLineStart = null;
     }
     // Same runway gate as the live transcript: painting before it is banked

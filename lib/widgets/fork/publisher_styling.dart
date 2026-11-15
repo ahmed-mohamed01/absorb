@@ -66,7 +66,7 @@ class PublisherStyling {
     contentPadding: EdgeInsets.zero,
     title: Text('Override publisher styling', style: text.bodyMedium),
     subtitle: Text(
-      'Use your font, spacing, and margins. Applies to this book.',
+      'Use your font, spacing, and margins.',
       style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
     ),
     value: _enabled,

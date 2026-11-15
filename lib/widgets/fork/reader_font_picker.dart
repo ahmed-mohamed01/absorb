@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
@@ -8,308 +10,430 @@ import '../../services/reader_font_service.dart';
 import '../adaptive_modal.dart';
 import '../overlay_toast.dart';
 
-// Fork-owned: the e-reader's font picker. The Text tab's "Aa" tiles for the
-// fonts on this device and the More sheet listing every font to fetch,
-// BookOrbit's included. See FORK_NOTES.md.
-
 const _kBookDefault = 'Book default';
+const _kBuiltIn = 'Built-in fonts';
 const _kYours = 'Your fonts';
 const _kServer = 'Server fonts';
 const _kOnline = 'Online fonts';
 const _kServerFailed = "Couldn't load the server's fonts";
 const _kServerEmpty = 'No fonts on the server yet';
 
-/// An "Aa" tile drawn in each font on this device, then More.
-class ForkFontPreviewGrid extends StatelessWidget {
-  const ForkFontPreviewGrid({super.key, required this.selectedId, required this.onSelect, required this.onMore});
-
-  final String selectedId;
-  final Future<void> Function(String id) onSelect;
-  final Future<void> Function() onMore;
-
-  @override
-  Widget build(BuildContext context) {
-    final svc = ReaderFontService();
-    return ListenableBuilder(
-      listenable: svc,
-      builder: (context, _) {
-        final cs = Theme.of(context).colorScheme;
-        final tt = Theme.of(context).textTheme;
-        final l = AppLocalizations.of(context)!;
-        Widget tile({
-          required Widget sample,
-          required String label,
-          required bool selected,
-          required VoidCallback onTap,
-        }) {
-          return Material(
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: BorderSide(
-                color: selected ? cs.primary : cs.outlineVariant.withValues(alpha: 0.5),
-                width: selected ? 2 : 1,
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(height: 34, child: Center(child: sample)),
-                    const SizedBox(height: 4),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.bodySmall?.copyWith(
-                        color: selected ? cs.onSurface : cs.onSurfaceVariant,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
-
-        final fonts = [...kBuiltinReaderFonts, ...svc.installedFonts];
-        final tiles = <Widget>[
-          for (final f in fonts)
-            tile(
-              sample: Text(
-                'Aa',
-                style: TextStyle(fontFamily: f.previewFamily, fontSize: 26, height: 1.1, color: cs.onSurface),
-              ),
-              label: f.id == 'original' ? _kBookDefault : f.label,
-              selected: f.id == selectedId,
-              onTap: () => onSelect(f.id),
-            ),
-          tile(
-            sample: Icon(Icons.more_horiz_rounded, size: 26, color: cs.onSurface),
-            label: l.more,
-            selected: false,
-            onTap: onMore,
-          ),
-        ];
-        return LayoutBuilder(
-          builder: (context, c) {
-            const gap = 10.0;
-            final cols = c.maxWidth >= 520 ? 4 : 3;
-            final w = (c.maxWidth - gap * (cols - 1)) / cols;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [for (final t in tiles) SizedBox(width: w, child: t)],
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
 /// Every font there is to fetch: the account's own BookOrbit uploads, the
 /// server's fonts and the online set. Picking one fetches it if needed and
-/// sets it on the page behind, so it can be judged in place before Done.
+/// applies it to the reader and the preview above the list.
 Future<void> showForkFontSheet(
   BuildContext context, {
   required ApiService? api,
   required String Function() selectedId,
   required Future<void> Function(String id) onSelect,
+  required ThemeData theme,
+  required ReaderFontLabelRenderer renderLabel,
+  required Widget Function(double maxHeight) buildPreview,
 }) async {
-  final cs = Theme.of(context).colorScheme;
-  final tt = Theme.of(context).textTheme;
+  final cs = theme.colorScheme;
+  final tt = theme.textTheme;
   final svc = ReaderFontService();
-  await svc.load();
-  unawaited(svc.refreshCatalog(api));
-  if (!context.mounted) return;
+  unawaited(
+    svc.refreshCatalog(api).catchError((Object error) {
+      debugPrint('[ReaderFont] Could not load font catalog: $error');
+    }),
+  );
+  var selecting = false;
   final bookOrbit = api?.isBookOrbit == true;
   await showAdaptiveActionMenu(
     context: context,
     backgroundColor: cs.surface,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
     desktopScrollWrap: false,
-    builder: (ctx) => SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
-        child: StatefulBuilder(
-          builder: (ctx, setPickState) => ListenableBuilder(
-            listenable: svc,
-            builder: (ctx, _) {
-              final l = AppLocalizations.of(ctx)!;
-              Widget row(ReaderFont f) {
-                final selected = f.id == selectedId();
-                final installed = svc.isInstalled(f.id);
-                final downloading = svc.isDownloading(f.id);
-                return InkWell(
-                  onTap: downloading
-                      ? null
-                      : () async {
-                          if (!installed && !await svc.download(f)) {
-                            if (context.mounted) {
-                              showOverlayToast(
-                                context,
-                                l.readerFontDownloadFailed(f.label),
-                                icon: Icons.error_outline_rounded,
-                              );
-                            }
-                            return;
-                          }
-                          await onSelect(f.id);
-                          if (ctx.mounted) setPickState(() {});
-                        },
-                  child: Container(
-                    color: selected ? cs.onSurface.withValues(alpha: 0.06) : null,
-                    constraints: const BoxConstraints(minHeight: 52),
-                    padding: const EdgeInsets.only(left: 16, right: 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            f.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tt.bodyLarge?.copyWith(color: cs.onSurface),
-                          ),
+    builder: (ctx) => Theme(
+      data: theme,
+      child: SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+          ),
+          child: StatefulBuilder(
+            builder: (ctx, setPickState) => ListenableBuilder(
+              listenable: svc,
+              builder: (ctx, _) {
+                final l = AppLocalizations.of(ctx)!;
+                Widget row(ReaderFont f) {
+                  final selected = f.id == selectedId();
+                  final installed = !f.downloadable || svc.isInstalled(f.id);
+                  final downloading = svc.isDownloading(f.id);
+                  final removable =
+                      f.downloadable && installed && !selected && !downloading;
+                  final tile = Semantics(
+                    selected: selected,
+                    child: InkWell(
+                      onTap: selecting || downloading
+                          ? null
+                          : () async {
+                              setPickState(() => selecting = true);
+                              try {
+                                if (!installed && !await svc.download(f)) {
+                                  if (ctx.mounted) {
+                                    showOverlayToast(
+                                      ctx,
+                                      l.readerFontDownloadFailed(f.label),
+                                      icon: Icons.error_outline_rounded,
+                                    );
+                                  }
+                                  return;
+                                }
+                                if (ctx.mounted) await onSelect(f.id);
+                              } finally {
+                                if (ctx.mounted)
+                                  setPickState(() => selecting = false);
+                              }
+                            },
+                      child: Container(
+                        color: selected
+                            ? cs.onSurface.withValues(alpha: 0.06)
+                            : null,
+                        constraints: const BoxConstraints(minHeight: 52),
+                        padding: const EdgeInsets.only(left: 16, right: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: ForkReaderFontLabel(
+                                font: f,
+                                text: f.id == 'original'
+                                    ? _kBookDefault
+                                    : f.label,
+                                style:
+                                    tt.bodyLarge?.copyWith(
+                                      color: cs.onSurface,
+                                      fontFamily: installed
+                                          ? f.previewFamily
+                                          : null,
+                                      fontWeight: selected
+                                          ? FontWeight.w600
+                                          : null,
+                                    ) ??
+                                    TextStyle(color: cs.onSurface),
+                                render: renderLabel,
+                              ),
+                            ),
+                            SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: Center(
+                                child: downloading
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : selected
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        color: cs.primary,
+                                      )
+                                    : !f.downloadable || installed
+                                    ? null
+                                    : Icon(
+                                        Icons.download_rounded,
+                                        semanticLabel: 'Download font',
+                                        size: 20,
+                                        color: cs.primary,
+                                      ),
+                              ),
+                            ),
+                          ],
                         ),
-                        SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: Center(
-                            child: downloading
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  )
-                                : selected
-                                ? Icon(Icons.check_rounded, color: cs.primary)
-                                : installed
-                                ? IconButton(
-                                    icon: Icon(Icons.delete_outline_rounded, size: 20, color: cs.onSurfaceVariant),
-                                    tooltip: l.readerFontRemove,
-                                    onPressed: () => svc.remove(f.id),
-                                  )
-                                : Icon(Icons.download_rounded, size: 20, color: cs.primary),
-                          ),
+                      ),
+                    ),
+                  );
+                  if (!removable) return tile;
+                  return Dismissible(
+                    key: ValueKey('font-${f.id}'),
+                    direction: DismissDirection.endToStart,
+                    background: Container(
+                      color: cs.error,
+                      alignment: AlignmentDirectional.centerEnd,
+                      padding: const EdgeInsetsDirectional.only(end: 20),
+                      child: Icon(
+                        Icons.delete_outline_rounded,
+                        color: cs.onError,
+                        semanticLabel: l.readerFontRemove,
+                      ),
+                    ),
+                    // The row stays and offers the download again.
+                    confirmDismiss: (_) async {
+                      try {
+                        await svc.remove(f.id);
+                      } catch (error) {
+                        debugPrint('[Fonts] Could not remove ${f.id}: $error');
+                      }
+                      return false;
+                    },
+                    child: Semantics(
+                      customSemanticsActions: {
+                        CustomSemanticsAction(label: l.readerFontRemove): () =>
+                            svc.remove(f.id),
+                      },
+                      child: tile,
+                    ),
+                  );
+                }
+
+                Widget group(
+                  int count,
+                  IndexedWidgetBuilder buildRow,
+                ) => SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  sliver: DecoratedSliver(
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: cs.outlineVariant.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    sliver: SliverPadding(
+                      padding: const EdgeInsets.all(1),
+                      sliver: SliverList.builder(
+                        itemCount: count,
+                        itemBuilder: (context, index) => Column(
+                          children: [
+                            if (index > 0)
+                              Divider(
+                                height: 1,
+                                indent: 16,
+                                color: cs.outlineVariant.withValues(alpha: 0.4),
+                              ),
+                            buildRow(context, index),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 );
-              }
 
-              Widget group(List<Widget> rows) => Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.4)),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
+                Widget fonts(List<ReaderFont> entries) =>
+                    group(entries.length, (_, index) => row(entries[index]));
+
+                Widget header(String text) => SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                    child: Text(
+                      text,
+                      style: tt.titleSmall?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                );
+
+                Widget note(Widget child) => group(
+                  1,
+                  (_, _) => Container(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    alignment: Alignment.centerLeft,
+                    child: child,
+                  ),
+                );
+
+                final mine = [
+                  for (final f in svc.bookOrbitFonts)
+                    if (f.source == ReaderFontSource.mine) f,
+                ];
+                // A font the account uploaded is listed once, under Your fonts.
+                final mineLabels = {
+                  for (final f in mine) f.label.toLowerCase(),
+                };
+                final server = [
+                  for (final f in svc.bookOrbitFonts)
+                    if (f.source == ReaderFontSource.server &&
+                        (f.id == selectedId() ||
+                            !mineLabels.contains(f.label.toLowerCase())))
+                      f,
+                ];
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (var i = 0; i < rows.length; i++) ...[
-                      if (i > 0) Divider(height: 1, indent: 16, color: cs.outlineVariant.withValues(alpha: 0.4)),
-                      rows[i],
-                    ],
+                    // Same handle and header as the reader settings sheet.
+                    const SizedBox(height: 12),
+                    Container(
+                      width: 32,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: cs.onSurface.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              l.readerFont,
+                              style: tt.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            child: Text(l.done),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: buildPreview(
+                        (MediaQuery.sizeOf(ctx).height * .2).clamp(24.0, 144.0),
+                      ),
+                    ),
+                    Flexible(
+                      child: CustomScrollView(
+                        shrinkWrap: true,
+                        slivers: [
+                          header(_kBuiltIn),
+                          fonts(kBuiltinReaderFonts),
+                          if (mine.isNotEmpty) ...[
+                            header(_kYours),
+                            fonts(mine),
+                          ],
+                          if (bookOrbit) ...[
+                            header(_kServer),
+                            if (server.isNotEmpty)
+                              fonts(server)
+                            else if (svc.refreshing)
+                              note(
+                                const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            else if (svc.refreshFailed)
+                              note(
+                                Text(
+                                  _kServerFailed,
+                                  style: tt.bodyMedium?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              )
+                            else
+                              note(
+                                Text(
+                                  _kServerEmpty,
+                                  style: tt.bodyMedium?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                          ],
+                          header(_kOnline),
+                          fonts(kDownloadableReaderFonts),
+                          const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                        ],
+                      ),
+                    ),
                   ],
-                ),
-              );
-
-              Widget header(String text) => Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                child: Text(
-                  text,
-                  style: tt.titleSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
-                ),
-              );
-
-              Widget note(Widget child) => group([
-                Container(
-                  constraints: const BoxConstraints(minHeight: 52),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  alignment: Alignment.centerLeft,
-                  child: child,
-                ),
-              ]);
-
-              final mine = [
-                for (final f in svc.bookOrbitFonts)
-                  if (f.source == ReaderFontSource.mine) f,
-              ];
-              final server = [
-                for (final f in svc.bookOrbitFonts)
-                  if (f.source == ReaderFontSource.server) f,
-              ];
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 8),
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: cs.onSurface.withValues(alpha: 0.24),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  SizedBox(
-                    height: 52,
-                    width: double.infinity,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Text(
-                          l.readerFont,
-                          style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: cs.onSurface),
-                        ),
-                        Positioned(
-                          right: 8,
-                          child: TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(l.done)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.only(bottom: 16),
-                      children: [
-                        if (mine.isNotEmpty) ...[
-                          header(_kYours),
-                          group([for (final f in mine) row(f)]),
-                        ],
-                        if (bookOrbit) ...[
-                          header(_kServer),
-                          if (server.isNotEmpty)
-                            group([for (final f in server) row(f)])
-                          else if (svc.refreshing)
-                            note(
-                              const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                            )
-                          else if (svc.refreshFailed)
-                            note(Text(_kServerFailed, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)))
-                          else
-                            note(Text(_kServerEmpty, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant))),
-                        ],
-                        header(_kOnline),
-                        group([for (final f in kDownloadableReaderFonts) row(f)]),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
     ),
   );
+}
+
+typedef ReaderFontLabelRenderer =
+    Future<Uint8List?> Function(ReaderFont font, String text, TextStyle style);
+
+/// Uses the reader browser for installed fonts Flutter cannot load.
+class ForkReaderFontLabel extends StatefulWidget {
+  const ForkReaderFontLabel({
+    super.key,
+    required this.font,
+    required this.text,
+    required this.style,
+    required this.render,
+  });
+
+  final ReaderFont font;
+  final String text;
+  final TextStyle style;
+  final ReaderFontLabelRenderer render;
+
+  @override
+  State<ForkReaderFontLabel> createState() => _ForkReaderFontLabelState();
+}
+
+class _ForkReaderFontLabelState extends State<ForkReaderFontLabel> {
+  Future<Uint8List?>? _image;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateImage();
+  }
+
+  @override
+  void didUpdateWidget(ForkReaderFontLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.font.id != widget.font.id ||
+        oldWidget.text != widget.text ||
+        oldWidget.style != widget.style ||
+        ReaderFontService().needsWebPreview(widget.font) != (_image != null)) {
+      _updateImage();
+    }
+  }
+
+  void _updateImage() {
+    _image = ReaderFontService().needsWebPreview(widget.font)
+        ? widget.render(widget.font, widget.text, widget.style)
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Text(
+      widget.text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: widget.style,
+    );
+    final image = _image;
+    if (image == null) return fallback;
+    final size = MediaQuery.textScalerOf(
+      context,
+    ).scale(widget.style.fontSize ?? 16);
+    return FutureBuilder(
+      future: image,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        if (snapshot.connectionState != ConnectionState.done || bytes == null) {
+          return fallback;
+        }
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Image.memory(
+            bytes,
+            height: size * 1.6,
+            fit: BoxFit.fitHeight,
+            alignment: AlignmentDirectional.centerStart,
+            semanticLabel: widget.text,
+          ),
+        );
+      },
+    );
+  }
 }

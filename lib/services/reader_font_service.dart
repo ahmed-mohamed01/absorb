@@ -223,6 +223,10 @@ class ReaderFontService extends ChangeNotifier {
       if (f == null) continue; // another account's font: leave it be
       final missing = f.faces.any((x) => !File('${d.path}/${x.fileName}').existsSync());
       if (!missing) continue;
+      if (f.source == ReaderFontSource.online && await _moveLegacyNativeFont(f, d)) {
+        changed = true;
+        continue;
+      }
       if (f.source == ReaderFontSource.online &&
           (File('${d.path}/${f.id}.woff2').existsSync() ||
            File('${d.path}/${f.id}.font').existsSync())) {
@@ -237,29 +241,29 @@ class ReaderFontService extends ChangeNotifier {
     if (changed) notifyListeners();
     for (final f in legacy) {
       // Wait for the current catalog load before joining the download.
-      unawaited(_upgradeLegacy(f));
+      unawaited(download(f, upgrade: true));
     }
   }
 
-  Future<void> _upgradeLegacy(ReaderFont font) async {
-    final directory = await _dir();
+  Future<bool> _moveLegacyNativeFont(ReaderFont font, Directory directory) async {
     final native = File('${directory.path}/${font.id}.font');
-    if (await native.exists()) {
-      final target = '${directory.path}/${font.faces.single.fileName}';
-      if (!await File(target).exists()) {
-        try {
-          await native.rename(target);
-        } on FileSystemException {
-          // The cache can be rebuilt from the verified catalogue.
-        }
-      }
+    if (!await native.exists()) return false;
+    try {
+      await native.rename('${directory.path}/${font.faces.single.fileName}');
+      return true;
+    } on FileSystemException {
+      // The cache can be rebuilt from the verified catalogue.
+      return false;
     }
-    await download(font, upgrade: true);
   }
+
+  bool needsWebPreview(ReaderFont font) =>
+      font.downloadable &&
+      isInstalled(font.id) &&
+      !_registered.contains(font.previewFamily);
 
   bool isInstalled(String id) => _installed.contains(id);
   bool isDownloading(String id) => _downloading.containsKey(id);
-  bool get isDownloadingAny => _downloading.isNotEmpty;
 
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
@@ -276,13 +280,13 @@ class ReaderFontService extends ChangeNotifier {
           File('${d.path}/${x.fileName}'),
     ];
     if (files.isEmpty) return;
-    _registered.add(family);
     try {
       final loader = FontLoader(family);
       for (final file in files) {
         loader.addFont(file.readAsBytes().then((b) => ByteData.sublistView(b)));
       }
       await loader.load();
+      _registered.add(family);
     } catch (e) {
       debugPrint('[ReaderFont] preview not loaded for ${f.id}: $e');
     }
