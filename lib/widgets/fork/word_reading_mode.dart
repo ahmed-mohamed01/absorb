@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../services/player_settings.dart';
 import '../../services/scoped_prefs.dart';
+import 'web_view_extent.dart';
 
 /// Word mode (speed reading) for the e-reader: the sentence mode's split of
 /// the book shown one word at a time, its focus letter held still between
@@ -574,14 +576,69 @@ class _ForkWordPreviewState extends State<ForkWordPreview> {
   }
 }
 
-/// [logical] cut to a whole number of screen pixels plus a hair, for the
-/// reader's web view. At a ratio like 2.625 a whole pixel count divided back
-/// out lands a hair under it (995.9999), which Android truncates for the web
-/// view but rounds for its holder, leaving a dark hairline down the page's
-/// edge. A hair over keeps both on the same pixel.
-double forkWholePixels(double logical, BuildContext context) {
-  if (!logical.isFinite) return logical;
-  final dpr = MediaQuery.devicePixelRatioOf(context);
-  final px = (logical * dpr - 0.02).floorToDouble();
-  return px <= 0 ? logical : (px + 0.01) / dpr;
+/// [logical] cut for the reader's web view: whole screen pixels that are
+/// also (close to) whole CSS pixels. See [forkWebViewExtent].
+double forkWholePixels(double logical, BuildContext context) =>
+    forkWebViewExtent(logical, MediaQuery.devicePixelRatioOf(context));
+
+/// The page curl lays its picture of the page over the area left inside its
+/// inset, which is where the web view sits upstream. The fork cuts the web
+/// view to whole pixels ([forkWholePixels]), so the curl layer is cut by the
+/// same amount; otherwise the picture is stretched a pixel wider and taller
+/// than the page and the text shifts when the live page replaces it.
+extension ForkWholePixelLayer on Widget {
+  Widget forkWholePixelLayer(EdgeInsets inset) => LayoutBuilder(
+        builder: (context, cons) {
+          final w = cons.maxWidth - inset.horizontal;
+          final h = cons.maxHeight - inset.vertical;
+          return Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: cons.maxWidth - w + forkWholePixels(w, context),
+              height: cons.maxHeight - h + forkWholePixels(h, context),
+              child: _ForkPixelSnap(inset: inset, pixelRatio: MediaQuery.devicePixelRatioOf(context), child: this),
+            ),
+          );
+        },
+      );
+}
+
+/// Paints its child moved by under a pixel, so the picture's corner (the
+/// child's origin plus [inset]) sits on a whole screen pixel. Android places
+/// the web view on whole pixels, rounding a half up (36.5 to 37); a picture
+/// left half a pixel off is softer than the page and seems to shift when
+/// the live page replaces it.
+class _ForkPixelSnap extends SingleChildRenderObjectWidget {
+  const _ForkPixelSnap({required this.inset, required this.pixelRatio, super.child});
+
+  final EdgeInsets inset;
+  final double pixelRatio;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderForkPixelSnap(inset, pixelRatio);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderForkPixelSnap renderObject) {
+    renderObject
+      ..inset = inset
+      ..pixelRatio = pixelRatio
+      ..markNeedsPaint();
+  }
+}
+
+class _RenderForkPixelSnap extends RenderProxyBox {
+  _RenderForkPixelSnap(this.inset, this.pixelRatio);
+
+  EdgeInsets inset;
+  double pixelRatio;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    if (pixelRatio <= 0) return context.paintChild(child, offset);
+    final at = localToGlobal(Offset(inset.left, inset.top)) * pixelRatio;
+    final nudge = Offset(at.dx.roundToDouble() - at.dx, at.dy.roundToDouble() - at.dy) / pixelRatio;
+    context.paintChild(child, offset + nudge);
+  }
 }

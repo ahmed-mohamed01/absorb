@@ -6910,7 +6910,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
             style: kDrawnTurnStyles.contains(_turnNow) ? _turnNow : 'curl',
             inset: _curlInset,
             rightToLeft: _readerRtl,
-          ),
+          ).forkWholePixelLayer(_curlInset), // Fork
         ),
         if (_editingTapZones)
           Positioned.fill(
