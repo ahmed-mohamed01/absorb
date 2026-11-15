@@ -226,6 +226,11 @@ class ForkWordMode {
   Widget settings({
     required BuildContext context,
     required Widget Function(String) section,
+    required Widget Function(
+      Map<String, String> options,
+      String selected,
+      ValueChanged<String> onPick,
+    ) segments,
     required Color pageBg,
     required Color pageFg,
     required List<({String id, String label, Color bg, Color fg})> themes,
@@ -305,21 +310,10 @@ class ForkWordMode {
       );
     }
 
-    Widget segments(Map<String, String> options, String selected, ValueChanged<String> onPick) => SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<String>(
-            segments: [
-              for (final e in options.entries) ButtonSegment(value: e.key, label: Text(e.value)),
-            ],
-            selected: {selected},
-            showSelectedIcon: false,
-            onSelectionChanged: (sel) => onPick(sel.first),
-          ),
-        );
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        section(ForkWordText.preview),
         ForkWordPreview(
           sample: ForkWordText.previewSample,
           bg: pageBg,
@@ -333,10 +327,10 @@ class ForkWordMode {
         const SizedBox(height: 12),
         Material(
           color: cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
-            height: 76,
+            height: 64,
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -412,8 +406,8 @@ abstract final class ForkWordText {
   static const standard = 'Standard';
   static const sentence = 'Sentence';
   static const word = 'Word';
-  static const hint = 'Speed reading: one word at a time, at a steady pace. '
-      'Books still open on Standard; your speed and look are kept.';
+  static const hint = 'One word at a time, at a steady pace.';
+  static const preview = 'Preview';
   static const wpmLabel = 'Words per minute';
   static const slower = 'Slower';
   static const faster = 'Faster';
@@ -526,16 +520,16 @@ class _ForkWordPreviewState extends State<ForkWordPreview> {
     final focus = chars.isEmpty ? '' : chars[pivot];
     final after = chars.skip(pivot + 1).join();
     return Container(
-      height: 160,
+      height: 116,
       decoration: BoxDecoration(
         color: widget.bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: widget.border),
       ),
       clipBehavior: Clip.antiAlias,
       alignment: Alignment.center,
       child: SizedBox(
-        height: 118,
+        height: 92,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
