@@ -21,7 +21,6 @@ import '../wavy_progress_indicator.dart';
 
 const _kGap = 10.0;
 const _kSide = 20.0;
-const _kBaseHeight = 270.0; // three Currently Reading panes at normal text
 
 /// How long after the player changes book or stops before the strip asks the
 /// server again, so its Currently Reading list has caught up.
@@ -329,9 +328,8 @@ class ForkDashboardWidgetRow extends StatelessWidget {
     ];
     if (shown.isEmpty) return const SizedBox.shrink();
     final mq = MediaQuery.of(context);
-    final scale = mq.textScaler.scale(1);
     final maxWidth = math.max(160.0, mq.size.width - 2 * _kSide);
-    final height = _kBaseHeight + (scale - 1).clamp(0.0, 2.0) * 110;
+    final height = _stripHeight(context, mq.textScaler);
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 4),
       child: SizedBox(
@@ -349,6 +347,31 @@ class ForkDashboardWidgetRow extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Tall enough for two whole Currently Reading rows, measured from the
+  /// theme's fonts at the phone's text size so no font or size cuts the
+  /// second row off: the card's padding and header, then two rows of
+  /// padding, title, author, gap and bar line, with the gap between them.
+  static double _stripHeight(BuildContext context, TextScaler scaler) {
+    final tt = Theme.of(context).textTheme;
+    double line(TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: 'Ag', style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final h = painter.height;
+      painter.dispose();
+      return h;
+    }
+
+    final header = math.max(18.0, line(tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)));
+    // The bar's line is its 12 px slot or the percentage beside it, if taller.
+    final bar = math.max(12.0, line(tt.labelSmall));
+    final row = 6 + line(tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)) + line(tt.bodySmall) + 4 + bar + 6;
+    return 14 + header + 10 + row * 2 + 6 + 12;
   }
 
   Widget _readingBody(ForkCurrentlyReading d, String? active, ForkWidgetBook? book, bool isPlaying) =>
