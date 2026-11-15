@@ -32,7 +32,7 @@ import '../utils/app_platform.dart';
 
 class ExpandedCardRoute extends ForkPlayerRoute {
   final Widget child;
-  ExpandedCardRoute({required this.child});
+  ExpandedCardRoute({required this.child, super.collapseOrigin}); // Fork: collapseOrigin
 
   @override Color? get barrierColor => null;
   @override String? get barrierLabel => null;
@@ -53,6 +53,9 @@ class ExpandedCard extends StatefulWidget {
   final List<dynamic>? initialChapters;
   final Map<String, dynamic>? initialEbookFile;
   final String initialCardBackground;
+  /// Fork: opens the queue sheet from the More menu, now that phones have
+  /// no Absorbing page header to reach it from.
+  final VoidCallback? onManageQueue;
 
   const ExpandedCard({
     super.key,
@@ -63,6 +66,7 @@ class ExpandedCard extends StatefulWidget {
     this.initialChapters,
     this.initialEbookFile,
     this.initialCardBackground = 'blurred',
+    this.onManageQueue,
   });
 
   @override
@@ -1230,6 +1234,7 @@ class _ExpandedCardState extends State<ExpandedCard> {
     buttonOrder: _buttonOrder,
     removeFromAbsorbing: _removeFromAbsorbing,
     onRemoveExtra: _dismissExpanded,
+    onManageQueue: widget.onManageQueue,
     onReorder: (newOrder, newCount) {
       setState(() { _buttonOrder = newOrder; _buttonVisibleCount = newCount; });
       PlayerSettings.setCardButtonOrder(newOrder);

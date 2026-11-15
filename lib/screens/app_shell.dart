@@ -66,6 +66,7 @@ import '../services/wording.dart';
 import '../services/android_auto_service.dart';
 import '../services/carplay_service.dart';
 import '../widgets/expanded_card.dart';
+import '../widgets/fork/nav_player_button.dart';
 import '../widgets/desktop_account_button.dart';
 import '../widgets/desktop_collapsible_sidebar.dart';
 import '../widgets/desktop_now_playing_bar.dart';
@@ -87,6 +88,8 @@ import '../widgets/update_dialog.dart';
 import '../widgets/overlay_toast.dart';
 import '../utils/app_platform.dart';
 import '../utils/desktop_workspace.dart';
+
+part 'fork/player_tab.dart';
 
 class AppShell extends StatefulWidget {
   final bool startOnAbsorbing;
@@ -380,7 +383,7 @@ class _AppShellState extends State<AppShell>
     WidgetsBinding.instance.addPostFrameCallback((_) => tryFocus());
   }
 
-  void _switchToAbsorbing() => unawaited(_switchToAbsorbingAfterPaneReset());
+  void _switchToAbsorbing() => unawaited(_forkPlayerTab ? _forkOpenPlayer(waitForBook: true) : _switchToAbsorbingAfterPaneReset()); // Fork: phones open the player
 
   Future<void> _switchToAbsorbingAfterPaneReset() async {
     if (!mounted || !await _navigateToAfterPaneReset(2)) return;
@@ -560,6 +563,7 @@ class _AppShellState extends State<AppShell>
   void _loadStartScreen() {
     PlayerSettings.getStartScreen().then((idx) {
       if (idx == 3 && !_statsTabShown) return;
+      if (idx == 2 && _forkPlayerTab) idx = 0; // Fork: no Absorbing tab
       if (mounted && idx != _currentIndex && idx >= 0 && idx <= 4) {
         setState(() => _currentIndex = idx);
         _syncPlayerOnScreen();
@@ -592,13 +596,15 @@ class _AppShellState extends State<AppShell>
     } else if (!widget.startOnAbsorbing) {
       _loadStartScreen();
     }
+    if (_forkPlayerTab && _currentIndex == 2) _currentIndex = 0; // Fork: Home
     _ensurePageBuilt(_currentIndex);
     _syncPlayerOnScreen();
     _playerHadBook = _player.hasBook;
     _wasPlaying = _player.isPlaying;
     _lastItemId = _player.currentItemId;
     WidgetsBinding.instance.addObserver(this);
-    AudioPlayerService.setOnEpisodePlayStartedCallback(
+    // Fork: on phones this would open the full player on every episode start.
+    if (!_forkPlayerTab) AudioPlayerService.setOnEpisodePlayStartedCallback(
       AppShell.goToAbsorbingGlobal,
     );
     _player.addListener(_onPlayerChanged);
@@ -919,11 +925,7 @@ class _AppShellState extends State<AppShell>
     _expandedIsOpen = true;
     _syncPlayerOnScreen();
     final nav = Navigator.of(context, rootNavigator: true);
-    await nav.push(
-      ExpandedCardRoute(
-        child: ExpandedCard(item: item, player: _player),
-      ),
-    );
+    await nav.push(_forkPlayerRoute(item));
     // Route was popped — expanded view closed
     _expandedIsOpen = false;
     _syncPlayerOnScreen();
@@ -1122,10 +1124,10 @@ class _AppShellState extends State<AppShell>
                   allowPinnedSidebar: desktopRequested &&
                       usesExtendedDesktopSidebar(workspaceTier),
                 )
-              : Scaffold(
+              : _forkWithPlayerButton(Scaffold( // Fork: the nav's player button
                   body: _buildPageStack(context),
                   bottomNavigationBar: _buildBottomNav(context),
-                ),
+                )),
         );
       },
     );
@@ -1155,7 +1157,7 @@ class _AppShellState extends State<AppShell>
       return;
     }
 
-    if (_currentIndex == 2) {
+    if (_currentIndex == (_forkPlayerTab ? 0 : 2)) { // Fork: Home exits
       final now = DateTime.now();
       if (_lastBackPress != null &&
           now.difference(_lastBackPress!) < const Duration(seconds: 2)) {
@@ -1171,7 +1173,7 @@ class _AppShellState extends State<AppShell>
       return;
     }
 
-    _switchToAbsorbing();
+    _forkPlayerTab ? _navigateTo(0) : _switchToAbsorbing();
   }
 
   Widget _buildPageStack(BuildContext context) {
@@ -1684,6 +1686,7 @@ class _AppShellState extends State<AppShell>
     if (!await _preparePaneForNavigation()) return;
     final lib = context.read<LibraryProvider>();
     final page = _pageForDest(dest, podcastsShown);
+    if (_forkOpensPlayer(page)) return;
     if (page == 1 &&
         _currentIndex == 1 &&
         dest == _selectedDest(lib, podcastsShown) &&
@@ -2182,6 +2185,7 @@ class _AppShellState extends State<AppShell>
       case 'queue':
         // The Absorbing page is built lazily, and the sheet lives on it - if
         // it isn't up yet, switch to the tab and open the sheet once it is.
+        if (_forkPlayerTab) return _forkOpenQueueManager();
         if (!AbsorbingScreen.openQueueManager(context)) {
           _switchToAbsorbing();
           WidgetsBinding.instance.addPostFrameCallback((_) {

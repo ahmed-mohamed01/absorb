@@ -30,6 +30,7 @@ import '../widgets/fork/stats_session_row.dart';
 import '../widgets/overlay_toast.dart';
 import '../main.dart' show flatNotifier, gradientIntensityNotifier;
 import '../widgets/fork/theme/backdrop.dart'; // Fork
+import '../widgets/fork/nav_player_button.dart' show forkNavPlayerClearance;
 import 'app_shell.dart';
 import '../l10n/app_localizations.dart';
 
@@ -543,7 +544,7 @@ class _StatsScreenState extends State<StatsScreen>
                       child: _buildContent(cs, tt, l),
                     ),
                       if (_stats!['bookOrbit'] != null && forkStatsPane.value == ForkStatsPane.stats)
-                        Positioned(left: 0, right: 0, bottom: 12, child: _mediaPill(l)),
+                        Positioned(left: 0, right: 0, bottom: 12 + forkNavPlayerClearance(), child: _mediaPill(l)), // Fork
                     ]),
         ),
       ),

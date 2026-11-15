@@ -18,6 +18,7 @@ import '../services/audio_player_service.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/library_picker_sheet.dart';
 import '../widgets/fork/library_icon.dart';
+import '../widgets/fork/nav_player_button.dart' show forkNavPlayerClearance;
 import '../widgets/library_search_results.dart';
 import '../widgets/podcast_episode_feed.dart';
 import '../main.dart' show flatNotifier, gradientIntensityNotifier;
@@ -59,6 +60,8 @@ import 'fork/watchlist_library_refresh.dart';
 import 'fork/deferred_load.dart';
 import '../services/fork/single_book_series.dart';
 import '../services/fork/cover_memory.dart' show coverGridScrollPhysics;
+
+part 'fork/library_search_toggle.dart';
 
 /// Responsive grid column count based on available width and the cover size
 /// setting; scales up on tablets/iPads.
@@ -450,7 +453,7 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class LibraryScreenState extends State<LibraryScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, _ForkSearchToggle {
   // ── Search state ──
   final _searchController = TextEditingController();
   final _focusNode = FocusNode();
@@ -478,6 +481,7 @@ class LibraryScreenState extends State<LibraryScreen>
   void focusSearch() {
     if (!mounted) return;
     _revealDriver.resetToShown();
+    _forkOpenSearch(); // Fork: the box may be folded away
     FocusScope.of(context).requestFocus(_focusNode);
     // Delay the explicit keyboard-show so focus has time to attach to the
     // text field and any in-flight navigation (popping Downloads/Bookmarks,
@@ -677,6 +681,7 @@ class LibraryScreenState extends State<LibraryScreen>
 
   /// Called externally (e.g. from AppShell) to focus the search field.
   void requestSearchFocus() {
+    _forkOpenSearch(); // Fork: the box may be folded away
     _focusNode.requestFocus();
   }
 
@@ -686,6 +691,7 @@ class LibraryScreenState extends State<LibraryScreen>
   @override
   void initState() {
     super.initState();
+    _forkInitSearchToggle(_focusNode, _searchController, () => _isInSearchMode);
     _watchRefresh = WatchlistLibraryRefresh(libraryId: () => context.read<LibraryProvider>().selectedLibraryId, reloadReleases: _refreshWatchlistInPlace, reloadAuthors: _onAuthorsChanged);
     _wasOffline = context.read<LibraryProvider>().isOffline;
     // Reveal driver is fed by NotificationListener at the screen level —
@@ -1296,6 +1302,7 @@ class LibraryScreenState extends State<LibraryScreen>
     _watchRefresh.dispose();
     _debounce?.cancel();
     _searchController.dispose();
+    _forkDisposeSearchToggle();
     _focusNode.dispose();
     _revealDriver.dispose();
     _scrollController.dispose();
@@ -3169,7 +3176,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 12,
+                    bottom: 12 + forkNavPlayerClearance(), // Fork
                     child: ValueListenableBuilder<double>(
                       valueListenable: _revealDriver.notifier,
                       // Translate only; skip the Opacity saveLayer that was
@@ -3192,7 +3199,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 12,
+                    bottom: 12 + forkNavPlayerClearance(), // Fork
                     child: ValueListenableBuilder<double>(
                       valueListenable: _revealDriver.notifier,
                       builder: (_, reveal, child) {
@@ -3302,7 +3309,7 @@ class LibraryScreenState extends State<LibraryScreen>
             ),
           );
     final desktop = isDesktopWorkspace(context);
-    return SliverAppBar(
+    return _forkAnimatedHeader(() => SliverAppBar( // Fork: search folds
       floating: !desktop,
       snap: !desktop,
       pinned: desktop,
@@ -3321,7 +3328,7 @@ class LibraryScreenState extends State<LibraryScreen>
                         _seriesFilter != SeriesFilter.none)
                     ? 204
                     : 192)) -
-          (desktop ? 40 : 0),
+          (desktop ? 40 : 0) - _forkSearchRowSaving(desktop),
       backgroundColor: scaffoldBg,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
@@ -3408,6 +3415,7 @@ class LibraryScreenState extends State<LibraryScreen>
                               ),
                             ),
                           ),
+                        ?_forkSearchButton(desktop, lib.isPodcastLibrary ? l.librarySearchShowsHint : l.librarySearchBooksHint),
                         // Holds the row at the select button's height on
                         // tabs without it, so the search bar doesn't jump.
                         if (!canSelectItems) const SizedBox(height: 48),
@@ -3431,9 +3439,10 @@ class LibraryScreenState extends State<LibraryScreen>
                           ),
                       ],
                 ),
-                Builder(
+                if (_forkSearchShown(desktop)) _forkSearchRow(desktop, Builder(
                   builder: (context) {
                     final searchBar = SearchBar(
+                      onTapOutside: _forkSearchTapOutside(desktop),
                       // Same GlobalKey on whichever SearchBar gets the shared
                       // focus, so when _isInSearchMode toggles and the tree
                       // swaps from tabbed -> search results, Flutter re-parents
@@ -3530,7 +3539,7 @@ class LibraryScreenState extends State<LibraryScreen>
                       ),
                     );
                   },
-                ),
+                )),
                 // Item count + filter badge row
                 if (!_isInSearchMode) _buildInfoRow(cs, tt, l),
               ],
@@ -3538,7 +3547,7 @@ class LibraryScreenState extends State<LibraryScreen>
           ],
         ),
       ),
-    );
+    ));
   }
 
   // Shows | Episodes switcher for podcast libraries, styled like the book

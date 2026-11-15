@@ -16,7 +16,15 @@ import 'motion.dart';
 /// way. Before, a swipe did nothing until it was released fast enough, and
 /// then ran a fixed exit.
 abstract class ForkPlayerRoute extends PageRoute<void> {
-  ForkPlayerRoute();
+  ForkPlayerRoute({this.collapseOrigin});
+
+  /// Where the player grows from and shrinks back into, when it was opened
+  /// from a spot it belongs to (the nav bar's player button), as an
+  /// alignment on the screen. Null keeps the drop-and-fade.
+  final Alignment? collapseOrigin;
+
+  /// How small the player gets on its way into [collapseOrigin].
+  static const _collapsedScale = 0.1;
 
   /// How far the player drops as it closes, as a share of the screen.
   static const _drop = 0.15;
@@ -162,6 +170,28 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
               : animation.status == AnimationStatus.reverse
                   ? Motion.enter.transform(animation.value)
                   : Motion.slide.transform(animation.value);
+          final origin = collapseOrigin;
+          if (origin != null) {
+            // Grows out of the button and shrinks back into it, under the
+            // finger too, staying solid until it is nearly button-sized.
+            final k = t.clamp(0.0, 1.0);
+            final scale = _collapsedScale + (1 - _collapsedScale) * k;
+            // The tree keeps one shape at rest and in motion, so the player
+            // isn't rebuilt when it settles; settled it paints with no clip
+            // and no layer.
+            return Transform.scale(
+              scale: scale,
+              alignment: origin,
+              child: Opacity(
+                opacity: (k / 0.35).clamp(0.0, 1.0),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(80 * (1 - k)),
+                  clipBehavior: k >= 1 ? Clip.none : Clip.antiAlias,
+                  child: child,
+                ),
+              ),
+            );
+          }
           return FractionalTranslation(
             translation: Offset(0, _drop * (1 - t)),
             child: Opacity(opacity: t.clamp(0.0, 1.0), child: child),

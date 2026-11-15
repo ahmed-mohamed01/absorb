@@ -2492,11 +2492,12 @@ class SettingsScreenState extends State<SettingsScreen> {
                               segments: [
                                 ButtonSegment(value: 0, label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.startScreenHome, maxLines: 1))),
                                 ButtonSegment(value: 1, label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.startScreenLibrary, maxLines: 1))),
+                                if (AppPlatform.lacksPhonePlugins) // Fork: phones have no Absorbing page; its nav slot opens the player
                                 ButtonSegment(value: 2, label: FittedBox(fit: BoxFit.scaleDown, child: Text(Wording.of(context).startScreenAbsorb, maxLines: 1))),
                                 if (_statsTabShown)
                                   ButtonSegment(value: 3, label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.startScreenStats, maxLines: 1))),
                               ],
-                              selected: {_statsTabShown || _startScreen != 3 ? _startScreen : 0},
+                              selected: {(_startScreen == 3 && !_statsTabShown) || (_startScreen == 2 && !AppPlatform.lacksPhonePlugins) ? 0 : _startScreen},
                               onSelectionChanged: _loaded ? (selected) {
                                 final idx = selected.first;
                                 setState(() => _startScreen = idx);
