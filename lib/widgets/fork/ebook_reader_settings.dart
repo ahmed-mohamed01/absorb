@@ -260,9 +260,17 @@ extension _EbookReaderSettings on EbookReaderViewState {
             child: Text(title, style: _readerSectionStyle(readerTheme)),
           );
 
-          String emLabel(double value) => value < 0
-              ? l.readerParagraphSpacingBook
-              : '${EbookReaderViewState._emLabel(value)} em';
+          // Spacing is stored in em but shown in px at the current font size,
+          // so every length in the sheet reads in one unit.
+          String pxLabel(double value) {
+            if (value < 0) return l.readerParagraphSpacingBook;
+            final px = value * _fontSize;
+            final shown = px >= 10
+                ? px.roundToDouble()
+                : (px * 10).round() / 10;
+            return '${EbookReaderViewState._emLabel(shown)} px';
+          }
+
           Widget slider(
             String label,
             String Function(double) formatValue,
@@ -282,6 +290,34 @@ extension _EbookReaderSettings on EbookReaderViewState {
             onPreview: (value) => setSheetState(() => preview(value)),
             onCommit: commit,
           );
+          // An opened group sits in a shaded box instead of between the
+          // divider lines ExpansionTile draws by default.
+          Widget expandable(String key, String title, List<Widget> children) =>
+              ExpansionTile(
+                key: PageStorageKey(key),
+                tilePadding: EdgeInsets.zero,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                title: Text(title, style: _readerSectionStyle(readerTheme)),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                    decoration: BoxDecoration(
+                      color: PlayerSettings.einkMode
+                          ? null
+                          : cs.onSurface.withValues(alpha: 0.04),
+                      border: PlayerSettings.einkMode
+                          ? Border.all(color: cs.outline)
+                          : null,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: children,
+                    ),
+                  ),
+                ],
+              );
           Future<void> switchScope(bool forBook, {bool reset = false}) async {
             if (scopeChanging) return;
             setSheetState(() => scopeChanging = true);
@@ -468,181 +504,172 @@ extension _EbookReaderSettings on EbookReaderViewState {
                         },
                       ),
                   ]),
-                  if (!PlayerSettings.einkMode && !_useNarration) ...[
-                    const SizedBox(height: 8),
+                  if (!_focusView && !_scroll) ...[
+                    section(l.readerPageTurn),
                     _readerSettingChoices<String>(
                       colors: cs,
-                      selected: _readerReadAlongMode,
+                      selected: _turnStyle,
                       choices: [
                         (
-                          'word',
-                          l.readAlongFollowWord,
-                          const Icon(Icons.short_text),
+                          'none',
+                          l.readerPageTurnNone,
+                          const Icon(Icons.bolt_outlined),
                         ),
                         (
-                          'sentence',
-                          l.readAlongFollowSentence,
-                          const Icon(Icons.notes),
+                          'slide',
+                          l.readerPageTurnSlide,
+                          const Icon(Icons.swap_horiz),
+                        ),
+                        (
+                          'curl',
+                          l.readerPageTurnCurl,
+                          const Icon(Icons.note_outlined),
+                        ),
+                        (
+                          'flip',
+                          'Flip',
+                          const Icon(Icons.auto_stories_outlined),
+                        ),
+                        (
+                          'ripple',
+                          l.readerPageTurnRipple,
+                          const Icon(Icons.waves),
                         ),
                       ],
-                      onSelected: (mode) async {
-                        if (_editBookAppearance) {
-                          _refreshReader(() => _bookReadAlongMode = mode);
-                          setSheetState(() {});
-                          await _saveAppearance(_bookReadAlongModeKey, mode);
-                        } else {
-                          await _queueAppearanceWrite(() async {
-                            await PlayerSettings.setReadAlongMode(mode);
-                            await LyricsService.instance.reloadDisplayPrefs();
-                          });
-                          if (ctx.mounted) setSheetState(() {});
-                        }
+                      onSelected: (value) {
+                        _updateTurnStyle(value);
+                        setSheetState(() {});
                       },
                     ),
                   ],
-                  ExpansionTile(
-                    key: const PageStorageKey('reader-layout-settings'),
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(
-                      l.readerLayoutSettings,
-                      style: _readerSectionStyle(readerTheme),
+                  expandable('reader-layout-settings', l.readerLayoutSettings, [
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(l.readerTextAlignment, style: tt.bodyMedium),
                     ),
-                    children: [
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          l.readerTextAlignment,
-                          style: tt.bodyMedium,
+                    const SizedBox(height: 8),
+                    _readerSettingChoices<bool>(
+                      colors: cs,
+                      selected: _alignLeft,
+                      choices: [
+                        (
+                          false,
+                          l.readerAlignJustified,
+                          const Icon(Icons.format_align_justify),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      _readerSettingChoices<bool>(
-                        colors: cs,
-                        selected: _alignLeft,
-                        choices: [
-                          (
-                            false,
-                            l.readerAlignJustified,
-                            const Icon(Icons.format_align_justify),
-                          ),
-                          (
-                            true,
-                            l.readerAlignLeft,
-                            const Icon(Icons.format_align_left),
-                          ),
-                        ],
-                        onSelected: (value) {
-                          _updateAlignLeft(value);
-                          setSheetState(() {});
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      slider(
-                        l.readerLineSpacingLabel,
-                        (value) => value.toStringAsFixed(1),
-                        draft.lineHeight,
-                        1,
-                        2.5,
-                        15,
-                        (v) => draft.lineHeight = v,
-                        _updateLineHeight,
-                      ),
-                      slider(
-                        l.readerParagraphSpacing,
-                        emLabel,
-                        draft.paragraphSpacing,
-                        -0.25,
-                        2,
-                        9,
-                        (v) => draft.paragraphSpacing = v,
-                        (v) => _updateParagraphSpacing(v < 0 ? -1 : v),
-                      ),
-                      slider(
-                        l.readerSideMargins,
-                        (value) => '${value.round()} px',
-                        draft.horizontalMargin.toDouble(),
-                        0,
-                        64,
-                        16,
-                        (v) => draft.horizontalMargin = v.round(),
-                        (v) => _updateMarginH(v.round()),
-                      ),
-                      slider(
-                        l.readerTopBottom,
-                        (value) => '${value.round()} px',
-                        draft.verticalMargin.toDouble(),
-                        0,
-                        64,
-                        16,
-                        (v) => draft.verticalMargin = v.round(),
-                        (v) => _updateMarginV(v.round()),
-                      ),
-                      ExpansionTile(
-                        key: const PageStorageKey('reader-advanced-typography'),
-                        tilePadding: EdgeInsets.zero,
-                        title: Text(
-                          l.readerAdvancedTypography,
-                          style: _readerSectionStyle(readerTheme),
+                        (
+                          true,
+                          l.readerAlignLeft,
+                          const Icon(Icons.format_align_left),
                         ),
-                        children: [
-                          slider(
-                            l.readerLetterSpacing,
-                            emLabel,
-                            draft.letterSpacing,
-                            -0.05,
-                            0.3,
-                            7,
-                            (v) => draft.letterSpacing = v,
-                            (v) => spacing(
-                              EbookReaderViewState._kLetterSpacing,
-                              v,
-                            ),
+                      ],
+                      onSelected: (value) {
+                        _updateAlignLeft(value);
+                        setSheetState(() {});
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    slider(
+                      l.readerLineSpacingLabel,
+                      (value) => '${value.toStringAsFixed(1)}×',
+                      draft.lineHeight,
+                      1,
+                      2.5,
+                      15,
+                      (v) => draft.lineHeight = v,
+                      _updateLineHeight,
+                    ),
+                    slider(
+                      l.readerParagraphSpacing,
+                      pxLabel,
+                      draft.paragraphSpacing,
+                      -0.25,
+                      2,
+                      9,
+                      (v) => draft.paragraphSpacing = v,
+                      (v) => _updateParagraphSpacing(v < 0 ? -1 : v),
+                    ),
+                    slider(
+                      l.readerSideMargins,
+                      (value) => '${value.round()} px',
+                      draft.horizontalMargin.toDouble(),
+                      0,
+                      64,
+                      16,
+                      (v) => draft.horizontalMargin = v.round(),
+                      (v) => _updateMarginH(v.round()),
+                    ),
+                    slider(
+                      l.readerTopBottom,
+                      (value) => '${value.round()} px',
+                      draft.verticalMargin.toDouble(),
+                      0,
+                      64,
+                      16,
+                      (v) => draft.verticalMargin = v.round(),
+                      (v) => _updateMarginV(v.round()),
+                    ),
+                    expandable(
+                      'reader-advanced-typography',
+                      l.readerAdvancedTypography,
+                      [
+                        slider(
+                          l.readerLetterSpacing,
+                          pxLabel,
+                          draft.letterSpacing,
+                          -0.05,
+                          0.3,
+                          7,
+                          (v) => draft.letterSpacing = v,
+                          (v) =>
+                              spacing(EbookReaderViewState._kLetterSpacing, v),
+                        ),
+                        slider(
+                          l.readerWordSpacing,
+                          pxLabel,
+                          draft.wordSpacing,
+                          -0.05,
+                          1,
+                          21,
+                          (v) => draft.wordSpacing = v,
+                          (v) => spacing(EbookReaderViewState._kWordSpacing, v),
+                        ),
+                        slider(
+                          l.readerIndent,
+                          pxLabel,
+                          draft.indent,
+                          -0.05,
+                          3,
+                          61,
+                          (v) => draft.indent = v,
+                          (v) => spacing(EbookReaderViewState._kIndent, v),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            l.readerHyphenation,
+                            style: tt.bodyMedium,
                           ),
-                          slider(
-                            l.readerWordSpacing,
-                            emLabel,
-                            draft.wordSpacing,
-                            -0.05,
-                            1,
-                            21,
-                            (v) => draft.wordSpacing = v,
-                            (v) =>
-                                spacing(EbookReaderViewState._kWordSpacing, v),
-                          ),
-                          slider(
-                            l.readerIndent,
-                            emLabel,
-                            draft.indent,
-                            -0.05,
-                            3,
-                            61,
-                            (v) => draft.indent = v,
-                            (v) => spacing(EbookReaderViewState._kIndent, v),
-                          ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(l.readerHyphenation),
-                            value: _hyphenation,
-                            onChanged: (value) {
-                              _refreshReader(() => _hyphenation = value);
-                              _applySettings();
-                              unawaited(
-                                _saveAppearance(
-                                  EbookReaderViewState._kHyphenation,
-                                  value,
-                                ),
-                              );
-                              setSheetState(() {});
-                            },
-                          ),
-                        ],
-                      ),
-                      _publisherStyling.switchTile(tt, cs, (value) async {
-                        await _updatePublisherStyling(value);
-                        if (ctx.mounted) setSheetState(() {});
-                      }),
-                    ],
-                  ),
+                          value: _hyphenation,
+                          onChanged: (value) {
+                            _refreshReader(() => _hyphenation = value);
+                            _applySettings();
+                            unawaited(
+                              _saveAppearance(
+                                EbookReaderViewState._kHyphenation,
+                                value,
+                              ),
+                            );
+                            setSheetState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                    _publisherStyling.switchTile(tt, cs, (value) async {
+                      await _updatePublisherStyling(value);
+                      if (ctx.mounted) setSheetState(() {});
+                    }),
+                  ]),
                 ],
 
                 if (_settingsTab == 1) ...[
@@ -765,42 +792,6 @@ extension _EbookReaderSettings on EbookReaderViewState {
                           setSheetState(() {});
                         },
                       ),
-                      section(l.readerPageTurn),
-                      _readerSettingChoices<String>(
-                        colors: cs,
-                        selected: _turnStyle,
-                        choices: [
-                          (
-                            'none',
-                            l.readerPageTurnNone,
-                            const Icon(Icons.bolt_outlined),
-                          ),
-                          (
-                            'slide',
-                            l.readerPageTurnSlide,
-                            const Icon(Icons.swap_horiz),
-                          ),
-                          (
-                            'curl',
-                            l.readerPageTurnCurl,
-                            const Icon(Icons.note_outlined),
-                          ),
-                          (
-                            'flip',
-                            'Flip',
-                            const Icon(Icons.auto_stories_outlined),
-                          ),
-                          (
-                            'ripple',
-                            l.readerPageTurnRipple,
-                            const Icon(Icons.waves),
-                          ),
-                        ],
-                        onSelected: (value) {
-                          _updateTurnStyle(value);
-                          setSheetState(() {});
-                        },
-                      ),
                     ],
                   ],
                   if (_sentenceMode) ...[
@@ -888,6 +879,16 @@ extension _EbookReaderSettings on EbookReaderViewState {
                     _word.settings(
                       context: ctx,
                       section: section,
+                      segments: (options, selected, onPick) =>
+                          _readerSettingChoices<String>(
+                            colors: cs,
+                            selected: selected,
+                            choices: [
+                              for (final e in options.entries)
+                                (e.key, e.value, null),
+                            ],
+                            onSelected: onPick,
+                          ),
                       pageBg: _resolvePalette(ctx).bgColor,
                       pageFg: _resolvePalette(ctx).fgColor,
                       themes: [
@@ -1177,8 +1178,18 @@ extension _EbookReaderSettings on EbookReaderViewState {
                       color: cs.surface,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
-                        child: buildPreview(
-                          (constraints.maxHeight * .34).clamp(110.0, 210.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.readerPreview,
+                              style: _readerSectionStyle(readerTheme),
+                            ),
+                            const SizedBox(height: 8),
+                            buildPreview(
+                              (constraints.maxHeight * .26).clamp(100.0, 150.0),
+                            ),
+                          ],
                         ),
                       ),
                     );
@@ -1739,9 +1750,27 @@ extension _EbookReaderSettings on EbookReaderViewState {
     return (
       sentences: sentences.isEmpty
           ? [l.readerPreviewFirst, l.readerPreviewSecond]
-          : sentences,
+          : [
+              for (final (i, text) in sentences.indexed)
+                _previewClip(text, fromEnd: i == 0 && sentences.length > 1),
+            ],
       language: language,
     );
+  }
+
+  /// Keeps the preview to two short paragraphs. The first one already opens
+  /// with an ellipsis, so it keeps its end; the second keeps its start.
+  static String _previewClip(String text, {required bool fromEnd}) {
+    const limit = 70;
+    if (text.length <= limit) return text;
+    if (fromEnd) {
+      final cut = text.substring(text.length - limit);
+      final space = cut.indexOf(' ');
+      return space < 0 ? cut : cut.substring(space + 1);
+    }
+    final cut = text.substring(0, limit);
+    final space = cut.lastIndexOf(' ');
+    return '${space < 0 ? cut : cut.substring(0, space)}…';
   }
 
   Future<({String family, String css})?> _readPublisherPreviewFont() async {
@@ -1805,18 +1834,26 @@ class _ReaderSettingsSlider extends StatelessWidget {
       onCommit(next);
     }
 
+    // The label and value sit over the track's two ends, so every row's text
+    // lines up with its slider.
+    const button = 48.0, inset = 2.0;
+    final buttonConstraints = BoxConstraints.tight(const Size.square(button));
     return Column(
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
-            const SizedBox(width: 8),
-            Text(formatValue(value), style: theme.textTheme.bodySmall),
-          ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: button + inset),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+              const SizedBox(width: 8),
+              Text(formatValue(value), style: theme.textTheme.bodySmall),
+            ],
+          ),
         ),
         Row(
           children: [
             IconButton(
+              constraints: buttonConstraints,
               tooltip: l.readerDecrease(label),
               onPressed: current <= minimum ? null : () => nudge(-1),
               icon: const Icon(Icons.remove),
@@ -1825,6 +1862,7 @@ class _ReaderSettingsSlider extends StatelessWidget {
               child: SliderTheme(
                 data: theme.sliderTheme.copyWith(
                   trackHeight: 3,
+                  padding: const EdgeInsets.symmetric(horizontal: inset),
                   thumbShape: const _ReaderSliderThumb(),
                   tickMarkShape: SliderTickMarkShape.noTickMark,
                 ),
@@ -1841,6 +1879,7 @@ class _ReaderSettingsSlider extends StatelessWidget {
               ),
             ),
             IconButton(
+              constraints: buttonConstraints,
               tooltip: l.readerIncrease(label),
               onPressed: current >= maximum ? null : () => nudge(1),
               icon: const Icon(Icons.add),
@@ -2836,6 +2875,7 @@ extension _ReaderSettingsLabels on AppLocalizations {
   String get readerColorBlue => 'Blue';
   String get readerColorCyan => 'Cyan';
   String get readerColorGreen => 'Green';
+  String get readerPreview => 'Preview';
   String get readerPreviewFirst =>
       'Somewhere behind the glass, a radio was playing.';
   String get readerPreviewSecond => 'She took the long way down to the pier.';
