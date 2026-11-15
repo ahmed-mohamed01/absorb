@@ -32,6 +32,14 @@ class _Server {
           listening = [];
           return http.Response('{}', 200, headers: {'content-type': 'application/json'});
         }
+        if (req.method == 'GET' && req.url.path.endsWith('/books/1')) {
+          return http.Response(
+              jsonEncode({'id': 1, 'title': 'Anathem', 'libraryId': 3, 'authors': [{'id': 1, 'name': 'Neal Stephenson'}], 'files': []}),
+              200, headers: {'content-type': 'application/json'});
+        }
+        if (req.method == 'GET' && req.url.path.endsWith('/books/1/progress')) {
+          return http.Response('[]', 200, headers: {'content-type': 'application/json'});
+        }
         if (req.url.path.endsWith('/read-aloud-jobs/j1')) {
           return http.Response(
               jsonEncode({'id': 'j1', 'bookId': 1, 'status': 'processing', 'progress': 40}), 200,
@@ -66,6 +74,42 @@ void main() {
       final after = await a.getPersonalizedView(BookOrbitApiService.dashboardLibraryId, shelves: ['continue-listening'], limit: 5);
       expect(after, isEmpty);
       expect(s.hits['GET /api/v1/dashboard/scrollers/continue-listening'], 2);
+    });
+  });
+
+  group('a book sheet opening', () {
+    test('getting ready and opening read the book once', () async {
+      final s = _Server();
+      final a = api(s);
+      // Tapped: the sheet's reads start at once...
+      forkWarmBookSheet(a, '1');
+      // ...the sync data reads the book while the sheet gets ready...
+      await a.positionSyncBookInfo(1);
+      await a.positionSyncProgress(1);
+      // ...and the sheet's own load, a moment later, takes the same answers.
+      final item = await a.getLibraryItem('1');
+      expect((item!['media'] as Map)['metadata']['title'], 'Anathem');
+      expect(s.hits['GET /api/v1/books/1'], 1);
+      expect(s.hits['GET /api/v1/books/1/progress'], 1);
+    });
+
+    test('a write in between makes the next read ask again', () async {
+      final s = _Server();
+      final a = api(s);
+      forkWarmBookSheet(a, '1');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(await a.setReadStatus('1', 'read'), isTrue);
+      await a.getLibraryItem('1');
+      expect(s.hits['GET /api/v1/books/1'], 2);
+    });
+
+    test('watchlist and Book Dock books start nothing', () async {
+      final s = _Server();
+      final a = api(s);
+      forkWarmBookSheet(a, 'watch-1');
+      forkWarmBookSheet(a, 'dock-1');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(s.hits, isEmpty);
     });
   });
 

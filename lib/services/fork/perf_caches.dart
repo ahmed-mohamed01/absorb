@@ -81,8 +81,9 @@ class MissMemo<K> {
 }
 
 /// Responses started ahead of the reads that will want them. Each is handed
-/// to the first [take] of its key and then forgotten (one-shot), and ignored
-/// once older than [ttl], so a read made after a write can never be served
+/// to every [take] of its key until it is older than [ttl], so the reads a
+/// book's sheet makes from several places share one request. The owner
+/// [clear]s it on every write, so a read made after a write is never served
 /// from before it. The keys started for one owner are dropped together.
 class WarmResponses<K> {
   WarmResponses(this.ttl, {DateTime Function()? now}) : _now = now ?? DateTime.now;
@@ -104,18 +105,28 @@ class WarmResponses<K> {
     return value;
   }
 
-  /// Takes the warm response for [key], once, or null when there is none
-  /// young enough.
+  /// The warm response for [key], or null when there is none young enough.
   Future<Object?>? take(K key) {
-    final hit = _byKey.remove(key);
-    if (hit == null || _now().difference(hit.at) >= ttl) return null;
+    final hit = _byKey[key];
+    if (hit == null) return null;
+    if (_now().difference(hit.at) >= ttl) {
+      _byKey.remove(key);
+      return null;
+    }
     return hit.value;
   }
 
-  void drop(String owner) {
-    for (final k in _byOwner.remove(owner) ?? const []) {
-      _byKey.remove(k);
-    }
+  /// Forgets [owner]'s keys, or only those started at least [olderThan] ago.
+  void drop(String owner, {Duration? olderThan}) {
+    final keys = _byOwner[owner];
+    if (keys == null) return;
+    keys.removeWhere((k) {
+      final hit = _byKey[k];
+      final old = hit == null || olderThan == null || _now().difference(hit.at) >= olderThan;
+      if (old) _byKey.remove(k);
+      return old;
+    });
+    if (keys.isEmpty) _byOwner.remove(owner);
   }
 
   void clear() {

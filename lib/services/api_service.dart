@@ -33,6 +33,7 @@ import '../utils/percent_escapes.dart';
 import 'fork/position_sync_chain.dart';
 import 'fork/watchlist_info.dart';
 import 'fork/perf_caches.dart';
+import 'fork/connection_warmer.dart';
 import 'fork/dashboard_widgets_model.dart';
 import 'fork/account_zone.dart';
 import 'fork/open_routes_model.dart';
@@ -343,7 +344,7 @@ class ApiService {
         _refreshToken = refreshToken,
         _isLegacyToken = isLegacyToken,
         _refreshRetryDelay = refreshRetryDelay,
-        _httpClient = httpClient ?? _forkSharedHttpClient {
+        _httpClient = _forkWatch(httpClient) ?? _forkSharedHttpClient {
     _loadCachedServerVersion(baseUrl);
   }
 

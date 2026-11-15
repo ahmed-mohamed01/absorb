@@ -53,6 +53,7 @@ import 'services/fork/fork_settings.dart';
 import 'services/fork/unattended_listening.dart';
 import 'services/fork/cover_memory.dart';
 import 'services/fork/cover_cache.dart';
+import 'services/fork/connection_warmer.dart';
 import 'widgets/fork/back_gesture.dart';
 import 'services/fork/theme/theme_store.dart'; // Fork
 import 'widgets/fork/theme/theme_reveal.dart'; // Fork
@@ -222,6 +223,7 @@ void main() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   ReadListenSync.instance.start();
   ForkAttention.instance.start(); // Fork
+  ForkConnectionWarmer.start(); // Fork
   CoverCache.useEverywhere(); // Fork
   WindowsMediaControls.instance.start();
   BookOrbitApiService.placeReadingSpot = NarrationService.readingSpotSeconds;

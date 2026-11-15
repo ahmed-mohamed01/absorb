@@ -119,9 +119,17 @@ class CoverFlightTarget extends StatefulWidget {
   State<CoverFlightTarget> createState() => _CoverFlightTargetState();
 }
 
-class _CoverFlightTargetState extends State<CoverFlightTarget> {
+class _CoverFlightTargetState extends State<CoverFlightTarget> with SingleTickerProviderStateMixin {
   _CoverFlightSourceState? _source;
   Animation<double>? _route;
+
+  /// What the flying cover follows: the sheet's slide, or, for a cover built
+  /// once the sheet was already on its way, a clock of its own.
+  Animation<double>? _flightOf;
+  AnimationController? _clock;
+
+  /// Built too late to ride the sheet's slide.
+  bool _late = false;
   OverlayEntry? _entry;
   bool _hidden = false;
   bool _decided = false;
@@ -130,6 +138,9 @@ class _CoverFlightTargetState extends State<CoverFlightTarget> {
   /// mid-flight doesn't take the flying cover with it.
   Rect? _lastFrom;
   double _fromRadius = 0;
+
+  /// Where this cover was when the flight landed on it.
+  Rect? _landedAt;
   bool _endScheduled = false;
 
   @override
@@ -144,11 +155,17 @@ class _CoverFlightTargetState extends State<CoverFlightTarget> {
     if (_decided) return;
     _decided = true;
     if (_source == null) return;
-    // A cover built once the sheet is well on its way would have to appear
-    // mid-air, so it just shows in place, and is never hidden at all.
-    if (!_canFly(ModalRoute.of(context)?.animation)) {
-      _source = null;
-      return;
+    // A cover built once the sheet is well on its way can't ride its slide.
+    // A book not loaded yet opens on its skeleton, and its cover is only
+    // built once the page arrives, with the sheet up or nearly so; it then
+    // flies on its own clock instead, so the first open of a book flies too.
+    final route = ModalRoute.of(context)?.animation;
+    if (!_canFly(route)) {
+      if (!_canFlyLate(route)) {
+        _source = null;
+        return;
+      }
+      _late = true;
     }
     // Hidden from the first frame; the flight starts once this has a place.
     _hidden = true;
@@ -158,19 +175,30 @@ class _CoverFlightTargetState extends State<CoverFlightTarget> {
   static bool _canFly(Animation<double>? route) =>
       route != null && route.status == AnimationStatus.forward && route.value <= 0.15;
 
+  static bool _canFlyLate(Animation<double>? route) =>
+      route != null && (route.status == AnimationStatus.forward || route.status == AnimationStatus.completed);
+
   void _start() {
     if (!mounted) return;
     final route = ModalRoute.of(context)?.animation;
     final source = _source;
     final from = source != null && source.shows(widget.itemId) ? source.rect : null;
     final to = _globalRect(context);
-    if (route == null || from == null || to == null || !_canFly(route)) {
+    if (route == null || from == null || to == null || !(_late ? _canFlyLate(route) : _canFly(route))) {
       _land();
       return;
     }
     _lastFrom = from;
     _fromRadius = source!.widget.borderRadius;
     _route = route..addStatusListener(_onStatus);
+    if (_late) {
+      _clock = AnimationController(vsync: this, duration: Motion.long)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) _land();
+        })
+        ..forward();
+    }
+    _flightOf = _clock ?? route;
     CoverFlight.inAir.value = widget.itemId;
     final flying = _source!.widget.flying;
     _entry = OverlayEntry(
@@ -179,7 +207,7 @@ class _CoverFlightTargetState extends State<CoverFlightTarget> {
           valueListenable: CoverFlight.inAir,
           builder: (_, inAir, __) => inAir != widget.itemId
               ? const SizedBox.shrink()
-              : AnimatedBuilder(animation: route, builder: (context, _) => _flight(context, route, flying)),
+              : AnimatedBuilder(animation: _flightOf!, builder: (context, _) => _flight(context, _flightOf!, flying)),
         ),
       ),
     );
@@ -189,10 +217,29 @@ class _CoverFlightTargetState extends State<CoverFlightTarget> {
   void _onStatus(AnimationStatus status) {
     switch (status) {
       case AnimationStatus.completed:
-        _land();
+        // A cover on its own clock lands when that runs out.
+        if (_clock?.isAnimating ?? false) {
+          _landedAt = mounted ? _globalRect(context) : null;
+        } else {
+          _land();
+        }
       case AnimationStatus.reverse:
-        // Closing: fly back to the tile if it's still there to fly to.
-        if (_source?.shows(widget.itemId) == true && _entry != null) {
+        // Closing: fly back to the tile if it's still there to fly to, and
+        // only from a sheet still in place. A sheet swiped down is already
+        // off the screen with its cover, which would then shoot back up from
+        // the bottom; the tile is in view all along, so nothing needs to fly.
+        // The book sheet is dragged down by its own sheet, not its route,
+        // which only starts closing once the sheet is nearly gone, so where
+        // the cover is now says whether it is in place.
+        final now = mounted ? _globalRect(context) : null;
+        final landed = _landedAt;
+        final settled = (_route?.value ?? 0) > 0.95 &&
+            now != null &&
+            landed != null &&
+            (now.center - landed.center).distance < 24;
+        _clock?.stop();
+        if (settled && _source?.shows(widget.itemId) == true && _entry != null) {
+          _flightOf = _route;
           setState(() => _hidden = true);
           CoverFlight.inAir.value = widget.itemId;
         } else {
@@ -207,13 +254,16 @@ class _CoverFlightTargetState extends State<CoverFlightTarget> {
 
   /// The flying cover is over this one: show this one instead.
   void _land() {
+    if (mounted && _route?.status == AnimationStatus.completed) _landedAt = _globalRect(context);
     if (CoverFlight.inAir.value == widget.itemId) CoverFlight.inAir.value = null;
-    if (mounted && _hidden) setState(() => _hidden = false);
+    if (mounted && _hidden && !_disposing) setState(() => _hidden = false);
   }
 
   void _end() {
     _route?.removeStatusListener(_onStatus);
     _route = null;
+    _clock?.dispose();
+    _clock = null;
     _land();
     _entry?.remove();
     _entry?.dispose();
@@ -276,8 +326,11 @@ class _CoverFlightTargetState extends State<CoverFlightTarget> {
     WidgetsBinding.instance.scheduleFrame();
   }
 
+  bool _disposing = false;
+
   @override
   void dispose() {
+    _disposing = true;
     _end();
     super.dispose();
   }

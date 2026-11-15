@@ -397,7 +397,7 @@ class _GridBookTileState extends State<GridBookTile> {
             cacheWidth: decodeWidth,
             errorBuilder: (_, __, ___) => placeholder);
       }
-      return CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: coverUrl, fit: BoxFit.cover,
+      return CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: coverUrl, cacheKey: CoverCache.keyFor(coverUrl), fit: BoxFit.cover,
           httpHeaders: headers, memCacheWidth: decodeWidth,
           fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
           placeholder: (_, __) => const ForkLoadingCover(),
@@ -418,12 +418,12 @@ class _GridBookTileState extends State<GridBookTile> {
       ]);
     }
     return Stack(fit: StackFit.expand, children: [
-      CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: coverUrl, fit: BoxFit.cover,
+      CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: coverUrl, cacheKey: CoverCache.keyFor(coverUrl), fit: BoxFit.cover,
           httpHeaders: headers, memCacheWidth: 32,
           fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
           errorWidget: (_, __, ___) => const SizedBox.shrink()),
       Container(color: Colors.black.withValues(alpha: 0.15)),
-      CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: coverUrl, fit: BoxFit.contain,
+      CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: coverUrl, cacheKey: CoverCache.keyFor(coverUrl), fit: BoxFit.contain,
           httpHeaders: headers, memCacheWidth: decodeWidth,
           fadeInDuration: Duration.zero, fadeOutDuration: Duration.zero,
           placeholder: (_, __) => const ForkLoadingCover(),
@@ -571,7 +571,7 @@ class _StackedCovers extends StatelessWidget {
           cacheWidth: decodeWidth,
           errorBuilder: (_, __, ___) => _placeholder());
     }
-    return CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: url, fit: BoxFit.cover,
+    return CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: url, cacheKey: CoverCache.keyFor(url), fit: BoxFit.cover,
         httpHeaders: mediaHeaders, memCacheWidth: decodeWidth,
         // No fade: a fading cover redraws its tile through an extra layer
         // every frame for over a second, on every cover a fling brings in.
@@ -1007,7 +1007,7 @@ class GridAuthorTile extends StatelessWidget {
                   child: imageUrl != null
                       ? ClipOval(
                           child: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance,
-                            imageUrl: imageUrl,
+                            imageUrl: imageUrl, cacheKey: CoverCache.keyFor(imageUrl),
                             fit: BoxFit.cover,
                             httpHeaders: headers,
                             memCacheWidth: coverGridDecodeWidth(context),
