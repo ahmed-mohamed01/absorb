@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:fork_assets/fork_assets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../main.dart' show applyThemeMode, themeNotifier;
@@ -518,8 +519,8 @@ class ForkTheme {
 
   /// BookOrbit's type: Inter for text, Fraunces for titles and headings.
   static TextTheme _bookOrbitType(TextTheme base) {
-    final t = base.apply(fontFamily: 'Inter');
-    TextStyle? serif(TextStyle? s) => s?.copyWith(fontFamily: 'Fraunces', fontWeight: FontWeight.w600);
+    final t = base.apply(fontFamily: forkInterFont);
+    TextStyle? serif(TextStyle? s) => s?.copyWith(fontFamily: forkFrauncesFont, fontWeight: FontWeight.w600);
     return t.copyWith(
       displayLarge: serif(t.displayLarge),
       displayMedium: serif(t.displayMedium),
@@ -531,7 +532,10 @@ class ForkTheme {
   }
 
   /// The heading face of the active style, for screens that set it by hand.
-  static String? get headingFont => absorbLook || prefs.isNostalgia ? null : 'Fraunces';
+  static String? get headingFont => absorbLook || prefs.isNostalgia ? null : forkFrauncesFont;
+
+  /// The book sheet's serif heading face when the style sets none.
+  static const serifFont = forkSourceSerifFont;
 }
 
 /// Keeps the theme and the account's BookOrbit theme in step: the account's

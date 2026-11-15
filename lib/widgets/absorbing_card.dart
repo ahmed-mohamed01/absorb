@@ -24,6 +24,8 @@ import 'card_edge_progress_bar.dart';
 import 'card_progress_bar.dart';
 import 'card_playback_controls.dart';
 import 'card_buttons.dart';
+import 'fork/player_widget_flags.dart'; // Fork
+import 'fork/player_route.dart'; // Fork
 import '../services/chromecast_service.dart';
 import 'expanded_card.dart';
 import '../main.dart' show colorSourceNotifier, useColorEverywhereNotifier, manualSeedNotifier, manualColorScheme;
@@ -1221,8 +1223,54 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _makeActions().buildIconRow(accent, tt),
-                          SizedBox(height: compact ? 8 : 16),
+                          if (kForkIconBar) ...[ // Fork
+                          _makeActions().buildIconRow(accent, tt), // Fork
+                          SizedBox(height: compact ? 8 : 16), // Fork
+                          // ignore: dead_code
+                          ] else ...[ // Fork
+                          ..._buildButtonGrid(
+                            accent,
+                            tt,
+                            showAll: desktopPresentation,
+                          ),
+                          if (!desktopPresentation && !_moreInline) ...[
+                          const SizedBox(height: 6),
+                          Center(
+                            child: ListenableBuilder(
+                              listenable: ChromecastService(),
+                              builder: (context, _) {
+                                final castActive = ChromecastService().isCasting && !_buttonOrder.take(_visibleButtonCount).contains('cast');
+                                return Pressable(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => _showMoreMenu(context, accent, tt),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: castActive ? accent.withValues(alpha: 0.15) : cs.onSurface.withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: castActive
+                                          ? [
+                                              Icon(Icons.cast_connected_rounded, size: 18, color: accent),
+                                              const SizedBox(width: 4),
+                                              Text(l.casting, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: accent)),
+                                            ]
+                                          : [
+                                              Icon(Icons.more_horiz_rounded, size: 18, color: cs.onSurface.withValues(alpha: 0.54)),
+                                              const SizedBox(width: 4),
+                                              Text(l.more, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: cs.onSurface.withValues(alpha: 0.54))),
+                                            ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          ],
+                          SizedBox(height: compact ? 4 : 8),
+                          ], // Fork
                         ],
                       ),
                     ),
@@ -1509,7 +1557,7 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
     if (isDesktopWorkspace(context)) return;
     AppShell.setExpandedOpen(true);
     Navigator.of(context, rootNavigator: true).push(
-      ExpandedCardRoute(
+      ForkExpandedCardRoute( // Fork: the fork's player motion
         child: ExpandedCard(
           item: widget.item,
           player: widget.player,
@@ -1600,6 +1648,19 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
     onReadAlongTap: _openReadAlong,
     onManageQueue: onManageQueue,
   );
+
+  // ignore: unused_element
+  int get _visibleButtonCount => _buttonVisibleCount;
+
+  // ignore: unused_element
+  List<Widget> _buildButtonGrid(
+    Color accent,
+    TextTheme tt, {
+    bool showAll = false,
+  }) => _makeActions().buildButtonGrid(accent, tt, showAll: showAll);
+
+  // ignore: unused_element
+  void _showMoreMenu(BuildContext context, Color accent, TextTheme tt) => _makeActions().showMoreMenu(accent, tt);
 
   /// Bumped when what [buildHeaderPill] shows may have changed, so the Now
   /// Playing header (outside this card) rebuilds.

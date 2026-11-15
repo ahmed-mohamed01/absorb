@@ -9,6 +9,9 @@ import '../../providers/library_provider.dart';
 import '../../services/audio_player_service.dart';
 import '../../utils/app_platform.dart';
 
+// The shell reaches the player's route through this file, its one fork import.
+export 'player_route.dart' show ForkExpandedCardRoute;
+
 /// How far a page's floating switcher (Library's tabs, Stats' media pill)
 /// sits above where upstream put it, to clear the player button that rises
 /// above the nav bar on phones.

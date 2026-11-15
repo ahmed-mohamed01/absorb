@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
     show ImageRenderMethodForWeb;
 import '../utils/cover_accent.dart';
+import '../widgets/absorbing_shared.dart';
 import '../providers/auth_provider.dart';
 import '../providers/library_provider.dart';
 import '../services/api_service.dart';
@@ -22,12 +23,12 @@ import '../widgets/narration_download_dialog.dart';
 import '../widgets/home_section.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/library_picker_sheet.dart';
-import '../widgets/fork/library_icon.dart';
-import '../widgets/fork/dashboard_home.dart';
-import '../widgets/fork/dashboard_widgets.dart';
-import '../widgets/fork/home_edit.dart';
-import '../widgets/fork/home_menu.dart';
-import '../widgets/fork/shelf_cover_frames.dart';
+import '../widgets/fork/library_icon.dart'; // Fork
+import '../widgets/fork/dashboard_home.dart'; // Fork
+import '../widgets/fork/dashboard_widgets.dart'; // Fork
+import '../widgets/fork/home_edit.dart'; // Fork
+import '../widgets/fork/home_menu.dart'; // Fork
+import '../widgets/fork/shelf_cover_frames.dart'; // Fork
 import '../widgets/shimmer.dart';
 import '../widgets/book_detail_sheet.dart';
 import '../widgets/card_buttons.dart';
@@ -51,6 +52,8 @@ import '../utils/desktop_workspace.dart';
 import '../utils/duration_format.dart';
 import '../utils/app_platform.dart';
 import '../utils/media_card_gesture_policy.dart';
+
+part 'fork/home_screen_fork.dart'; // Fork
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -375,21 +378,19 @@ class HomeScreenState extends State<HomeScreen>
     required bool reading,
     required bool selectionAvailable,
   }) {
+    if (_kForkHomeLayout) return _forkHeroShelf(lib: lib, title: title, icon: icon, items: items, reading: reading, selectionAvailable: selectionAvailable); // Fork
+    // ignore: dead_code
     if (items.isEmpty) return const <Widget>[];
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final desktop = isDesktopWorkspace(context);
     final desktopCardWidth = 180 * (_bookshelfCoverSize / 120);
-    final heading = forkShelfHeading(context, dashboard: lib.homeDashboard); // Fork: bigger on the Dashboard
-    // Fork: on the Dashboard the cards' covers are the Library grid's.
-    final covers = lib.homeDashboard && !desktop ? ForkDashboardCovers.of(context, items, _rectangleCovers ? forkPortraitFrame : 1.0) : null;
     Widget card(Map<String, dynamic> item) => RepaintBoundary(
       child: _ContinueListeningCard(
         item: item,
         lib: lib,
         player: _player,
         rectangleCovers: _rectangleCovers,
-        covers: covers,
         desktopWidth: desktop ? desktopCardWidth : 180,
         reading: reading,
         tapOpensDetails: _cardsOpenDetails,
@@ -414,25 +415,20 @@ class HomeScreenState extends State<HomeScreen>
                   icon: icon,
                   entities: items,
                   coverAspectRatio: _rectangleCovers ? 2 / 3 : 1.0,
-                  showSubtitles: _showSubtitles, // Fork
                 ),
           behavior: HitTestBehavior.opaque,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
             child: Row(
               children: [
-                Icon(icon, size: heading?.iconSize ?? 16, color: heading?.iconColor ?? cs.primary.withValues(alpha: 0.7)),
+                Icon(icon, size: 16, color: cs.primary.withValues(alpha: 0.7)),
                 const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: heading?.style ?? tt.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: cs.onSurface.withValues(alpha: 0.8),
-                      letterSpacing: 0.3,
-                    ),
+                Text(
+                  title,
+                  style: tt.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurface.withValues(alpha: 0.8),
+                    letterSpacing: 0.3,
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -441,15 +437,13 @@ class HomeScreenState extends State<HomeScreen>
                   size: 16,
                   color: cs.onSurfaceVariant.withValues(alpha: 0.4),
                 ),
-                if (heading == null) ...[ // Fork: the Dashboard heading has no hairline, so the title keeps its width
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Container(
-                      height: 0.5,
-                      color: cs.outlineVariant.withValues(alpha: 0.2),
-                    ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Container(
+                    height: 0.5,
+                    color: cs.outlineVariant.withValues(alpha: 0.2),
                   ),
-                ],
+                ),
               ],
             ),
           ),
@@ -468,7 +462,7 @@ class HomeScreenState extends State<HomeScreen>
           child: SizedBox(
             // Taller row when 2:3 covers are on; the card's
             // cover alone is ~225 with rectangle covers.
-            height: covers?.heroRowHeight(MediaQuery.textScalerOf(context)) ??
+            height:
                 (_rectangleCovers ? 320 : 250) *
                 (desktop ? _desktopShelfScale : 1.0),
             child: desktop
@@ -646,8 +640,11 @@ class HomeScreenState extends State<HomeScreen>
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      ForkLibraryIcon(
-                                        library: lib.selectedLibrary,
+                                      if (_kForkHomeLayout) ForkLibraryIcon(library: lib.selectedLibrary, size: 18, color: cs.onSurfaceVariant) else // Fork
+                                      Icon(
+                                        lib.isPodcastLibrary
+                                            ? Icons.podcasts_rounded
+                                            : Icons.auto_stories_rounded,
                                         size: 18,
                                         color: cs.onSurfaceVariant,
                                       ),
@@ -757,7 +754,7 @@ class HomeScreenState extends State<HomeScreen>
                   ),
 
                   if (lib.homeDashboard && !lib.isOffline)
-                    SliverToBoxAdapter(child: ForkDashboardWidgetStrip(refreshTick: _dashboardRefreshTick, onOpenBook: (id) => showBookDetailSheet(context, id), onOpenPlayer: AppShell.goToAbsorbingGlobal, onOpenStats: AppShell.openStatsGlobal, coverUrl: (id) => lib.getCoverUrl(id, width: 120))),
+                    SliverToBoxAdapter(child: ForkDashboardWidgetStrip(refreshTick: _dashboardRefreshTick, onOpenBook: (id) => showBookDetailSheet(context, id), onOpenPlayer: AppShell.goToAbsorbingGlobal, onOpenStats: AppShell.openStatsGlobal, coverUrl: (id) => lib.getCoverUrl(id, width: 120))), // Fork
 
                   // (Continue Listening is now rendered in the generic sections loop below)
 
@@ -858,7 +855,7 @@ class HomeScreenState extends State<HomeScreen>
                       if (id == 'continue-listening') {
                         return _heroShelf(
                           lib: lib,
-                          title: forkSectionLabel(serverLabels, section['label'] as String?, l.continueListening),
+                          title: forkSectionLabel(serverLabels, section['label'] as String?, l.continueListening), // Fork
                           icon: Icons.play_circle_outline_rounded,
                           items: _cachedClItems ?? const [],
                           reading: false,
@@ -868,7 +865,7 @@ class HomeScreenState extends State<HomeScreen>
                       if (id == 'continue-reading') {
                         return _heroShelf(
                           lib: lib,
-                          title: forkSectionLabel(serverLabels, section['label'] as String?, sectionLabel(
+                          title: forkSectionLabel(serverLabels, section['label'] as String?, sectionLabel( // Fork
                             id,
                             section['label'] as String?,
                             l,
@@ -883,7 +880,7 @@ class HomeScreenState extends State<HomeScreen>
                         );
                       }
 
-                      final label = forkSectionLabel(serverLabels, section['label'] as String?, sectionLabel(
+                      final label = forkSectionLabel(serverLabels, section['label'] as String?, sectionLabel( // Fork
                         id,
                         section['label'] as String?,
                         l,
@@ -927,7 +924,7 @@ class HomeScreenState extends State<HomeScreen>
                           showSubtitles: _showSubtitles, // Fork
                         );
                       } else {
-                        sectionIcon = _sectionIcons[id] ?? forkSectionIcon(id) ?? Icons.album_outlined;
+                        sectionIcon = _sectionIcons[id] ?? forkSectionIcon(id) ?? Icons.album_outlined; // Fork
                         // Author/series sections don't have book-shaped entities,
                         // so skip the book-oriented SectionDetailSheet for them.
                         if (type != 'authors' && type != 'series') {
@@ -966,7 +963,7 @@ class HomeScreenState extends State<HomeScreen>
                     }),
 
                   if (lib.homeDashboard && !lib.isOffline)
-                    SliverToBoxAdapter(child: ForkDashboardFooter(configured: forkDashboardConfigured(auth.apiService))),
+                    SliverToBoxAdapter(child: ForkDashboardFooter(configured: forkDashboardConfigured(auth.apiService))), // Fork
                   SliverPadding(
                     padding: EdgeInsets.only(bottom: desktop ? 80 : 100),
                   ),
@@ -1144,16 +1141,17 @@ class _ContinueListeningCardState extends State<_ContinueListeningCard> {
     // A book's own frame matches its art too.
     if (widget.rectangleCovers || _bookFrame != null) return image(fit: BoxFit.cover);
 
+    if (_kForkHomeLayout) return _forkSoftPaddedCover(image(fit: BoxFit.cover, decodeWidth: 32), image(fit: BoxFit.contain)); // Fork
+
+    // ignore: dead_code
     // Square mode: tile is 1:1. Most audiobook covers are square and fill it,
-    // but rectangular covers would letterbox - fill the gaps with a soft copy
-    // of the cover. As on the library grid, that copy is a tiny decode
-    // stretched to size rather than a gaussian blur, which was redrawn on
-    // every frame of a scroll along the row.
-    return Stack(fit: StackFit.expand, children: [
-      image(fit: BoxFit.cover, decodeWidth: 32),
-      Container(color: Colors.black.withValues(alpha: 0.15)),
-      image(fit: BoxFit.contain),
-    ]);
+    // but rectangular covers would letterbox - fill the gaps with a blurred
+    // copy of the cover (matches the absorbing card aesthetic). Both image()
+    // calls share the same cached bytes by URL.
+    return BlurPaddedCover(
+      blurChild: image(fit: BoxFit.cover),
+      child: image(fit: BoxFit.contain),
+    );
   }
 
   /// Pull a vivid accent color from the cover. Uses PaletteGenerator instead
@@ -1384,9 +1382,7 @@ class _ContinueListeningCardState extends State<_ContinueListeningCard> {
                 : null,
             borderRadius: BorderRadius.circular(14),
             child: SizedBox(
-              width: isDesktopWorkspace(context)
-                  ? widget.desktopWidth
-                  : covers?.heroCardWidth ?? 150,
+              width: isDesktopWorkspace(context) ? widget.desktopWidth : covers?.heroCardWidth ?? 150, // Fork
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

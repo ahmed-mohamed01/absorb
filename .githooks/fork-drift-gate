@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# During a merge of upstream commits, refuse to finish until every upstream
+# change to code the fork replaces has been reviewed (scripts/fork/drift.py).
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# The installed copies (scripts/fork/install-hooks.sh) work on every branch.
+tools=$(cd "$(dirname "$0")" && pwd)
+[ -f "$tools/drift.py" ] || tools=scripts/fork
+merge_head=$(git rev-parse -q --verify MERGE_HEAD 2>/dev/null)
+if [ -z "$merge_head" ]; then
+  # pre-merge-commit runs before MERGE_HEAD exists; git names the merge here.
+  case "${GIT_REFLOG_ACTION:-}" in
+    merge\ *)
+      for arg in ${GIT_REFLOG_ACTION#merge }; do
+        case "$arg" in -*) continue ;; esac
+        merge_head=$(git rev-parse -q --verify "$arg^{commit}" 2>/dev/null) && break
+      done ;;
+  esac
+fi
+[ -n "$merge_head" ] || exit 0
+git rev-parse -q --verify upstream/main >/dev/null || exit 0
+# Only merges that bring in upstream history.
+git merge-base --is-ancestor "$merge_head" upstream/main 2>/dev/null || exit 0
+
+if ! git diff --quiet -- FORK_NOTES.md; then
+  echo "FORK_NOTES.md has unstaged changes. Stage it (drift rows are read from it) and commit again."
+  exit 1
+fi
+if ! python3 "$tools/drift.py" --target "$merge_head"; then
+  echo
+  echo "Upstream changed code the fork replaces (see above). This merge cannot finish until"
+  echo "each change is ported to the fork replacement or judged not to apply, and the rows"
+  echo "are bumped:  python3 scripts/fork/drift.py --bump <upstream file> --to $merge_head"
+  echo "Then stage FORK_NOTES.md and commit. See AGENTS.md, 'Upstream sync'."
+  exit 1
+fi

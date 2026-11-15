@@ -197,10 +197,7 @@ function loadBook(data, cfi, initialXPath, manager, flow, spread, snap, allowScr
   // iOS hands a touch on the page to this document, not the page's own, so
   // the drag is watched from here too. The two share one drag.
   attachTurnDrag(document);
-  rendition.hooks.content.register(function (contents) {
-    stampReaderFontFace(contents.document);
-    if (!contents.absorbOverridePublisherStyling) markParagraphs(contents);
-  });
+  rendition.hooks.content.register(markParagraphs);
 
   // Absorb patch: scroll mode only moves up and down, down to each chapter's
   // own page, so a drag that drifts sideways can't nudge the text aside.
@@ -2115,22 +2112,8 @@ function setupRenditionBlocking() {
       return originalPrev();
     };
 
-    // A jump, or a question of where the page is, while the next page is
-    // shown for its picture would start from, or answer with, that page.
-    var originalReport = rendition.reportLocation.bind(rendition);
-    rendition.reportLocation = function () {
-      absorbPeekBack();
-      return originalReport();
-    };
-    var originalCurrent = rendition.currentLocation.bind(rendition);
-    rendition.currentLocation = function () {
-      absorbPeekBack();
-      return originalCurrent();
-    };
-
     // Override display() - this is what actually changes the page
     rendition.display = function (cfi) {
-      absorbPeekBack();
       if (hasActiveSelection()) {
         console.log('Blocked display() - selection active, cfi:', cfi);
         if (window.__absorbLogMoves) blindNotify("absorbAutoScrollLog", "display blocked by a selection " + cfi);
@@ -2209,59 +2192,10 @@ function next() {
     return;
   }
   if (rendition) {
-    absorbPeekBack();
     finishTurnSlide();
     turnAnimate = true;
     rendition.next();
   }
-}
-
-// Absorb patch: the app pictures the next page ahead of a turn, so the turn
-// can show it at once instead of waiting for the page to turn. With the page
-// covered by a picture of itself, this shows the next page for a moment
-// without turning to it: epub.js is told to ignore the scroll, so nothing is
-// reported or saved, and absorbPeekBack puts the page back. Anything that
-// moves the page or asks where it is puts it back first (see
-// setupRenditionBlocking). Only for a next page that is already laid out, and
-// not for fixed-layout books, whose spreads turn two pages at a time; false
-// otherwise.
-var peekFrom = null;
-var peekTo = null;
-function absorbPeekNext() {
-  var m = rendition && rendition.manager;
-  if (!m || peekFrom !== null || !m.isPaginated || m.settings.axis !== "horizontal" ||
-      m.settings.fullsize || m.settings.direction === "rtl" || scrolledFlow() ||
-      (m.layout && m.layout.name === "pre-paginated") ||
-      hasActiveSelection() || turnSlide) {
-    return false;
-  }
-  var c = m.container;
-  var page = (m.layout && m.layout.delta) || c.clientWidth;
-  if (!page || c.scrollLeft + page + c.clientWidth > c.scrollWidth + 1) return false;
-  peekFrom = c.scrollLeft;
-  m.ignore = true;
-  c.scrollLeft = peekFrom + page;
-  peekTo = c.scrollLeft;
-  return true;
-}
-
-// True while the page is still exactly a page ahead, as absorbPeekNext left
-// it: nothing has put it back or moved it since.
-function absorbPeekHeld() {
-  var m = rendition && rendition.manager;
-  return !!m && peekFrom !== null && Math.abs(m.container.scrollLeft - peekTo) < 1;
-}
-
-function absorbPeekBack() {
-  var m = rendition && rendition.manager;
-  if (!m || peekFrom === null) return;
-  // Back by the page it went ahead, from wherever it is now: epub.js
-  // dropping a chapter on the left moves the scroll without a word.
-  var c = m.container;
-  m.ignore = true;
-  c.scrollLeft = c.scrollLeft - (peekTo - peekFrom);
-  peekFrom = null;
-  peekTo = null;
 }
 
 //move to previous page
@@ -2272,7 +2206,6 @@ function previous() {
     return;
   }
   if (rendition) {
-    absorbPeekBack();
     finishTurnSlide();
     turnAnimate = true;
     rendition.prev();
@@ -2991,6 +2924,13 @@ function blindThemeApply(r) {
       if (o && typeof o.value !== "undefined") r.themes.override(key, o.value, o.priority);
     });
   } catch (e) {}
+  // A downloadable font is an @font-face inside each iframe's own document,
+  // so it has to be stamped into the blind's document too.
+  try {
+    if (window.__absorbApplyFontToDoc) {
+      r.getContents().forEach(function (c) { window.__absorbApplyFontToDoc(c.document); });
+    }
+  } catch (e) {}
 }
 
 // ── Auto-scroll touch handling ──
@@ -3456,9 +3396,9 @@ function autoScrollStart(wpm, eink) {
   window.__absorbBlindRendition = blindRendition;
   try {
     blindRendition.hooks.content.register(function (contents) {
-      stampReaderFontFace(contents.document);
-      if (!contents.absorbOverridePublisherStyling) markParagraphs(contents);
+      if (window.__absorbApplyFontToDoc) window.__absorbApplyFontToDoc(contents.document);
     });
+    blindRendition.hooks.content.register(markParagraphs);
   } catch (e) {}
   // renderTo points book.rendition at whatever it just made - epub.js internals
   // still expect the live one.
@@ -3670,24 +3610,6 @@ function updateTheme(backgroundColor, foregroundColor, customCss, style) {
     blindThemeApply(blindRendition);
     blindRendition.getContents().forEach(applyPublisherOverride);
     blindResolveLineColor();
-  }
-}
-
-function stampReaderFontFace(doc) {
-  let style = doc.getElementById("absorb-fontface");
-  if (!style && readerFontFace) {
-    style = doc.createElement("style");
-    style.id = "absorb-fontface";
-    doc.head.appendChild(style);
-  }
-  if (style && style.textContent !== readerFontFace) style.textContent = readerFontFace;
-}
-
-function applyReaderFontFace(css) {
-  readerFontFace = css;
-  rendition.getContents().forEach(contents => stampReaderFontFace(contents.document));
-  if (blindRendition) {
-    blindRendition.getContents().forEach(contents => stampReaderFontFace(contents.document));
   }
 }
 
@@ -5239,7 +5161,7 @@ window.absorbSentenceView = (function () {
     // a hidden parent; opacity on the parent cannot be overridden below it.
     var viewer = document.getElementById('viewer');
     if (viewer) { viewer.style.opacity = '0'; viewer.style.visibility = 'hidden'; }
-    stampReaderFontFace(document);
+    if (window.__absorbApplyFontToDoc) { try { __absorbApplyFontToDoc(document); } catch (e) {} }
     return box;
   }
   function styled(el, o) {

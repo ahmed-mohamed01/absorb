@@ -43,6 +43,8 @@ import 'fork/metadata_edit_form.dart';
 
 part 'bookorbit_api_service.dart';
 part 'bookorbit_admin_api.dart';
+part 'bookorbit_api_key_api.dart';
+part 'bookorbit_email_api.dart';
 part 'fork/bookorbit_dashboard.dart';
 part 'fork/bookorbit_widgets.dart';
 part 'fork/bookorbit_dashboard_edit.dart';
@@ -57,8 +59,6 @@ part 'fork/bookorbit_metadata_edit.dart';
 part 'fork/bookorbit_finish_once.dart';
 part 'fork/bookorbit_theme_api.dart';
 part 'fork/bookorbit_font_api.dart';
-part 'bookorbit_api_key_api.dart';
-part 'bookorbit_email_api.dart';
 
 /// Outcome of a local-session upsert. [serverTooOld] flags a 404/501 (the
 /// server predates /api/session/local) so the caller can fall back to the

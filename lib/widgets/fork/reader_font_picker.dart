@@ -6,7 +6,7 @@ import 'package:flutter/semantics.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
-import '../../services/reader_font_service.dart';
+import '../../services/fork/reader_font_service.dart';
 import '../adaptive_modal.dart';
 import '../overlay_toast.dart';
 

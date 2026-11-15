@@ -3,7 +3,6 @@ import '../l10n/app_localizations.dart';
 import '../providers/library_provider.dart';
 import '../services/player_settings.dart';
 import 'fork/library_picker.dart';
-import 'fork/watchlist_picker_badge.dart';
 import 'adaptive_modal.dart';
 
 /// Bottom-sheet library switcher shared by the Home/Library headers and the
@@ -92,14 +91,12 @@ Future<void> showLibraryPickerSheet(
                     leading: Icon(
                       library['bookDock'] == true
                           ? Icons.move_to_inbox_rounded
-                          : library['watchlist'] == true
-                          ? Icons.visibility_rounded
                           : mediaType == 'podcast'
                               ? Icons.podcasts_rounded
                               : Icons.auto_stories_rounded,
                       color: isSelected ? cs.primary : cs.onSurfaceVariant,
                     ),
-                    title: watchlistPickerTitle(library, name) ?? Text(name),
+                    title: Text(name),
                     trailing: isSelected
                         ? Icon(Icons.check_circle_rounded, color: cs.primary)
                         : null,

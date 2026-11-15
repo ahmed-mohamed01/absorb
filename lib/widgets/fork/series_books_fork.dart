@@ -200,3 +200,268 @@ Widget _forkRowProgress(ColorScheme cs, double progress) => progress >= 1.0
           valueColor: AlwaysStoppedAnimation(cs.primary)),
       ),
     );
+
+/// The outer scroll view stays independent of download ticks; rows listen.
+const _forkNeverNotifies = _ForkNeverNotifies();
+
+class _ForkNeverNotifies implements Listenable {
+  const _ForkNeverNotifies();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
+const bool _kForkSeriesLayout = true;
+
+extension _ForkSeriesLayout on _SeriesBooksSheetState {
+  Widget _forkCoverStrip(LibraryProvider lib, Color accent, Map<String, dynamic>? nextUp) {
+    // Five covers around the book to carry on with, so book 7 of 12 shows
+    // its neighbours rather than the first five every time.
+    final n = _books.length;
+    final count = n < 5 ? n : 5;
+    final nextAt = nextUp == null ? 0 : _books.indexOf(nextUp);
+    final start = (nextAt - 2).clamp(0, n - count);
+    final covers = _books.sublist(start, start + count);
+    final strip = forkCoverStrip(covers, _forkFrames); // Fork: each cover in its own shape
+    final h = strip.height;
+    final width = strip.width;
+    final nextId = nextUp?['id'] as String?;
+    // Paint order is list order. The covers fan out from the next book:
+    // the ones to its left stack towards it, the ones to its right stack
+    // back towards it, and it goes last so it sits on top of both sides.
+    final nextIdx = covers.indexWhere((b) => b['id'] == nextId);
+    final order = <Map<String, dynamic>>[];
+    if (nextIdx < 0) {
+      order.addAll(covers);
+    } else {
+      order.addAll(covers.sublist(0, nextIdx));
+      order.addAll(covers.sublist(nextIdx + 1).reversed);
+      order.add(covers[nextIdx]);
+    }
+    return SizedBox(
+      height: h + 8,
+      child: Center(
+        child: SizedBox(
+          width: width,
+          child: Stack(children: [
+            for (final book in order)
+              Positioned(
+                left: strip.lefts[covers.indexOf(book)], // Fork
+                top: book['id'] == nextId ? 0 : 6,
+                // The ring is the tile's own background showing around the
+                // clipped cover, so it stays clean at the corners.
+                child: Container(
+                  width: strip.widths[covers.indexOf(book)], // Fork
+                  height: h,
+                  padding: EdgeInsets.all(book['id'] == nextId ? 2 : 1),
+                  decoration: BoxDecoration(
+                    color: book['id'] == nextId ? accent : Colors.black.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 3))],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(book['id'] == nextId ? 8 : 9),
+                    child: _coverImage(lib, book['id'] as String? ?? ''),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _forkBookCard(ColorScheme cs, TextTheme tt, LibraryProvider lib, Map<String, dynamic> book) {
+    final l = AppLocalizations.of(context)!;
+    final bookId = book['id'] as String? ?? '';
+    final media = book['media'] as Map<String, dynamic>? ?? {};
+    final metadata = media['metadata'] as Map<String, dynamic>? ?? {};
+    final bookTitle = metadata['title'] as String? ?? l.unknown;
+    final authorName = metadata['authorName'] as String? ?? '';
+    final sequence = _getSequenceString(book);
+    final duration = _lengthOf(book);
+
+    final isExplicit = PlayerSettings.showExplicitBadge && metadata['explicit'] == true;
+    final progress = lib.getProgress(bookId);
+    final isFinished = lib.getProgressData(bookId)?['isFinished'] == true;
+    final isSkimmed = lib.getProgressData(bookId)?['skimmed'] == true;
+    final isDownloaded =
+        !AppPlatform.lacksPhonePlugins && DownloadService().isDownloaded(bookId);
+    final isDownloading =
+        !AppPlatform.lacksPhonePlugins && DownloadService().isDownloading(bookId);
+    final downloadPct = AppPlatform.lacksPhonePlugins
+        ? 0
+        : (DownloadService().downloadProgress(bookId) * 100)
+            .clamp(0, 100)
+            .round();
+    final coverUrl = lib.getCoverUrl(bookId);
+    final isOnAbsorbing = lib.isOnAbsorbingList(bookId);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SwipeAction(
+        key: ValueKey('absorb-$bookId'),
+        onStartToEnd: isOnAbsorbing || ApiService.isWatchlistItem(bookId)
+            ? null
+            : SwipeActionSpec(
+                icon: Icons.add_circle_outline_rounded,
+                color: cs.primary,
+                onTrigger: () async {
+                  await addToAbsorbingWithPicker(context, bookId,
+                      item: book,
+                      addedToast: Wording.of(context).episodeListAddedToAbsorbing(bookTitle));
+                },
+              ),
+        child: Card(
+          elevation: 0,
+          color: cs.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              if (bookId.isNotEmpty) {
+                if (lib.isPodcastItem(book)) {
+                  EpisodeListSheet.show(context, book);
+                } else {
+                  showBookDetailSheet(context, bookId);
+                }
+              }
+            },
+            borderRadius: BorderRadius.circular(14),
+            child: SizedBox(
+              height: 112,
+              child: Row(children: [
+                ForkShelfCover( // Fork: each book's own shape
+                  frames: _forkFrames, item: book,
+                  child: Stack(children: [
+                    Positioned.fill(
+                      child: coverUrl != null
+                          ? (!AppPlatform.lacksPhonePlugins && coverUrl.startsWith('/')
+                              ? Image.file(File(coverUrl), fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => _placeholder(cs))
+                              : CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+                                  imageUrl: coverUrl, fit: BoxFit.cover,
+                                  httpHeaders: lib.mediaHeaders,
+                                  fadeInDuration: const Duration(milliseconds: 150),
+                                  fadeOutDuration: Duration.zero,
+                                  placeholder: (_, __) => _placeholder(cs),
+                                  errorWidget: (_, __, ___) => _placeholder(cs)))
+                          : _placeholder(cs),
+                    ),
+                    if (sequence != null && sequence.isNotEmpty)
+                      Positioned(top: 4, left: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(6)),
+                          child: Text('#$sequence', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    if (isExplicit)
+                      Positioned(top: 4, right: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(4)),
+                          child: Text(l.seriesBooksExplicitBadge, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                    if (!isDownloaded && isDownloading)
+                      Positioned(top: isExplicit ? 22 : 4, right: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
+                          child: Text('$downloadPct%', style: TextStyle(color: cs.primary, fontSize: 10, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    if (isDownloaded) // Fork: read status sits on the row's right
+                      Positioned(left: 0, right: 0, bottom: 0,
+                        child: CoverStateBadges(isDownloaded: isDownloaded, isFinished: false, isSkimmed: isSkimmed),
+                      ),
+                  ]),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                      if (sequence != null && sequence.isNotEmpty)
+                        Text(l.bookNumber(sequence), style: tt.labelSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600)),
+                      Text(bookTitle, maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600, color: cs.onSurface)),
+                      if (authorName.isNotEmpty && _forkShowAuthor) ...[ // Fork
+                        const SizedBox(height: 2),
+                        Text(authorName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                      ],
+                      if (duration > 0) ...[
+                        const SizedBox(height: 2),
+                        Row(children: [
+                          Text(formatHm(duration), style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                        ]),
+                      ],
+                      if (progress > 0 && !isFinished) _forkRowProgress(cs, progress), // Fork
+                    ]),
+                  ),
+                ),
+                _forkReadStatus(cs, tt, l, progress: progress, isFinished: isFinished, isSkimmed: isSkimmed), // Fork
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _forkBuildBookCard(ColorScheme cs, TextTheme tt, LibraryProvider lib, Map<String, dynamic> book,
+          {bool jumpTarget = true}) =>
+      _asJumpTarget(jumpTarget && book['id'] == _jumpTargetId, ListenableBuilder(
+        // Only the rows show download state, so only they follow downloads.
+        listenable: DownloadService(),
+        builder: (context, _) => _bookCard(cs, tt, lib, book),
+      ));
+
+  double? _forkEstimateOffsetFor(String bookId) {
+    double above = 0;
+    for (final key in [_headerKey, _barKey]) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is RenderBox && box.hasSize) above += box.size.height;
+    }
+    const cardExtent = 120.0; // 112 card + 8 gap
+    const groupHeaderExtent = 68.0;
+    final columns = coverGridCount(context);
+    final gridRowExtent = _forkGridRowExtent(seriesTiles: _collapseSeries && _subSeriesList.isNotEmpty) + 10; // Fork: the grid's own rows
+
+    if (!_collapseSeries) {
+      final index = _books.indexWhere((b) => b['id'] == bookId);
+      if (index < 0) return null;
+      return _gridView
+          ? above + (index ~/ columns) * gridRowExtent
+          : above + index * cardExtent;
+    }
+    final groups = _buildSubSeriesGroups();
+    final standaloneAt = groups.standalone.indexWhere((b) => b['id'] == bookId);
+    if (_gridView) {
+      var index = groups.subSeries.indexWhere((s) => _subSeriesHolds(s, bookId));
+      if (index < 0) {
+        if (standaloneAt < 0) return null;
+        index = groups.subSeries.length + standaloneAt;
+      }
+      return above + (index ~/ columns) * gridRowExtent;
+    }
+    var offset = above;
+    for (final series in groups.subSeries) {
+      final books = series['books'] as List<Map<String, dynamic>>;
+      final at = books.indexWhere((b) => b['id'] == bookId);
+      if (at >= 0) return offset + groupHeaderExtent + at * cardExtent;
+      offset += groupHeaderExtent;
+      if (_expandedSubSeries.contains(series['id'] as String? ?? '')) {
+        offset += books.length * cardExtent;
+      }
+    }
+    return standaloneAt < 0 ? null : offset + standaloneAt * cardExtent;
+  }
+
+  /// Scrolls to the up next book. Far down a long series it is not built yet,
+  /// so this goes to the estimate first and then settles on the real thing.
+}

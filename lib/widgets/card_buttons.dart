@@ -2369,7 +2369,6 @@ class CardActionDelegate {
     );
   }
 
-
   void showNotes(BuildContext ctx, Color accent) {
     NotesSheet.show(ctx, itemId: itemId, itemTitle: title, accent: accent);
   }

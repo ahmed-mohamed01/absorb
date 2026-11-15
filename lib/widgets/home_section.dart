@@ -12,6 +12,7 @@ import 'series_card.dart';
 import 'episode_list_sheet.dart';
 import 'books_sheet_shared.dart' show coverSizeScale;
 import 'fork/dashboard_home.dart';
+import 'fork/home_scroll.dart'; // Fork
 import 'fork/shelf_cover_frames.dart';
 import '../utils/desktop_workspace.dart';
 import '../utils/app_platform.dart';
@@ -146,6 +147,7 @@ class HomeSection extends StatelessWidget {
       final up = upNextIndex(lib, keys);
       if (up != null) startIndex = up - 1;
     }
+
     return Padding(
       padding: const EdgeInsets.only(top: 24),
       child: Column(
@@ -169,15 +171,15 @@ class HomeSection extends StatelessWidget {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: heading?.style ?? tt.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: cs.onSurface.withValues(alpha: 0.8),
-                        letterSpacing: 0.3,
-                      ),
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: heading?.style ?? tt.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: cs.onSurface.withValues(alpha: 0.8),
+                      letterSpacing: 0.3,
                     ),
+                  ),
                   ),
                   if (onTitleTap != null) ...[
                     const SizedBox(width: 4),
@@ -188,13 +190,13 @@ class HomeSection extends StatelessWidget {
                     ),
                   ],
                   if (heading == null) ...[ // Fork: the Dashboard heading has no hairline, so the title keeps its width
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Container(
-                        height: 0.5,
-                        color: cs.outlineVariant.withValues(alpha: 0.2),
-                      ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Container(
+                      height: 0.5,
+                      color: cs.outlineVariant.withValues(alpha: 0.2),
                     ),
+                  ),
                   ],
                 ],
               ),
@@ -277,7 +279,9 @@ class HomeSection extends StatelessWidget {
                     showProgress: isContinueListening,
                     showSubtitle: subtitleLine,
                     isWide: isContinueListening,
-                    coverAspectRatio: isContinueListening ? 1.0 : itemRatio,
+                    coverAspectRatio: isContinueListening
+                        ? 1.0
+                        : itemRatio, // Fork
                     coverSlot: covers?.slot,
                     sourcePlaylistId: sourcePlaylistId,
                     sourcePlaylistEpisodeId: sourcePlaylistEpisodeId,
@@ -321,7 +325,7 @@ class HomeSection extends StatelessWidget {
   }
 }
 
-/// A horizontal scrolling list of cards that rests wherever a fling stops. On the
+/// A horizontal scrolling list with smooth snap-to-card behavior. On the
 /// desktop workspace it adds hover paging arrows and clamping physics.
 class SnapScrollList extends StatefulWidget {
   final double cardWidth;
@@ -483,18 +487,52 @@ class SnapScrollListState extends State<SnapScrollList> {
 
   @override
   Widget build(BuildContext context) {
-    // Fork: a fling coasts to rest where it stops, part-way through a
-    // card if need be, rather than easing back or on to a card edge.
-    final list = ListView.separated(
-      controller: _controller,
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      physics: widget.desktop
-          ? const ClampingScrollPhysics()
-          : const BouncingScrollPhysics(),
-      itemCount: widget.itemCount,
-      separatorBuilder: (_, __) => const SizedBox(width: 12),
-      itemBuilder: widget.itemBuilder,
+    final itemExtent = _itemExtent;
+
+    final list = NotificationListener<ScrollEndNotification>(
+      onNotification: (notification) {
+        if (forkFreeScroll) return false; // Fork
+        final maxExtent = _controller.position.maxScrollExtent;
+        final offset = _controller.offset;
+        double targetOffset;
+        if (maxExtent < itemExtent) {
+          // Short list that barely overflows: snapping to an item boundary would
+          // force the far end and cut off the first card. Rest at whichever end
+          // is closer so the first or last card stays fully visible.
+          targetOffset = offset < maxExtent / 2 ? 0.0 : maxExtent;
+        } else {
+          final targetIndex = (offset / itemExtent).round();
+          targetOffset = (targetIndex * itemExtent).toDouble();
+          // The last card can't left-align (no content after it), so snapping in
+          // the final stretch leaves it cut off the right edge. Rest at the true
+          // end instead so the last card stays fully visible.
+          if (targetOffset > maxExtent - itemExtent) targetOffset = maxExtent;
+          targetOffset = targetOffset.clamp(0.0, maxExtent);
+        }
+        if ((offset - targetOffset).abs() > 1) {
+          Future.microtask(() {
+            if (_controller.hasClients) {
+              _controller.animateTo(
+                targetOffset,
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+              );
+            }
+          });
+        }
+        return false;
+      },
+      child: ListView.separated(
+        controller: _controller,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        physics: widget.desktop
+            ? const ClampingScrollPhysics()
+            : const BouncingScrollPhysics(),
+        itemCount: widget.itemCount,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: widget.itemBuilder,
+      ),
     );
 
     if (!widget.desktop) return list;

@@ -17,8 +17,8 @@ import '../services/download_service.dart';
 import '../services/audio_player_service.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/library_picker_sheet.dart';
-import '../widgets/fork/library_icon.dart';
-import '../widgets/fork/nav_player_button.dart' show forkNavPlayerClearance;
+import '../widgets/fork/library_icon.dart'; // Fork
+import '../widgets/fork/nav_player_button.dart' show forkNavPlayerClearance; // Fork
 import '../widgets/library_search_results.dart';
 import '../widgets/podcast_episode_feed.dart';
 import '../main.dart' show flatNotifier, gradientIntensityNotifier;
@@ -54,14 +54,15 @@ import '../services/user_account_service.dart';
 import '../l10n/app_localizations.dart';
 import 'smart_scope_editor_screen.dart';
 import '../widgets/new_list_flow.dart';
-import '../services/fork/watchlist_info.dart';
-import '../widgets/fork/watchlist_sort_sheet.dart';
-import 'fork/watchlist_library_refresh.dart';
-import 'fork/deferred_load.dart';
-import '../services/fork/single_book_series.dart';
-import '../services/fork/cover_memory.dart' show coverGridScrollPhysics;
+import '../services/fork/watchlist_info.dart'; // Fork
+import '../widgets/fork/watchlist_sort_sheet.dart'; // Fork
+import 'fork/watchlist_library_refresh.dart'; // Fork
+import 'fork/deferred_load.dart'; // Fork
+import '../services/fork/single_book_series.dart'; // Fork
+import '../services/fork/cover_memory.dart' show coverGridScrollPhysics; // Fork
 
-part 'fork/library_search_toggle.dart';
+part 'fork/library_search_toggle.dart'; // Fork
+part 'fork/library_screen_fork.dart'; // Fork
 
 /// Responsive grid column count based on available width and the cover size
 /// setting; scales up on tablets/iPads.
@@ -453,7 +454,7 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class LibraryScreenState extends State<LibraryScreen>
-    with TickerProviderStateMixin, _ForkSearchToggle {
+    with TickerProviderStateMixin, _ForkSearchToggle { // Fork
   // ── Search state ──
   final _searchController = TextEditingController();
   final _focusNode = FocusNode();
@@ -691,7 +692,7 @@ class LibraryScreenState extends State<LibraryScreen>
   @override
   void initState() {
     super.initState();
-    _forkInitSearchToggle(_focusNode, _searchController, () => _isInSearchMode);
+    _forkInitSearchToggle(_focusNode, _searchController, () => _isInSearchMode); // Fork
     _watchRefresh = WatchlistLibraryRefresh(libraryId: () => context.read<LibraryProvider>().selectedLibraryId, reloadReleases: _refreshWatchlistInPlace, reloadAuthors: _onAuthorsChanged);
     _wasOffline = context.read<LibraryProvider>().isOffline;
     // Reveal driver is fed by NotificationListener at the screen level —
@@ -1302,7 +1303,7 @@ class LibraryScreenState extends State<LibraryScreen>
     _watchRefresh.dispose();
     _debounce?.cancel();
     _searchController.dispose();
-    _forkDisposeSearchToggle();
+    _forkDisposeSearchToggle(); // Fork
     _focusNode.dispose();
     _revealDriver.dispose();
     _scrollController.dispose();
@@ -2700,39 +2701,6 @@ class LibraryScreenState extends State<LibraryScreen>
     LibraryFilter.none => '',
   };
 
-  void _applyWatchlistSort() {
-    _loadGeneration++;
-    setState(() {
-      _sort = WatchlistSortChoice.librarySort;
-      _sortAsc = WatchlistSortChoice.asc;
-      _items.clear();
-      _page = 0;
-      _hasMore = true;
-      _isLoadingPage = false;
-    });
-    if (_scrollController.hasClients) _scrollController.jumpTo(0);
-    _loadPage();
-  }
-
-  // After a Watchlist write: the cards already loaded, read again and swapped
-  // in without leaving the user's place.
-  Future<void> _refreshWatchlistInPlace() async {
-    final lib = context.read<LibraryProvider>();
-    final api = context.read<AuthProvider>().apiService;
-    final gen = _loadGeneration;
-    final count = max(_loadedCount, 20);
-    if (_isLoadingPage || api == null || lib.selectedLibraryId == null) return;
-    final head = await watchlistReleasesHead(api, lib, lib.selectedLibraryId!, count);
-    if (!mounted || head == null || gen != _loadGeneration || _isLoadingPage) return;
-    setState(() {
-      _items..clear()..addAll(head.items);
-      _totalItems = head.total;
-      _loadedCount = head.items.length;
-      _page = max(_page, 1);
-      _hasMore = head.items.length == count && count < head.total;
-    });
-  }
-
   Future<void> _showSortFilterSheet(
     BuildContext context,
     ColorScheme cs,
@@ -3328,7 +3296,7 @@ class LibraryScreenState extends State<LibraryScreen>
                         _seriesFilter != SeriesFilter.none)
                     ? 204
                     : 192)) -
-          (desktop ? 40 : 0) - _forkSearchRowSaving(desktop),
+          (desktop ? 40 : 0) - _forkSearchRowSaving(desktop), // Fork
       backgroundColor: scaffoldBg,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
@@ -3383,8 +3351,11 @@ class LibraryScreenState extends State<LibraryScreen>
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    ForkLibraryIcon(
-                                      library: lib.selectedLibrary,
+                                    if (_kForkLibraryLayout) ForkLibraryIcon(library: lib.selectedLibrary, size: 18, color: cs.onSurfaceVariant) else // Fork
+                                    Icon(
+                                      lib.isPodcastLibrary
+                                          ? Icons.podcasts_rounded
+                                          : Icons.auto_stories_rounded,
                                       size: 18,
                                       color: cs.onSurfaceVariant,
                                     ),
@@ -3415,7 +3386,7 @@ class LibraryScreenState extends State<LibraryScreen>
                               ),
                             ),
                           ),
-                        ?_forkSearchButton(desktop, lib.isPodcastLibrary ? l.librarySearchShowsHint : l.librarySearchBooksHint),
+                        ?_forkSearchButton(desktop, lib.isPodcastLibrary ? l.librarySearchShowsHint : l.librarySearchBooksHint), // Fork
                         // Holds the row at the select button's height on
                         // tabs without it, so the search bar doesn't jump.
                         if (!canSelectItems) const SizedBox(height: 48),
@@ -3439,10 +3410,10 @@ class LibraryScreenState extends State<LibraryScreen>
                           ),
                       ],
                 ),
-                if (_forkSearchShown(desktop)) _forkSearchRow(desktop, Builder(
+                if (_forkSearchShown(desktop)) _forkSearchRow(desktop, Builder( // Fork
                   builder: (context) {
                     final searchBar = SearchBar(
-                      onTapOutside: _forkSearchTapOutside(desktop),
+                      onTapOutside: _forkSearchTapOutside(desktop), // Fork
                       // Same GlobalKey on whichever SearchBar gets the shared
                       // focus, so when _isInSearchMode toggles and the tree
                       // swaps from tabbed -> search results, Flutter re-parents
@@ -3666,7 +3637,7 @@ class LibraryScreenState extends State<LibraryScreen>
           borderRadius: BorderRadius.circular(24),
           border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
         ),
-        child: _tabPillRow(cs, labels, watchPills),
+        child: _tabPillRow(cs, labels),
       );
     }
     return Center(
@@ -3686,7 +3657,7 @@ class LibraryScreenState extends State<LibraryScreen>
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
               ),
-              child: _tabPillRow(cs, labels, watchPills),
+              child: _tabPillRow(cs, labels),
             ),
           ),
         ),
@@ -3694,19 +3665,15 @@ class LibraryScreenState extends State<LibraryScreen>
     );
   }
 
-  Widget _tabPillRow(
-    ColorScheme cs,
-    List<String> labels,
-    List<({int tab, String label, WatchlistWhen? when})>? watchPills,
-  ) {
+  Widget _tabPillRow(ColorScheme cs, List<String> labels) {
+    if (_kForkLibraryLayout) return _forkTabPillRow(cs, labels); // Fork
+    // ignore: dead_code
     return FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: List.generate(watchPills?.length ?? labels.length, (j) {
-                    final i = watchPills?[j].tab ?? j;
-                    final when = watchPills?[j].when;
-                    final active = _currentTab == i && (when == null || when == WatchlistReleaseFilter.when);
+                  children: List.generate(labels.length, (i) {
+                    final active = _currentTab == i;
                     return GestureDetector(
                       onTap: () {
                         if (active) {
@@ -3716,12 +3683,7 @@ class LibraryScreenState extends State<LibraryScreen>
                             Theme.of(context).textTheme,
                           );
                         } else {
-                          // Recent and Upcoming are the one releases tab, shown
-                          // two ways.
-                          final reload = when != null && when != WatchlistReleaseFilter.when;
-                          if (when != null) WatchlistReleaseFilter.when = when;
-                          if (_currentTab != i) _tabController?.animateTo(i);
-                          if (reload) _applyWatchlistSort();
+                          _tabController?.animateTo(i);
                         }
                       },
                       child: AnimatedContainer(
@@ -3741,7 +3703,7 @@ class LibraryScreenState extends State<LibraryScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              watchPills?[j].label ?? labels[i],
+                              labels[i],
                               maxLines: 1,
                               softWrap: false,
                               style: TextStyle(
@@ -3754,7 +3716,7 @@ class LibraryScreenState extends State<LibraryScreen>
                                     : cs.onSurfaceVariant,
                               ),
                             ),
-                            if (active && (watchPills == null || when != null)) ...[
+                            if (active) ...[
                               const SizedBox(width: 4),
                               Icon(
                                 Icons.sort_rounded,
@@ -4378,7 +4340,7 @@ class LibraryScreenState extends State<LibraryScreen>
     final injector = headerSliver;
     if (_isSearching) {
       return CustomScrollView(
-        physics: coverGridScrollPhysics,
+        physics: coverGridScrollPhysics, // Fork
         slivers: [
           injector,
           const SliverFillRemaining(
@@ -4390,7 +4352,7 @@ class LibraryScreenState extends State<LibraryScreen>
     }
     if (!_hasSearched) {
       return CustomScrollView(
-        physics: coverGridScrollPhysics,
+        physics: coverGridScrollPhysics, // Fork
         slivers: [
           injector,
           const SliverToBoxAdapter(child: SizedBox.shrink()),
@@ -4411,7 +4373,7 @@ class LibraryScreenState extends State<LibraryScreen>
       final showBookRequestCta = _bookRequestsOn && !libProv.isPodcastLibrary;
       final showRmabCta = !showBookRequestCta && _rmabConfigured && !libProv.isPodcastLibrary;
       return CustomScrollView(
-        physics: coverGridScrollPhysics,
+        physics: coverGridScrollPhysics, // Fork
         slivers: [
           injector,
           SliverFillRemaining(
@@ -4746,7 +4708,7 @@ class LibraryScreenState extends State<LibraryScreen>
     ];
 
     return CustomScrollView(
-      physics: coverGridScrollPhysics,
+      physics: coverGridScrollPhysics, // Fork
       slivers: [
         injector,
         SliverPadding(
