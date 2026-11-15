@@ -84,9 +84,11 @@ class HomeSection extends StatelessWidget {
     final bool coverCard =
         !isContinueListening && !effectiveEpisode && !isAuthorSection;
     // Fork: a Dashboard shelf's covers are the Library grid's, tile for tile.
+    // Fork: Up Next in Series is a side shelf, so its covers run smaller.
+    final double shelfScale = sectionId == 'continue-series' ? 0.8 : 1.0;
     final ForkDashboardCovers? covers =
         context.read<LibraryProvider>().homeDashboard && coverCard && !desktop
-            ? ForkDashboardCovers.of(context, entities, coverAspectRatio)
+            ? ForkDashboardCovers.of(context, entities, coverAspectRatio, scale: shelfScale)
             : null;
     // A Library tile's title takes one line. A series card or a stray episode
     // keeps the room it had.
@@ -99,7 +101,7 @@ class HomeSection extends StatelessWidget {
                 : covers != null
                     ? covers.tileWidth
                     : coverCard
-                        ? 140 * coverSizeScale()
+                        ? 140 * coverSizeScale() * shelfScale
                         : 140) *
         scale;
     // Book cards grow by a line when subtitles are on; author and episode
@@ -319,7 +321,7 @@ class HomeSection extends StatelessWidget {
   }
 }
 
-/// A horizontal scrolling list with smooth snap-to-card behavior. On the
+/// A horizontal scrolling list of cards that rests wherever a fling stops. On the
 /// desktop workspace it adds hover paging arrows and clamping physics.
 class SnapScrollList extends StatefulWidget {
   final double cardWidth;
@@ -481,51 +483,18 @@ class SnapScrollListState extends State<SnapScrollList> {
 
   @override
   Widget build(BuildContext context) {
-    final itemExtent = _itemExtent;
-
-    final list = NotificationListener<ScrollEndNotification>(
-      onNotification: (notification) {
-        final maxExtent = _controller.position.maxScrollExtent;
-        final offset = _controller.offset;
-        double targetOffset;
-        if (maxExtent < itemExtent) {
-          // Short list that barely overflows: snapping to an item boundary would
-          // force the far end and cut off the first card. Rest at whichever end
-          // is closer so the first or last card stays fully visible.
-          targetOffset = offset < maxExtent / 2 ? 0.0 : maxExtent;
-        } else {
-          final targetIndex = (offset / itemExtent).round();
-          targetOffset = (targetIndex * itemExtent).toDouble();
-          // The last card can't left-align (no content after it), so snapping in
-          // the final stretch leaves it cut off the right edge. Rest at the true
-          // end instead so the last card stays fully visible.
-          if (targetOffset > maxExtent - itemExtent) targetOffset = maxExtent;
-          targetOffset = targetOffset.clamp(0.0, maxExtent);
-        }
-        if ((offset - targetOffset).abs() > 1) {
-          Future.microtask(() {
-            if (_controller.hasClients) {
-              _controller.animateTo(
-                targetOffset,
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-              );
-            }
-          });
-        }
-        return false;
-      },
-      child: ListView.separated(
-        controller: _controller,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        physics: widget.desktop
-            ? const ClampingScrollPhysics()
-            : const BouncingScrollPhysics(),
-        itemCount: widget.itemCount,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
-        itemBuilder: widget.itemBuilder,
-      ),
+    // Fork: a fling coasts to rest where it stops, part-way through a
+    // card if need be, rather than easing back or on to a card edge.
+    final list = ListView.separated(
+      controller: _controller,
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      physics: widget.desktop
+          ? const ClampingScrollPhysics()
+          : const BouncingScrollPhysics(),
+      itemCount: widget.itemCount,
+      separatorBuilder: (_, __) => const SizedBox(width: 12),
+      itemBuilder: widget.itemBuilder,
     );
 
     if (!widget.desktop) return list;

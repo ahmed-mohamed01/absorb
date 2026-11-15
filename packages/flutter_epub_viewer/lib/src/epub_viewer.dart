@@ -240,6 +240,12 @@ class _EpubViewerState extends State<EpubViewer> {
 
   InAppWebViewSettings settings = InAppWebViewSettings(
     isInspectable: kDebugMode,
+    // Absorb patch: on Android the page is drawn into a texture rather than
+    // laid in among the app's own views (hybrid composition, the default).
+    // Hybrid composition ties every app frame to Android's UI thread, which
+    // held page turns drawn over the page to an uneven 8/17ms beat on a
+    // 120Hz phone while the rest of the app ran a steady 8ms.
+    useHybridComposition: false,
     javaScriptEnabled: true,
     mediaPlaybackRequiresUserGesture: false,
     transparentBackground: true,
