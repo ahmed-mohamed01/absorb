@@ -12,6 +12,9 @@ import '../../providers/library_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/audio_player_service.dart';
 import '../../services/fork/dashboard_widgets_model.dart';
+import '../../services/fork/dashboard_layout_model.dart';
+import '../../services/fork/home_prefs.dart';
+import 'home_edit.dart';
 import '../wavy_progress_indicator.dart';
 
 // Fork-owned: the widget strip at the top of the Dashboard Home (Currently
@@ -88,9 +91,13 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
   // the background; it runs once the strip can be seen again.
   bool _refetchDue = false;
 
+  // Customize home's Done waits for this before the frames go.
+  Future<void> _reloadForEdit() => _load(fresh: true);
+
   @override
   void initState() {
     super.initState();
+    ForkHomeEdit.instance.reloadWidgets = _reloadForEdit;
     WidgetsBinding.instance.addObserver(this);
     _lifecycle = WidgetsBinding.instance.lifecycleState;
     _lastItemId = _player.currentItemId;
@@ -133,6 +140,7 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
 
   @override
   void dispose() {
+    if (ForkHomeEdit.instance.reloadWidgets == _reloadForEdit) ForkHomeEdit.instance.reloadWidgets = null;
     WidgetsBinding.instance.removeObserver(this);
     _library?.removeListener(_onLibrary);
     _tickerMode?.removeListener(_syncTimer);
@@ -225,7 +233,12 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
   Future<void> _load({required bool fresh}) async {
     final generation = ++_generation;
     final api = context.read<AuthProvider>().apiService;
-    final result = api is BookOrbitApiService ? await api.forkDashboardWidgets(fresh: fresh) : null;
+    // Whether Customize hid the strip, read with the widgets so it never
+    // shows and then vanishes.
+    final (result, _) = await (
+      api is BookOrbitApiService ? api.forkDashboardWidgets(fresh: fresh) : Future<ForkDashboardWidgets?>.value(),
+      ForkHomePrefs.load(),
+    ).wait;
     if (!mounted || generation != _generation) return;
     // A failed refresh keeps what was showing.
     if (result == null && fresh && api is BookOrbitApiService) return;
@@ -241,9 +254,120 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ForkHomeEdit.instance,
+      builder: (context, _) {
+        final draft = ForkHomeEdit.instance.draft;
+        return draft == null ? _normal() : _editing(draft);
+      },
+    );
+  }
+
+  Widget _normal() {
     final data = _data;
     if (data == null || data.widgets.isEmpty) return const SizedBox.shrink();
+    return ValueListenableBuilder<bool>(
+      valueListenable: ForkHomePrefs.hideWidgets,
+      builder: (context, hidden, row) => hidden ? const SizedBox.shrink() : row!,
+      child: _row(data),
+    );
+  }
+
+  /// The strip in Customize home: framed, with hide and add on its heading
+  /// and move and remove under each card, in the draft's order. A widget
+  /// that is not loaded yet shows its name until the save.
+  Widget _editing(ForkDashboardLayout draft) {
+    final edit = ForkHomeEdit.instance;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final loaded = {for (final w in _data?.widgets ?? const <ForkDashboardWidget>[]) w.type: w};
+    final types = [for (final m in draft.shownWidgets) '${m['type']}'];
+    final hidden = draft.hideWidgets;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+      padding: const EdgeInsets.only(top: 10, bottom: 10),
+      decoration: forkEditFrame(context),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+          child: Row(children: [
+            Icon(Icons.view_carousel_outlined, size: 22, color: cs.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Widgets', style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text(hidden ? 'Hidden on Home' : 'Top of Home', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ]),
+            ),
+            ForkEditPill(children: [
+              forkEditIcon(
+                hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                hidden ? 'Show widgets' : 'Hide widgets',
+                () => edit.edit((d) => d.hideWidgets = !hidden),
+              ),
+              forkEditIcon(Icons.add_rounded, 'Add widget', draft.widgetChoices.isEmpty ? null : () => edit.addWidget(context)),
+            ]),
+          ]),
+        ),
+        if (types.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text('No widgets', style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          )
+        else
+          Opacity(
+            opacity: hidden ? 0.45 : 1,
+            child: _row(
+              ForkDashboardWidgets([for (final t in types) loaded[t] ?? ForkDashboardWidget(t, null)]),
+              decorate: (w, card) {
+                final i = types.indexOf(w.type);
+                return Column(children: [
+                  Expanded(
+                    child: w.data == null
+                        ? Container(
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              // As the widget cards (`_ForkCard`) draw.
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+                            ),
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(forkWidgetNames[w.type]?.$2, color: cs.primary),
+                              const SizedBox(height: 6),
+                              Text(forkWidgetNames[w.type]?.$1 ?? w.type, style: tt.titleSmall),
+                              Text(
+                                // On already and still empty (a goal not set,
+                                // say), saving will not change that. With
+                                // nothing loaded at all, say only that.
+                                _data == null
+                                    ? 'Not loaded'
+                                    : edit.shownAtStart(w.type)
+                                        ? 'Nothing to show yet'
+                                        : 'Shows after you save',
+                                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                              ),
+                            ]),
+                          )
+                        : IgnorePointer(child: card),
+                  ),
+                  const SizedBox(height: 8),
+                  ForkEditControls(
+                    sideways: true,
+                    onUp: i <= 0 ? null : () => edit.edit((d) => d.moveWidget(w.type, -1)),
+                    onDown: i >= types.length - 1 ? null : () => edit.edit((d) => d.moveWidget(w.type, 1)),
+                    onRemove: () => edit.edit((d) => d.removeWidget(w.type)),
+                  ),
+                ]);
+              },
+            ),
+          ),
+      ]),
+    );
+  }
+
+  Widget _row(ForkDashboardWidgets data, {ForkWidgetDecorator? decorate}) {
     return ForkDashboardWidgetRow(
+      decorate: decorate,
       data: data,
       onOpenBook: widget.onOpenBook,
       onOpenPlayer: widget.onOpenPlayer,
@@ -257,6 +381,12 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
     );
   }
 }
+
+/// Wraps a widget card for Customize home.
+typedef ForkWidgetDecorator = Widget Function(ForkDashboardWidget widget, Widget card);
+
+/// The room under each card for its edit controls.
+const _kEditControlsHeight = 46.0;
 
 /// The sideways row of widget cards, free of providers so tests can pump it.
 class ForkDashboardWidgetRow extends StatelessWidget {
@@ -302,8 +432,13 @@ class ForkDashboardWidgetRow extends StatelessWidget {
   /// Reads the player's state each time [liveUpdates] fires.
   final ForkLiveState Function()? liveState;
 
+  /// In Customize home, wraps each card (and a widget with no data, whose
+  /// card is empty) with its edit controls under it.
+  final ForkWidgetDecorator? decorate;
+
   /// Creates the row; pass [liveUpdates] and [liveState] together.
   const ForkDashboardWidgetRow({
+    this.decorate,
     super.key,
     required this.data,
     required this.onOpenBook,
@@ -324,12 +459,12 @@ class ForkDashboardWidgetRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = [
       for (final w in data.widgets)
-        if (forkSupportedWidgetTypes.contains(w.type) && w.data != null) w,
+        if (forkSupportedWidgetTypes.contains(w.type) && (w.data != null || decorate != null)) w,
     ];
     if (shown.isEmpty) return const SizedBox.shrink();
     final mq = MediaQuery.of(context);
     final maxWidth = math.max(160.0, mq.size.width - 2 * _kSide);
-    final height = _stripHeight(context, mq.textScaler);
+    final height = _stripHeight(context, mq.textScaler) + (decorate == null ? 0 : _kEditControlsHeight);
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 4),
       child: SizedBox(
@@ -342,7 +477,7 @@ class ForkDashboardWidgetRow extends StatelessWidget {
           separatorBuilder: (_, __) => const SizedBox(width: _kGap),
           itemBuilder: (context, i) => SizedBox(
             width: math.min(_cardWidth(shown[i]), maxWidth),
-            child: _card(context, shown[i]),
+            child: decorate == null ? _card(context, shown[i]) : decorate!(shown[i], _card(context, shown[i])),
           ),
         ),
       ),

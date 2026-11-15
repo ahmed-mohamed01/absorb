@@ -698,7 +698,6 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
       if (mounted) setState(() {});
       return;
     }
-    // Fork: CoverAccents reads the cover off the UI thread (cover_accent.dart hook).
     CoverAccents.seed(url, provider).then((seedColor) {
       debugPrint('[BookDetail] cover accent: ${seedColor?.toARGB32().toRadixString(16)}');
       if (seedColor == null || !mounted) return;
@@ -3219,7 +3218,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
     if (authors.isEmpty) {
       final name = metadata['authorName'] as String? ?? '';
       if (name.isEmpty) return const SizedBox.shrink();
-      return Text(name, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant));
+      return Text(name, textAlign: TextAlign.center, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant));
     }
 
     const int collapsedCount = 3;

@@ -1,5 +1,5 @@
-// Fork-owned: the Theme page (Settings > Appearance > Theme), BookOrbit's
-// theme pickers plus ready-made themes, and its row in Appearance. Changes
+// Fork-owned: the Themes sheet from Home's corner menu, BookOrbit's theme
+// pickers plus ready-made themes, and the Custom theme sheet over it. Changes
 // apply at once and go to the account's BookOrbit theme (theme_store.dart).
 // New text is plain constants (FORK_NOTES rule 4). See FORK_NOTES.md.
 import 'dart:async';
@@ -10,40 +10,20 @@ import '../../../main.dart' show flatNotifier;
 import '../../../services/fork/theme/bo_palette.dart';
 import '../../../services/fork/theme/bo_theme.dart';
 import '../../../services/fork/theme/theme_store.dart';
+import '../shelf_sheet_frame.dart';
 import 'backdrop.dart';
 
-/// The Theme row in Appearance, where upstream's App colour picker was.
-class ForkThemeSettingsTile extends StatelessWidget {
-  const ForkThemeSettingsTile({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return ListenableBuilder(
-      listenable: Listenable.merge([ForkTheme.notifier, ForkTheme.saved]),
-      builder: (context, _) {
-        final s = ForkTheme.notifier.value;
-        final name = s.template?.name ?? ForkTheme.wornSaved?.name;
-        final accent = s.fromCover ? 'From cover' : s.prefs.accentPreset.label;
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          leading: Icon(Icons.palette_outlined, color: cs.primary),
-          title: const Text('Theme'),
-          subtitle: Text(
-            s.absorbLook ? 'Absorb' : name ?? '${s.prefs.isNostalgia ? 'Nostalgia' : 'BookOrbit'} · $accent',
-            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ForkThemeScreen())),
-        );
-      },
-    );
-  }
-}
-
+/// The Themes sheet from Home's corner menu (home_menu.dart), in the same
+/// frame and header as a Home shelf's sheet.
 class ForkThemeScreen extends StatelessWidget {
-  const ForkThemeScreen({super.key});
+  /// The sheet's scroll controller, so dragging the list drags the sheet.
+  final ScrollController? scrollController;
+
+  const ForkThemeScreen({super.key, this.scrollController});
+
+  /// Opens the Themes sheet.
+  static void show(BuildContext context) =>
+      forkShowShelfSheet<void>(context, (context, scrollController) => ForkThemeScreen(scrollController: scrollController));
 
   @override
   Widget build(BuildContext context) {
@@ -53,81 +33,71 @@ class ForkThemeScreen extends StatelessWidget {
         final s = ForkTheme.notifier.value;
         final current = s.template;
         final worn = current == null ? ForkTheme.wornSaved : null;
-        return _BackdropPage(
-          title: 'Theme',
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-            children: [
-              const _SyncCard(),
-              _Section(
-                'Theme',
-                trailing: s.absorbLook ? 'Absorb' : current?.name ?? worn?.name ?? 'Custom',
-                note: s.absorbLook
-                    ? 'Absorb\'s own look. Set its colour under Color source in Appearance.'
-                    : current?.description ??
-                          (worn != null ? 'Saved on this device.' : 'Your own accent, surface and background.'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _AbsorbTile(selected: s.absorbLook),
-                    const SizedBox(height: 12),
-                    _ThemeGrid(state: s, saved: ForkTheme.saved.value, worn: worn),
-                    if (ForkTheme.saved.value.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        'Press and hold a saved theme to rename or delete it.',
-                        style: Theme.of(
-                          context,
-                        ).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                      ),
-                    ],
+        final list = ListView(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+          children: [
+            const _SyncCard(),
+            _Section(
+              'Theme',
+              trailing: s.absorbLook ? 'Absorb' : current?.name ?? worn?.name ?? 'Custom',
+              note: s.absorbLook
+                  ? 'Absorb\'s own look. Set its colour under Color source in Appearance.'
+                  : current?.description ??
+                        (worn != null ? 'Saved on this device.' : 'Your own accent, surface and background.'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _AbsorbTile(selected: s.absorbLook),
+                  const SizedBox(height: 12),
+                  _ThemeGrid(state: s, saved: ForkTheme.saved.value, worn: worn),
+                  if (ForkTheme.saved.value.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Press and hold a saved theme to rename or delete it.',
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
                   ],
-                ),
+                ],
               ),
-              _Section(
-                'Mode',
-                // As Appearance's own picker orders and names them.
-                child: _Segments<String>(
-                  value: s.prefs.theme,
-                  options: const {'dark': 'Dark', 'light': 'Light', 'system': 'Auto'},
-                  onChanged: (v) => ForkTheme.update((p) => p.copyWith(theme: v), mode: true),
-                ),
+            ),
+            _Section(
+              'Mode',
+              // As Appearance's own picker orders and names them.
+              child: _Segments<String>(
+                value: s.prefs.theme,
+                options: const {'dark': 'Dark', 'light': 'Light', 'system': 'Auto'},
+                onChanged: (v) => ForkTheme.update((p) => p.copyWith(theme: v), mode: true),
               ),
-            ],
-          ),
+            ),
+          ],
+        );
+        return Column(
+          children: [
+            const ForkSheetHeader(icon: Icons.palette_outlined, title: 'Themes'),
+            Expanded(child: list),
+          ],
         );
       },
     );
   }
 }
 
-/// A settings page with the theme's backdrop behind its app bar too, so the
-/// top glow starts at the top of the screen instead of under the title.
-class _BackdropPage extends StatelessWidget {
-  final String title;
-  final Widget child;
-  const _BackdropPage({required this.title, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final backdrop = forkBackdrop(context);
-    final page = Scaffold(
-      backgroundColor: backdrop == null ? null : Colors.transparent,
-      appBar: AppBar(
-        title: Text(title),
-        backgroundColor: backdrop == null ? null : Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-      ),
-      body: child,
-    );
-    return backdrop == null ? page : DecoratedBox(decoration: backdrop, child: page);
-  }
-}
-
-/// Custom: every BookOrbit theme picker, opened from the ninth tile.
+/// Custom: every BookOrbit theme picker, opened from the ninth tile as a
+/// second sheet over the Themes sheet.
 class ForkCustomThemeScreen extends StatelessWidget {
-  const ForkCustomThemeScreen({super.key});
+  /// The sheet's scroll controller, so dragging the list drags the sheet.
+  final ScrollController? scrollController;
+
+  const ForkCustomThemeScreen({super.key, this.scrollController});
+
+  /// Opens the Custom sheet.
+  static void show(BuildContext context) => forkShowShelfSheet<void>(
+    context,
+    (context, scrollController) => ForkCustomThemeScreen(scrollController: scrollController),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -137,9 +107,15 @@ class ForkCustomThemeScreen extends StatelessWidget {
     );
   }
 
-  Widget _customPage(ForkThemeState s) => _BackdropPage(
-    title: 'Custom theme',
-    child: ListView(
+  Widget _customPage(ForkThemeState s) => Column(
+    children: [
+      const ForkSheetHeader(icon: Icons.tune_rounded, title: 'Custom theme'),
+      Expanded(child: _customList(s)),
+    ],
+  );
+
+  Widget _customList(ForkThemeState s) => ListView(
+      controller: scrollController,
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
       children: [
         if (s.absorbLook)
@@ -209,8 +185,7 @@ class ForkCustomThemeScreen extends StatelessWidget {
         ),
         _SaveTheme(state: s),
       ],
-    ),
-  );
+    );
 }
 
 class _SyncCard extends StatelessWidget {
@@ -695,8 +670,7 @@ class _ThemeGrid extends StatelessWidget {
             ],
           ),
           selected: current == null && worn == null && !state.absorbLook,
-          onTap: () =>
-              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ForkCustomThemeScreen())),
+          onTap: () => ForkCustomThemeScreen.show(context),
         ),
       ],
     );
@@ -804,7 +778,7 @@ class _NameDialogState extends State<_NameDialog> {
   );
 }
 
-/// The Custom page's last section: keep this look as a tile.
+/// The Custom sheet's last section: keep this look as a tile.
 class _SaveTheme extends StatelessWidget {
   final ForkThemeState state;
   const _SaveTheme({required this.state});
@@ -822,7 +796,7 @@ class _SaveTheme extends StatelessWidget {
         : null;
     return _Section(
       'Save',
-      note: already ?? 'Keeps this look as a tile on the Theme page, on this device.',
+      note: already ?? 'Keeps this look as a tile in Themes, on this device.',
       child: Align(
         alignment: Alignment.centerLeft,
         child: OutlinedButton.icon(

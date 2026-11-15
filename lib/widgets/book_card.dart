@@ -502,8 +502,10 @@ class BookCard extends StatelessWidget {
             ),
           ),
         )),
+        if (forkCardShowsTitle(coverSlot) || forkCardShowsAuthor(coverSlot)) // Fork: Customize home can hide both
         const SizedBox(height: 6),
         // Title
+        if (forkCardShowsTitle(coverSlot)) // Fork
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2),
           child: Text(
@@ -518,6 +520,7 @@ class BookCard extends StatelessWidget {
         ),
         // Subtitle. A book without one hands the line to the author instead
         // of leaving a gap under the title.
+        if (forkCardShowsTitle(coverSlot)) // Fork
         if (showSubtitle && subtitle.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -530,6 +533,7 @@ class BookCard extends StatelessWidget {
               ),
             ),
           ),
+        if (forkCardShowsAuthor(coverSlot)) // Fork
         if (authorName.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -581,13 +585,13 @@ class _CoverImage extends StatelessWidget {
 
     return EinkCoverTone(child: BlurPaddedCover(
       enabled: isSquare,
-      blurChild: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, 
+      blurChild: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, 
         imageUrl: coverUrl!, cacheKey: CoverCache.keyFor(coverUrl!),
         fit: BoxFit.cover,
         httpHeaders: httpHeaders,
         errorWidget: (_, __, ___) => const SizedBox.shrink(),
       ),
-      child: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, 
+      child: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, 
         imageUrl: coverUrl!, cacheKey: CoverCache.keyFor(coverUrl!),
         fit: effectiveFit,
         httpHeaders: httpHeaders,

@@ -96,8 +96,8 @@ extension _ForkPlayerTab on _AppShellState {
   }
 
   /// The player's route: from the nav button, with the queue in More.
-  ExpandedCardRoute _forkPlayerRoute(Map<String, dynamic> item) =>
-      ExpandedCardRoute(
+  PageRoute<void> _forkPlayerRoute(Map<String, dynamic> item) =>
+      ForkExpandedCardRoute(
         collapseOrigin: _forkNavPlayerOrigin(),
         child: ExpandedCard(
           item: item,
@@ -192,3 +192,5 @@ extension _ForkPlayerTab on _AppShellState {
     });
   }
 }
+
+const bool _kForkShellLayout = true;

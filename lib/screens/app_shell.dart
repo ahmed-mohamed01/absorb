@@ -66,7 +66,8 @@ import '../services/wording.dart';
 import '../services/android_auto_service.dart';
 import '../services/carplay_service.dart';
 import '../widgets/expanded_card.dart';
-import '../widgets/fork/nav_player_button.dart';
+import '../widgets/fork/nav_player_button.dart'; // Fork
+import '../widgets/fork/home_edit.dart'; // Fork
 import '../widgets/desktop_account_button.dart';
 import '../widgets/desktop_collapsible_sidebar.dart';
 import '../widgets/desktop_now_playing_bar.dart';
@@ -89,7 +90,8 @@ import '../widgets/overlay_toast.dart';
 import '../utils/app_platform.dart';
 import '../utils/desktop_workspace.dart';
 
-part 'fork/player_tab.dart';
+part 'fork/player_tab.dart'; // Fork
+part 'fork/shell_account.dart'; // Fork
 
 class AppShell extends StatefulWidget {
   final bool startOnAbsorbing;
@@ -112,6 +114,9 @@ class AppShell extends StatefulWidget {
 
   /// Fork: Stats by its tab, or as a page when the tab is hidden.
   static void openStatsGlobal() => _AppShellState._instance?._openStats();
+
+  /// Fork: the account sheet, for Home's corner menu.
+  static void forkOpenAccountMenu() => _AppShellState._instance?._forkOpenAccountMenu();
 
   /// Track when expanded card is opened/closed externally (e.g. chevron tap).
   static void setExpandedOpen(bool open) {
@@ -604,7 +609,7 @@ class _AppShellState extends State<AppShell>
     _lastItemId = _player.currentItemId;
     WidgetsBinding.instance.addObserver(this);
     // Fork: on phones this would open the full player on every episode start.
-    if (!_forkPlayerTab) AudioPlayerService.setOnEpisodePlayStartedCallback(
+    if (!_forkPlayerTab) AudioPlayerService.setOnEpisodePlayStartedCallback( // Fork
       AppShell.goToAbsorbingGlobal,
     );
     _player.addListener(_onPlayerChanged);
@@ -925,7 +930,12 @@ class _AppShellState extends State<AppShell>
     _expandedIsOpen = true;
     _syncPlayerOnScreen();
     final nav = Navigator.of(context, rootNavigator: true);
-    await nav.push(_forkPlayerRoute(item));
+    await nav.push(
+      _kForkShellLayout ? _forkPlayerRoute(item) : // Fork
+      ExpandedCardRoute(
+        child: ExpandedCard(item: item, player: _player),
+      ),
+    );
     // Route was popped — expanded view closed
     _expandedIsOpen = false;
     _syncPlayerOnScreen();
@@ -1124,10 +1134,11 @@ class _AppShellState extends State<AppShell>
                   allowPinnedSidebar: desktopRequested &&
                       usesExtendedDesktopSidebar(workspaceTier),
                 )
-              : _forkWithPlayerButton(Scaffold( // Fork: the nav's player button
+              : _kForkShellLayout ? _forkWithPlayerButton(Scaffold(body: _buildPageStack(context), bottomNavigationBar: _buildBottomNav(context))) : // Fork
+              Scaffold(
                   body: _buildPageStack(context),
                   bottomNavigationBar: _buildBottomNav(context),
-                )),
+                ),
         );
       },
     );
@@ -1135,6 +1146,7 @@ class _AppShellState extends State<AppShell>
 
   void _handleBack(bool didPop, Object? _) {
     if (didPop) return;
+    if (_currentIndex == 0 && _paneNavigatorKey.currentState?.canPop() != true && forkHomeEditBack(context)) return; // Fork: back cancels Customize home, after an open pane
 
     if (AppPlatform.lacksPhonePlugins) {
       final pane = _paneNavigatorKey.currentState;
@@ -1173,7 +1185,7 @@ class _AppShellState extends State<AppShell>
       return;
     }
 
-    _forkPlayerTab ? _navigateTo(0) : _switchToAbsorbing();
+    _forkPlayerTab ? _navigateTo(0) : _switchToAbsorbing(); // Fork
   }
 
   Widget _buildPageStack(BuildContext context) {
@@ -1686,7 +1698,7 @@ class _AppShellState extends State<AppShell>
     if (!await _preparePaneForNavigation()) return;
     final lib = context.read<LibraryProvider>();
     final page = _pageForDest(dest, podcastsShown);
-    if (_forkOpensPlayer(page)) return;
+    if (_forkOpensPlayer(page)) return; // Fork
     if (page == 1 &&
         _currentIndex == 1 &&
         dest == _selectedDest(lib, podcastsShown) &&
@@ -2185,7 +2197,7 @@ class _AppShellState extends State<AppShell>
       case 'queue':
         // The Absorbing page is built lazily, and the sheet lives on it - if
         // it isn't up yet, switch to the tab and open the sheet once it is.
-        if (_forkPlayerTab) return _forkOpenQueueManager();
+        if (_forkPlayerTab) return _forkOpenQueueManager(); // Fork
         if (!AbsorbingScreen.openQueueManager(context)) {
           _switchToAbsorbing();
           WidgetsBinding.instance.addPostFrameCallback((_) {

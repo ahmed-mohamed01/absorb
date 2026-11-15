@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# A merge that commits on its own (no conflicts) skips pre-commit, so the drift
+# gate runs here too.
+exec "$(dirname "$0")/fork-drift-gate"

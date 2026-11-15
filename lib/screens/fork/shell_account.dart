@@ -1,0 +1,39 @@
+part of '../app_shell.dart';
+
+// Fork: opens the Settings tab's account sheet (switch account, server
+// connection, sign out) from anywhere, as the desktop sidebar's account
+// button does, for Home's corner menu. Hooked by `AppShell.forkOpenAccountMenu`.
+// See FORK_NOTES.md.
+
+extension _ForkShellAccount on _AppShellState {
+  void _forkOpenAccountMenu() {
+    final wasBuilt = _pages[4] != null;
+    _ensurePageBuilt(4);
+    // ignore: invalid_use_of_protected_member
+    if (!wasBuilt) setState(() {});
+    var attempts = 0;
+    void open() {
+      if (!mounted) return;
+      final settings = _settingsKey.currentState;
+      if (settings != null) {
+        settings.showAccountMenu();
+      } else if (++attempts < 10) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => open());
+      }
+    }
+
+    open();
+  }
+}
+
+/// Fork: the Watchlist's Recent releases on the Library tab, for a
+/// release notification. Does nothing when the account has no Watchlist.
+void forkOpenWatchlistReleases(BuildContext context) {
+  final inst = _AppShellState._instance;
+  final lib = context.read<LibraryProvider>();
+  if (inst == null || !lib.libraries.any((l) => l['id'] == ApiService.watchlistLibraryId)) return;
+  if (lib.selectedLibraryId != ApiService.watchlistLibraryId) {
+    unawaited(lib.selectLibrary(ApiService.watchlistLibraryId));
+  }
+  unawaited(inst._applyLibraryFilterAfterPaneReset((s) => s.forkShowWatchlistReleases()));
+}

@@ -3,10 +3,11 @@ import '../l10n/app_localizations.dart';
 import '../screens/library_screen.dart';
 import '../utils/desktop_workspace.dart';
 import 'books_sheet_shared.dart';
-import 'fork/shelf_cover_frames.dart';
 import 'library_grid_tiles.dart';
-import 'fork/deferred_grid_cell.dart';
-import '../services/fork/cover_memory.dart' show coverGridScrollPhysics;
+import 'fork/shelf_cover_frames.dart'; // Fork
+import 'fork/deferred_grid_cell.dart'; // Fork
+import '../services/fork/cover_memory.dart' show coverGridScrollPhysics; // Fork
+part 'fork/library_books_tab_fork.dart'; // Fork
 
 class LibraryBooksTab extends StatelessWidget {
   final List<Map<String, dynamic>> items;
@@ -77,10 +78,10 @@ class LibraryBooksTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (kForkLibraryBooksTab) return _forkBuild(context); // Fork
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
-    final frames = forkGridFrames(items, coverAspectRatio); // Fork: each book's own shape
 
     final headers = <Widget>[if (headerSliver != null) headerSliver!];
 
@@ -88,7 +89,7 @@ class LibraryBooksTab extends StatelessWidget {
     if (items.isEmpty && isLoadingPage) {
       body = CustomScrollView(
         controller: scrollController,
-        physics: coverGridScrollPhysics,
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           ...headers,
           const SliverFillRemaining(
@@ -102,7 +103,7 @@ class LibraryBooksTab extends StatelessWidget {
       // what an empty grid otherwise claims.
       body = CustomScrollView(
         controller: scrollController,
-        physics: coverGridScrollPhysics,
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           ...headers,
           SliverFillRemaining(
@@ -164,7 +165,7 @@ class LibraryBooksTab extends StatelessWidget {
             };
       body = CustomScrollView(
         controller: scrollController,
-        physics: coverGridScrollPhysics,
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           ...headers,
           SliverFillRemaining(
@@ -225,8 +226,7 @@ class LibraryBooksTab extends StatelessWidget {
 
       body = CustomScrollView(
         controller: scrollController,
-        physics: coverGridScrollPhysics,
-        cacheExtent: coverGridCacheExtent(context),
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           ...headers,
           SliverPadding(
@@ -246,8 +246,7 @@ class LibraryBooksTab extends StatelessWidget {
                     )
                   : libraryGridDelegate(
                       context,
-                      // Fork: portrait cells only when every cover is
-                      childAspectRatio: forkGridCellRatio(frames),
+                      childAspectRatio: rectangleCovers ? 0.48 : 0.68,
                       desktopMaxCrossAxisExtent: desktopMaxCrossAxisExtent,
                       crossAxisCount: cols,
                       // Subtitles add a line under every title, and how much
@@ -256,7 +255,7 @@ class LibraryBooksTab extends StatelessWidget {
                       // second fixed ratio.
                       mainAxisExtent: showSubtitles
                           ? coverGridTileWidth(context) /
-                                  forkGridCellRatio(frames) +
+                                  (rectangleCovers ? 0.48 : 0.68) +
                               coverGridSubtitleHeight(context)
                           : null,
                     ),
@@ -288,31 +287,18 @@ class LibraryBooksTab extends StatelessWidget {
                   }
                   final item = items[index];
                   if (item.containsKey('collapsedSeries')) {
-                    final slot = forkGridSlot(frames, item);
-                    return DeferredGridCell(
-                      memo: (item, slot, coverGridTileSettings(context)),
-                      builder: (_) => GridSeriesTile(item: item, coverAspectRatio: slot), // Fork
-                    );
+                    return GridSeriesTile(item: item, coverAspectRatio: coverAspectRatio);
                   }
                   final itemId = item['id'] as String?;
-                  final ratio = frames.of(item); // Fork: each book's own shape
-                  final slot = forkGridSlot(frames, item);
-                  final selected = itemId != null && selectedItemIds.contains(itemId);
-                  final canToggle = itemId != null && onSelectionToggle != null;
-                  return DeferredGridCell(
-                    memo: (item, index, ratio, slot, showSubtitles, selectionMode, selected, canToggle,
-                        coverGridTileSettings(context)),
-                    builder: (_) => GridBookTile(
-                      item: item,
-                      coverAspectRatio: ratio,
-                      coverSlot: slot,
-                      showSubtitle: showSubtitles,
-                      selectionMode: selectionMode,
-                      selected: selected,
-                      onSelectionToggle: canToggle
-                          ? () => onSelectionToggle!(item, index)
-                          : null,
-                    ),
+                  return GridBookTile(
+                    item: item,
+                    coverAspectRatio: coverAspectRatio,
+                    showSubtitle: showSubtitles,
+                    selectionMode: selectionMode,
+                    selected: itemId != null && selectedItemIds.contains(itemId),
+                    onSelectionToggle: itemId == null || onSelectionToggle == null
+                        ? null
+                        : () => onSelectionToggle!(item, index),
                   );
                 },
                 childCount: items.length + (hasMore ? 1 : 0),

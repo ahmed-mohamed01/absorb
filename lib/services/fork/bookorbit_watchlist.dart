@@ -198,6 +198,59 @@ String? _watchReleasePrecision(Map<String, dynamic> release, String text) {
 }
 
 extension _ForkBookOrbitWatchlist on BookOrbitApiService {
+  /// The Watchlist's and the Dashboard's routes, tried before upstream's
+  /// `_dispatch` (one line there); null leaves the request to upstream.
+  Future<http.Response?> _forkDispatch(
+    String method,
+    List<String> s,
+    Map<String, String> q,
+  ) async {
+    final n = s.length;
+    String at(int i) => i < n ? s[i] : '';
+    switch (at(1)) {
+      case 'libraries':
+        if (method != 'GET') return null;
+        if (n == 2) {
+          final dock = await _dockLibrary();
+          final libs = await _libraries();
+          final watch = await _watchlistLibrary();
+          return BookOrbitApiService._json({
+            'libraries': [
+              ...libs,
+              if (watch != null) watch,
+              if (dock != null) dock,
+            ],
+          });
+        }
+        final libId = at(2);
+        if (libId == ApiService.bookDockLibraryId || libId.isEmpty) return null;
+        if (libId == BookOrbitApiService.dashboardLibraryId)
+          return _routeDashboardLibrary(n, at(3), q);
+        if (libId == ApiService.watchlistLibraryId)
+          return _routeWatchlistLibrary(n, at(3), q, at(4));
+        // A Watchlist series opened while another library is selected.
+        if (n > 3 &&
+            (_watchParseSeriesId(at(4)) != null ||
+                _watchSeriesFilter(q['filter']) != null)) {
+          return _routeWatchlistLibrary(n, at(3), q, at(4));
+        }
+      case 'authors':
+        if (method == 'GET' && n == 3 && at(2).startsWith(_watchAuthorPrefix)) {
+          final a = await _watchAuthorDetail(at(2));
+          return a == null
+              ? BookOrbitApiService._status(404, 'Author not found')
+              : BookOrbitApiService._json(a);
+        }
+      case 'items':
+        if (n >= 3 &&
+            !ApiService.isBookDockItem(at(2)) &&
+            ApiService.isWatchlistItem(at(2))) {
+          return _routeWatchlistItem(method, at(2), n);
+        }
+    }
+    return null;
+  }
+
   static const _libraryName = 'Watchlist';
 
   Future<Map<String, dynamic>?> _watchSummary() async {

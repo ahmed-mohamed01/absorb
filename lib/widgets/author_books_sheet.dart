@@ -17,11 +17,12 @@ import 'library_grid_tiles.dart';
 import 'library_search_results.dart';
 import 'series_books_sheet.dart';
 import 'stackable_sheet.dart';
-import 'fork/shelf_cover_frames.dart';
-import 'fork/watchlist_author_settings_sheet.dart';
-import 'fork/watchlist_series_actions.dart';
-import '../services/api_service.dart';
-import '../services/fork/single_book_series.dart';
+import 'fork/shelf_cover_frames.dart'; // Fork
+import 'fork/watchlist_author_settings_sheet.dart'; // Fork
+import 'fork/watchlist_series_actions.dart'; // Fork
+import '../services/api_service.dart'; // Fork
+import '../services/fork/single_book_series.dart'; // Fork
+part 'fork/author_books_fork.dart'; // Fork
 
 /// Show a bottom sheet with author info and books.
 void showAuthorDetailSheet(BuildContext context, {
@@ -148,13 +149,14 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (kForkAuthorBooks) return _forkBuild(context); // Fork
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
     final lib = context.read<LibraryProvider>();
     final auth = context.watch<AuthProvider>();
     final headers = lib.mediaHeaders;
-    final canEdit = (auth.canUpdateMetadata || isWatchlistAuthorId(widget.authorId)) && !lib.isOffline;
+    final canEdit = auth.canUpdateMetadata && !lib.isOffline;
 
     if (_isLoading) {
       return Column(
@@ -363,10 +365,11 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   /// Build a flat list of items mixing collapsed series tiles and standalone books.
   List<dynamic> _buildCollapsedItems(List<_BookSection> sections) {
+    if (kForkAuthorBooks) return _forkBuildCollapsedItems(sections); // Fork
     final items = <dynamic>[];
     for (final section in sections) {
-      if (section.isStandalone || forkSeriesShowsAsBook(section.books.length)) { // Fork: one-book series as books
-        forkAddSectionBooks(items, section.books, section.isStandalone ? null : section.label);
+      if (section.isStandalone) {
+        items.addAll(section.books);
       } else {
         items.add(section); // collapsed series
       }
@@ -376,6 +379,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   Widget _buildListView(ColorScheme cs, TextTheme tt, LibraryProvider lib,
       List<_BookSection> sections, List<Widget> headerWidgets, double bottomPad, AppLocalizations l) {
+    if (kForkAuthorBooks) return _forkBuildListView(cs, tt, lib, sections, headerWidgets, bottomPad, l); // Fork
     final items = <Widget>[...headerWidgets];
     if (_groupBySeries) {
       // Collapsed: series as tappable rows, standalones as book tiles
@@ -384,7 +388,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
         if (item is _BookSection) {
           items.add(_collapsedSeriesTile(cs, tt, lib, item, l));
         } else if (item is Map<String, dynamic>) {
-          items.add(_dismissibleBookTile(lib, cs, item, forkSeriesBookLabel(item) ?? l.standalone, l)); // Fork: keeps its #N
+          items.add(_dismissibleBookTile(lib, cs, item, l.standalone, l));
         }
       }
     } else {
@@ -405,12 +409,10 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   Widget _buildGridView(ColorScheme cs, TextTheme tt, LibraryProvider lib,
       List<_BookSection> sections, List<Widget> headerWidgets, double bottomPad, AppLocalizations l) {
-    // Fork: each book's own shape, sized by the tiles shown (a series by its first book)
-    double cellRatio(ForkShelfFrames f) => forkGridTall(f) ? f.gridCellRatio : 0.65;
+    if (kForkAuthorBooks) return _forkBuildGridView(cs, tt, lib, sections, headerWidgets, bottomPad, l); // Fork
     if (_groupBySeries) {
       // Collapsed: mix series tiles and standalone book tiles in a grid
       final collapsed = _buildCollapsedItems(sections);
-      final frames = forkGridFrames([for (final c in collapsed) c is _BookSection ? c.books.firstOrNull : c], 1.0); // Fork
       return CustomScrollView(
         controller: widget.scrollController,
         slivers: [
@@ -420,16 +422,14 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
             sliver: SliverGrid(
               gridDelegate: sheetBookGridDelegate(
                 context,
-                childAspectRatio: cellRatio(frames),
+                childAspectRatio: 0.65,
               ),
               delegate: SliverChildBuilderDelegate((_, i) {
                 final item = collapsed[i];
                 if (item is _BookSection) {
-                  return _collapsedSeriesGridTile(cs, tt, lib, item, // Fork
-                      coverAspectRatio: forkGridSlot(frames, item.books.firstOrNull));
+                  return _collapsedSeriesGridTile(cs, tt, lib, item);
                 }
-                return GridBookTile(item: item as Map<String, dynamic>, // Fork: each book's own shape
-                    coverAspectRatio: frames.of(item), coverSlot: forkGridSlot(frames, item));
+                return GridBookTile(item: item as Map<String, dynamic>);
               }, childCount: collapsed.length),
             ),
           ),
@@ -437,7 +437,6 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
       );
     }
     // Non-collapsed grid with series dividers
-    final frames = forkGridFrames([for (final s in sections) ...s.books], 1.0); // Fork
     return CustomScrollView(
       controller: widget.scrollController,
       slivers: [
@@ -449,11 +448,10 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
             sliver: SliverGrid(
               gridDelegate: sheetBookGridDelegate(
                 context,
-                childAspectRatio: cellRatio(frames),
+                childAspectRatio: 0.65,
               ),
               delegate: SliverChildBuilderDelegate(
-                (_, i) => GridBookTile(item: section.books[i], sequenceBadge: _sequenceFor(section.books[i], section.label)?.replaceFirst('#', ''),
-                    coverAspectRatio: frames.of(section.books[i]), coverSlot: forkGridSlot(frames, section.books[i])), // Fork
+                (_, i) => GridBookTile(item: section.books[i], sequenceBadge: _sequenceFor(section.books[i], section.label)?.replaceFirst('#', '')),
                 childCount: section.books.length,
               ),
             ),
@@ -465,6 +463,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
   }
 
   Widget _collapsedSeriesTile(ColorScheme cs, TextTheme tt, LibraryProvider lib, _BookSection section, AppLocalizations l) {
+    if (kForkAuthorBooks) return _forkCollapsedSeriesTile(cs, tt, lib, section, l); // Fork
     final bookCount = section.books.length;
     final headers = lib.mediaHeaders;
     final coverUrls = section.books.take(3).map((b) {
@@ -515,7 +514,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
                 children: [
                   Text(section.label, style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                     maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text(watchlistSeriesCount(section.seriesId, section.books) ?? l.authorBooksBookCount(bookCount),
+                  Text(l.authorBooksBookCount(bookCount),
                     style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                 ],
               )),
@@ -527,13 +526,13 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
     );
   }
 
-  Widget _collapsedSeriesGridTile(ColorScheme cs, TextTheme tt, LibraryProvider lib, _BookSection section,
-      {double coverAspectRatio = 1.0}) {
+  Widget _collapsedSeriesGridTile(ColorScheme cs, TextTheme tt, LibraryProvider lib, _BookSection section) {
+    if (kForkAuthorBooks) return _forkCollapsedSeriesGridTile(cs, tt, lib, section); // Fork
     return GridSeriesTileDirect(series: {
       'name': section.label,
       'id': section.seriesId ?? '',
       'books': section.books,
-    }, coverAspectRatio: coverAspectRatio);
+    });
   }
 
 
@@ -564,6 +563,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
   }
 
   Widget _dismissibleBookTile(LibraryProvider lib, ColorScheme cs, Map<String, dynamic> book, String sectionLabel, AppLocalizations l) {
+    if (kForkAuthorBooks) return _forkDismissibleBookTile(lib, cs, book, sectionLabel, l); // Fork
     final bookId = book['id'] as String? ?? '';
     final bookTitle = (book['media'] as Map<String, dynamic>?)?['metadata']?['title'] as String? ?? l.unknown;
     final isOnAbsorbing = lib.isOnAbsorbingList(bookId);
@@ -571,7 +571,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: SwipeAction(
         key: ValueKey('absorb-$bookId'),
-        onStartToEnd: isOnAbsorbing || ApiService.isWatchlistItem(bookId)
+        onStartToEnd: isOnAbsorbing
             ? null
             : SwipeActionSpec(
                 icon: Icons.add_circle_outline_rounded,
@@ -594,6 +594,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
   }
 
   Widget _buildHeader(ColorScheme cs, TextTheme tt, Map<String, String> headers, AppLocalizations l, {bool canEdit = false}) {
+    if (kForkAuthorBooks) return _forkBuildHeader(cs, tt, headers, l, canEdit: canEdit); // Fork
     return sheetPersonHeader(
       context,
       avatar: Container(
@@ -615,7 +616,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
             : _avatarPlaceholder(cs),
       ),
       title: _displayName,
-      subtitle: watchlistAuthorSubtitle(widget.authorId, _books) ?? (_books.isNotEmpty ? l.authorBooksBookCount(_books.length) : null),
+      subtitle: _books.isNotEmpty ? l.authorBooksBookCount(_books.length) : null,
       trailing: canEdit
           ? IconButton(
               icon: Icon(Icons.edit_rounded, size: 20, color: cs.onSurfaceVariant),
@@ -627,14 +628,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
   }
 
   void _openEditAuthor() {
-    if (isWatchlistAuthorId(widget.authorId)) {
-      showWatchlistAuthorSettingsSheet(context, authorId: widget.authorId, name: _displayName, onChanged: () {
-        if (mounted) _loadAuthorAndBooks();
-      }, onUnfollowed: () {
-        if (mounted) Navigator.of(context).pop();
-      });
-      return;
-    }
+    if (kForkAuthorBooks && _forkOpenEditAuthor()) return; // Fork
     showEditAuthorSheet(
       context,
       authorId: widget.authorId,

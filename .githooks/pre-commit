@@ -1,11 +1,41 @@
 #!/usr/bin/env bash
-# Refuse a commit that changes app files without a matching entry in FORK_NOTES.md.
-# Skip once with FORK_NOTES_SKIP=1 (for example while resolving a rebase conflict).
+# Fork guard, run on every commit by every agent. Rules: AGENTS.md.
+#
+# 1. Changed app files must be listed in FORK_NOTES.md. Skip once with
+#    FORK_NOTES_SKIP=1 (only for an upstream sync merge, whose upstream files
+#    trip the check).
+# 2. An upstream sync merge must not bring unreviewed upstream changes to code
+#    the fork replaces (scripts/fork/drift.py). Not skippable: port the fix or
+#    review it, then bump the row in FORK_NOTES.md.
+# 3. The "Copies and bypasses" table must still resolve when it changes.
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# The installed copies (scripts/fork/install-hooks.sh) work on every branch.
+tools=$(cd "$(dirname "$0")" && pwd)
+[ -f "$tools/drift.py" ] || tools=scripts/fork
+hooks_dir=$(dirname "$0")
+
+# --- 2. drift gate on upstream sync merges (runs first, never skipped) -------
+"$hooks_dir/fork-drift-gate" || exit 1
+
+# --- 3. drift table still resolves -------------------------------------------
+if git diff --cached --name-only | grep -qx 'FORK_NOTES.md'; then
+  if base=$(git merge-base HEAD upstream/main 2>/dev/null); then
+    if ! python3 "$tools/drift.py" --check --target "$base" >/tmp/fork-drift-check.$$ 2>&1; then
+      echo "FORK_NOTES.md 'Copies and bypasses' table has rows that do not resolve:"
+      cat /tmp/fork-drift-check.$$; rm -f /tmp/fork-drift-check.$$
+      exit 1
+    fi
+    rm -f /tmp/fork-drift-check.$$
+  fi
+fi
+
+# --- 1. FORK_NOTES.md lists every changed app file ---------------------------
 [ "${FORK_NOTES_SKIP:-}" = "1" ] && exit 0
 
 staged=$(git diff --cached --name-only --diff-filter=ACMRD)
 changed=$(printf '%s\n' "$staged" \
-  | grep -E '^(lib/|android/|ios/|pubspec\.yaml$|\.githooks/)' \
+  | grep -E '^(lib/|android/|ios/|packages/|pubspec\.yaml$|\.githooks/|scripts/fork/)' \
   | grep -vE '^lib/l10n/app_localizations')
 [ -z "$changed" ] && exit 0
 
@@ -19,7 +49,7 @@ notes=$(git show :FORK_NOTES.md)
 missing=""
 while IFS= read -r f; do
   [ -z "$f" ] && continue
-  printf '%s' "$notes" | grep -qF -- "$f" || missing="$missing\n  $f"
+  grep -qF -- "$f" <<< "$notes" || missing="$missing\n  $f"
 done <<< "$changed"
 
 if [ -n "$missing" ]; then

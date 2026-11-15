@@ -31,7 +31,7 @@ import '../services/find_in_ebook.dart';
 import '../services/fork/timing_index_narration.dart';
 import '../services/highlight_sync.dart';
 import '../services/progress_sync_service.dart';
-import '../services/reader_font_service.dart';
+import '../services/fork/reader_font_service.dart'; // Fork
 import '../services/scoped_prefs.dart';
 import '../services/lyrics_service.dart';
 import '../services/read_along_script.dart';
@@ -52,7 +52,7 @@ import '../utils/chapter_title_match.dart';
 import '../utils/percent_escapes.dart';
 import 'adaptive_modal.dart';
 import 'overlay_toast.dart';
-import 'page_curl.dart';
+import 'fork/page_curl.dart'; // Fork
 import 'reader_tap_zones.dart';
 import 'transcription_download_prompt.dart';
 import 'narration_download_dialog.dart';
@@ -71,6 +71,7 @@ import 'fork/reader_font_picker.dart';
 import 'fork/word_reading_mode.dart';
 
 part 'fork/ebook_reader_settings.dart';
+part 'fork/ebook_reader_turns.dart'; // Fork
 
 typedef _ReaderAction = ({
   IconData icon,
@@ -79,6 +80,27 @@ typedef _ReaderAction = ({
   bool enabled,
   VoidCallback onTap,
 });
+
+/// Reader background/text presets (e-reader themes). Colors are hex so they
+/// feed both the WebView CSS and the Flutter overlays.
+class _ReaderPalette {
+  final String id;
+  final String label;
+  final String bg; // '#rrggbb'
+  final String fg;
+  const _ReaderPalette(this.id, this.label, this.bg, this.fg);
+  Color get bgColor => Color(int.parse('FF${bg.substring(1)}', radix: 16));
+  Color get fgColor => Color(int.parse('FF${fg.substring(1)}', radix: 16));
+}
+
+// ignore: unused_element
+const _kReaderPalettes = [
+  _ReaderPalette('light', 'Light', '#ffffff', '#121212'),
+  _ReaderPalette('sepia', 'Sepia', '#f4ecd8', '#5b4636'),
+  _ReaderPalette('gray', 'Gray', '#333537', '#e6e6e6'),
+  _ReaderPalette('dark', 'Dark', '#000000', '#ffffff'),
+];
+
 
 class EbookReaderView extends StatefulWidget {
   final String itemId;
@@ -126,6 +148,7 @@ class EbookReaderView extends StatefulWidget {
 }
 
 class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObserver {
+  void _forkSetState(VoidCallback fn) => setState(fn); // Fork: for the fork parts
   EpubController? _epubController;
   bool _loading = true;
   String? _error;
@@ -348,6 +371,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// audiobook beside a read along EPUB does that only with Sync reading and
   /// listening on, as any book with both does.
   Future<bool> _narrationMovesSpots() async {
+    if (_forkReader) return _forkNarrationMovesSpots(); // Fork
     await _audioMetaLookup;
     if (!_hasAudio || _audioIsNarration) return true;
     return PlayerSettings.getSyncReadingListening();
@@ -759,22 +783,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   // Fork: a step in whichever focus view is up.
   void _focusStep(bool forward, {bool byUser = true}) =>
       _word.on ? _wordStep(forward, byUser: byUser) : _sentenceStep(forward);
-
-  // Fork: a word on, or back; past either end of the sentence it carries
-  // into the next (or the last word of the one before).
-  void _wordStep(bool forward, {bool byUser = true}) {
-    if (!_word.on || _sentenceSection < 0 || _sentencesLoading) return;
-    final words = _currentWords;
-    final at = _word.index.clamp(0, max(0, words.length - 1)).toInt();
-    if (forward ? at + 1 < words.length : at > 0) {
-      _sentenceDir = forward ? 1 : -1;
-      setState(() => _word.index = at + (forward ? 1 : -1));
-      if (byUser) _userMoved('word');
-      _armSentenceAuto();
-      return;
-    }
-    _sentenceStep(forward, byUser: byUser);
-  }
 
   void _sentenceStep(bool forward, {bool byUser = true}) {
     if (!_focusView || _sentenceSection < 0 || _sentencesLoading) return;
@@ -1234,19 +1242,32 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   Future<void> _loadSettings() async {
-    await _publisherStyling.load();
-    await _loadReaderAppearance();
-    // Resolve saved BookOrbit font IDs before the initial theme is built.
-    try {
-      await ReaderFontService().load();
-    } catch (error) {
-      debugPrint('[EbookReader] Could not read cached fonts: $error');
-    }
+    if (_forkReader) return _forkLoadSettings(); // Fork
+    _fontSize = await ScopedPrefs.getInt(_kFontSize) ?? 16;
+    _lineHeight = await ScopedPrefs.getDouble(_kLineHeight) ?? 1.4;
+    _alignLeft = await ScopedPrefs.getBool(_kAlignLeft) ?? false;
+    final legacyMargin = await ScopedPrefs.getInt(_kMargin) ?? 16;
+    _marginH = await ScopedPrefs.getInt(_kMarginH) ?? legacyMargin;
+    _marginV = await ScopedPrefs.getInt(_kMarginV) ?? legacyMargin;
+    final si = (await ScopedPrefs.getInt(_kSpread) ?? 0).clamp(0, 2);
+    _spread = _spreadModes[si];
     final prefs = await SharedPreferences.getInstance();
+    _scroll = prefs.getBool(_kScroll) ?? false;
+    final turn = prefs.getString(_kTurnStyle);
+    if (turn == 'none' || kDrawnTurnStyles.contains(turn)) _turnStyle = turn!;
     _controlsHideAfter = prefs.getInt(_kControlsHide) ?? 5;
     _tapZones = await ReaderTapZones.load();
+    _paragraphSpacing = await ScopedPrefs.getDouble(_kParagraphSpacing) ?? -1;
+    _themeId = await ScopedPrefs.getString(_kTheme) ?? '';
+    _fontId = await ScopedPrefs.getString(_kFont) ?? 'original';
     _pinTop = await ScopedPrefs.getBool(_kPinTop) ?? false;
-    await _word.load();
+    _sentenceMode = await ScopedPrefs.getBool(_kSentenceMode) ?? false;
+    _sentencesAtATime = (await ScopedPrefs.getInt(_kSentencesAtATime) ?? 1).clamp(1, 5);
+    _sentenceWpm = (await ScopedPrefs.getInt(_kSentenceWpm) ?? 250).clamp(100, 600);
+    final transition = await ScopedPrefs.getString(_kSentenceTransition);
+    if (transition == 'fade' || transition == 'slide' || transition == 'burst') {
+      _sentenceTransition = transition!;
+    }
     final barProgress = await ScopedPrefs.getString(_kTopBarProgress);
     if (barProgress == 'chapter' || barProgress == 'both') _topBarProgress = barProgress!;
     _keepAwake = await ScopedPrefs.getBool(_kKeepAwake) ?? true;
@@ -1260,6 +1281,16 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         .clamp(_autoScrollMin, _autoScrollMax)
         .toDouble();
     if (mounted) setState(() {});
+  }
+
+  // Resolve the active palette; empty selection follows the app's brightness.
+  _ReaderPalette _resolvePalette(BuildContext context) {
+    if (_forkReaderSettings) return _forkResolvePalette(context); // Fork
+    for (final p in _kReaderPalettes) {
+      if (p.id == _themeId) return p;
+    }
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return dark ? _kReaderPalettes[3] : _kReaderPalettes[0];
   }
 
   ReaderFont get _font => readerFontById(_fontId) ?? kBuiltinReaderFonts.first;
@@ -1280,57 +1311,47 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     if (mounted) await _applySettings();
   }
 
-  Future<String> _readerFontFaceCss() async {
-    try {
-      return await ReaderFontService().fontFaceCss(_font);
-    } catch (error) {
-      debugPrint('[EbookReader] Could not load reader font: $error');
-      return '';
-    }
+  /// Define the @font-face injector once: a content hook that stamps the
+  /// current downloaded font's @font-face into every rendered section's iframe.
+  // ignore: unused_element
+  void _setupFontInjector() {
+    _epubController?.webViewController?.evaluateJavascript(source: '''
+      (function(){
+        if (window.__absorbFontInit) return;
+        window.__absorbFontInit = true;
+        window.__absorbFontFace = '';
+        function applyTo(doc){
+          if(!doc || !doc.head) return;
+          var old = doc.getElementById('absorb-fontface');
+          if(old && old.parentNode) old.parentNode.removeChild(old);
+          if(!window.__absorbFontFace) return;
+          var s = doc.createElement('style');
+          s.id = 'absorb-fontface';
+          s.textContent = window.__absorbFontFace;
+          doc.head.appendChild(s);
+        }
+        // Exposed so the auto-scroll blind can stamp the same @font-face into
+        // its own iframe - a downloadable font is a per-document declaration,
+        // so a second rendition without this hook renders in a fallback face.
+        window.__absorbApplyFontToDoc = applyTo;
+        window.__absorbApplyFont = function(css){
+          window.__absorbFontFace = css || '';
+          try { rendition.getContents().forEach(function(c){ applyTo(c.document); }); } catch(e){}
+          try {
+            if (window.__absorbBlindRendition) {
+              window.__absorbBlindRendition.getContents().forEach(function(c){ applyTo(c.document); });
+            }
+          } catch(e){}
+        };
+        try { rendition.hooks.content.register(function(contents){ applyTo(contents.document); }); } catch(e){}
+      })();
+    ''');
   }
 
   Future<void> _applyFontFace() async {
     final css = await _readerFontFaceCss();
     await _epubController?.webViewController?.evaluateJavascript(
         source: 'applyReaderFontFace(${jsonEncode(css)})');
-  }
-
-  Map<String, Object?>? get _publisherStyleValues => _publisherStyling.values(
-    fontFamily: _font.family.isEmpty ? null : (_font.downloadable ? '"${_font.family}"' : _font.family),
-    lineHeight: _lineHeight,
-    paragraphSpacing: _paragraphSpacing,
-    verticalMargin: _marginV,
-    typography: {
-      ..._readerTypography(),
-      if (_indent >= 0) 'text-indent': '${_indent}em',
-    },
-  );
-
-  Future<void> _updatePublisherStyling(bool enabled) =>
-      _publisherStyling.change(enabled, () async {
-        if (_autoScroll) await _toggleAutoScroll();
-        if (!mounted) return false;
-        if (_readAlongOn) _stopReadAlong();
-        setState(() {
-          _initialCfi = _publisherStyling.anchorForReload(
-            _currentCfi ?? _initialCfi, waitingForProgress: _pendingPercentJump != null,
-          );
-          _settleJumpCfi = null;
-          if (_pendingPercentJump != null) _firstShownCfi = null;
-          _clearSelection();
-          _curlShotCfi = null;
-          _remountViewer();
-        });
-        return true;
-      });
-
-  void _remountViewer() {
-    _locationsReady = false;
-    _chapterPage = 0;
-    _chapterPageTotal = 0;
-    _viewerKey++;
-    _didLoadRescue = false;
-    _didInitViewer = false;
   }
 
   Future<void> _updateSpread(int index) async {
@@ -1379,6 +1400,14 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   // The page itself only knows that the app draws these turns.
   void _applyTurnStyle() =>
       unawaited(_epubController?.setTurnStyle(kDrawnTurnStyles.contains(_turnNow) ? 'curl' : _turnNow));
+
+  // ignore: unused_element
+  String _turnStyleLabel(AppLocalizations l, String style) => switch (style) {
+        'none' => l.readerPageTurnNone,
+        'slide' => l.readerPageTurnSlide,
+        'curl' => l.readerPageTurnCurl,
+        _ => l.readerPageTurnRipple,
+      };
 
   /// Where a turn starts: the finger that asked for it, or the side the page
   /// is going to.
@@ -1777,6 +1806,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// [fresh] pictures the page as it is right now rather than trusting the
   /// one taken when it came up (read along recolors it as it goes).
   Future<void> _turnPage(bool forward, {bool fresh = false}) async {
+    if (_forkReader) return _forkTurnPage(forward, fresh: fresh); // Fork
     final c = _epubController;
     if (c == null) return;
     if (_curlOn && _curling && _curlDragForward == null && !_curlDragReady) {
@@ -1795,8 +1825,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final run = ++_curlRun;
     _curling = true;
     try {
-      await _peeking;
-      if (run != _curlRun) return;
       final shot = (fresh ? null : _readyCurlShot) ?? await _pictureOfPage();
       if (run != _curlRun) return;
       if (shot == null) {
@@ -1804,95 +1832,23 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         return;
       }
       final origin = _turnOrigin(forward);
-      // A turn asked for fresh (read along, with its highlight just moved)
-      // doesn't use a picture of the next page taken before.
-      final next = forward && !fresh ? _readyNextShot : null;
-      if (next != null) {
-        // The next page is pictured already: it shows past the turning page
-        // from the start, and the live page turns under them both.
-        _curl.show(shot, under: next, origin: origin, grabY: origin.dy);
+      if (forward || _revealsUnder) {
+        _curl.show(shot, origin: origin, grabY: origin.dy);
+        // A curl lifts the page where it was touched.
+        if (_turnNow == 'curl') _curl.follow(Offset(max(origin.dx, _curl.size.width * 0.75), origin.dy));
         await WidgetsBinding.instance.endOfFrame;
         if (run != _curlRun) return;
-        _curlTurning = _turnUnderLiveCurl(c, true, run, wait: const Duration(milliseconds: 700), leaving: shot);
-        await _settleCurl(away: true);
-        await _curlTurning;
-      } else if (forward || _revealsUnder) {
-        final curl = _rolls;
-        _curl.show(shot, origin: origin, grabY: origin.dy, blankUnder: curl);
-        final w = _curl.size.width;
-        if (curl) {
-          // The page underneath takes a fifth of a second or so to turn, and
-          // until it has only plain paper can show past the turning page. So
-          // the page only stirs while it does, showing next to none of it,
-          // and turns over at speed once the next page is there to see.
-          _curl.follow(Offset(w * 0.97, origin.dy));
-          _curl.creep(Offset(w * 0.9, origin.dy), const Duration(milliseconds: 300));
-        }
-        await WidgetsBinding.instance.endOfFrame;
-        if (run != _curlRun) return;
-        await _turnUnderLiveCurl(c, forward, run, wait: const Duration(milliseconds: 350), leaving: shot);
-        if (run != _curlRun) return;
+        forward ? c.next() : c.prev();
         await _settleCurl(away: true);
       } else {
-        final kept = _shotBefore[_currentCfi];
-        if (kept == null) {
-          // The page before has to be turned to and pictured first.
-          _curl.show(shot);
-          _curl.stirBack();
-        }
-        final prev = kept ?? await _turnUnderCurl(c, forward: false, cover: shot, run: run);
+        final prev = await _turnUnderCurl(c, forward: false, cover: shot, run: run);
         if (prev == null || run != _curlRun) return;
         _curl.show(prev, under: shot, away: 1, origin: origin, grabY: origin.dy);
-        if (kept != null) await _turnBehindKept(c, run);
-        if (run != _curlRun) return;
-        await _settleCurl(away: false, laying: true);
-        await _curlTurning;
+        await _settleCurl(away: false);
       }
     } finally {
       if (run == _curlRun) _endCurl();
     }
-  }
-
-  /// What a move to a new page updates around the page: progress, the
-  /// bookmark, highlights, and the saved spot.
-  void _settleRelocation(EpubLocation value) {
-    if (!mounted) return;
-    if (_autoScroll || _readAlongOn) _publisherStyling.clearAnchor();
-    if (_focusView && _sentenceSection < 0 && !_sentencesLoading) {
-      unawaited(_startSentenceMode());
-    }
-    _queueCurlShot();
-    _updateBookmarkState();
-    _repaintHighlightMarks();
-    // The start page shown while waiting to jump to another app's
-    // saved percentage isn't the reader's spot - don't save it.
-    // Turning off it (or a find / read along move) drops the jump.
-    if (_pendingPercentJump != null) {
-      if (value.startCfi == _firstShownCfi) return;
-      _pendingPercentJump = null;
-    }
-    if (_locationsReady) {
-      // Trust the percentage only once epub.js has built its
-      // location index. Before that it reports a bogus spine
-      // estimate that jumps around (e.g. 75% then 25%) — pushing
-      // it would corrupt the server's percent and could even mark
-      // the book finished (isFinished = progress >= 1.0).
-      setState(() => _progress = value.progress);
-      _syncProgress(_publisherStyling.anchor ?? value.startCfi, value.progress);
-    } else {
-      // Still save the fresh position, but keep the last-known-good
-      // percentage so the stored progress never regresses.
-      _syncProgress(_publisherStyling.anchor ?? value.startCfi, _progress);
-    }
-  }
-
-  /// Saves where a turn still in play moved the page, without the rest of
-  /// what settling it does.
-  void _saveHeldRelocation() {
-    final value = _relocatedInTurn;
-    if (value == null || !mounted) return;
-    if (_pendingPercentJump != null && value.startCfi == _firstShownCfi) return;
-    _syncProgress(_publisherStyling.anchor ?? value.startCfi, _locationsReady ? value.progress : _progress);
   }
 
   /// Plays a turn out, quickly when more are waiting behind it.
@@ -1932,41 +1888,9 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     return _pictureOfPage();
   }
 
-  /// Turns the live page under a curl and, once it has landed and drawn,
-  /// lets it show past the curl.
-  /// [leaving] is the picture of the page turned away from, kept for a turn
-  /// back to it.
-  Future<void> _turnUnderLiveCurl(EpubController c, bool forward, int run,
-      {required Duration wait, ui.Image? leaving}) async {
-    final landed = _curlLanded = Completer<bool>();
-    forward ? c.next() : c.prev();
-    final moved = await landed.future.timeout(wait, onTimeout: () => false);
-    if (identical(_curlLanded, landed)) _curlLanded = null;
-    if (run != _curlRun) return;
-    final cfi = _currentCfi;
-    // Let the page that landed draw before it shows.
-    await WidgetsBinding.instance.endOfFrame;
-    if (run != _curlRun) return;
-    if (moved && forward && leaving != null && cfi != null) {
-      _shotBefore.remove(cfi);
-      _shotBefore[cfi] = leaving;
-      while (_shotBefore.length > 3) {
-        _shotBefore.remove(_shotBefore.keys.first);
-      }
-    }
-    _curl.revealUnder();
-  }
-
-  /// Going back to a page already pictured: the curl is up with that picture,
-  /// so the live page turns back behind it while the curl plays.
-  Future<void> _turnBehindKept(EpubController c, int run) async {
-    await WidgetsBinding.instance.endOfFrame;
-    if (run != _curlRun) return;
-    _curlTurning = _turnUnderCover(c, false, run);
-  }
-
   /// Turns the real page while a picture covers it, and waits for it to land.
   Future<bool> _turnUnderCover(EpubController c, bool forward, int run) async {
+    if (_forkReader) return _forkTurnUnderCover(c, forward, run); // Fork
     final landed = _curlLanded = Completer<bool>();
     forward ? c.next() : c.prev();
     final moved = await landed.future.timeout(const Duration(milliseconds: 700), onTimeout: () => false);
@@ -1978,84 +1902,39 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   Future<ui.Image?> _pictureOfPage() async {
+    if (_forkReader) return _forkPictureOfPage(); // Fork
     final wc = _epubController?.webViewController;
     if (wc == null) return null;
+    final started = DateTime.now();
     try {
-      // The web view sometimes hands back a black picture while it is still
-      // drawing; turned over the page, that blacks the screen out. Try again
-      // once it has drawn, and turn without the curl if it is still black.
-      for (var attempt = 0; attempt < 2; attempt++) {
-        if (attempt > 0) {
-          await WidgetsBinding.instance.endOfFrame;
-          await Future.delayed(const Duration(milliseconds: 60));
-          if (!mounted) return null;
-        }
-        final bytes = await wc.takeScreenshot(
-            screenshotConfiguration: ScreenshotConfiguration(compressFormat: CompressFormat.JPEG, quality: 92));
-        if (bytes == null || bytes.isEmpty) return null;
-        if (!mounted) return null;
-        if (await _pictureIsBlank(bytes)) {
-          debugPrint('[PageCurl] the picture of the page came back black (try ${attempt + 1})');
-          continue;
-        }
-        final codec = await ui.instantiateImageCodec(bytes);
-        final image = (await codec.getNextFrame()).image;
-        return image;
-      }
-      return null;
+      final bytes = await wc.takeScreenshot(
+          screenshotConfiguration: ScreenshotConfiguration(compressFormat: CompressFormat.JPEG, quality: 92));
+      if (bytes == null || bytes.isEmpty) return null;
+      final codec = await ui.instantiateImageCodec(bytes);
+      final image = (await codec.getNextFrame()).image;
+      debugPrint('[PageCurl] pictured the page in ${DateTime.now().difference(started).inMilliseconds}ms '
+          '(${image.width}x${image.height})');
+      return image;
     } catch (e) {
       debugPrint('[PageCurl] could not picture the page: $e');
       return null;
     }
   }
 
-  /// True when a picture of a page that isn't black came out all but black.
-  Future<bool> _pictureIsBlank(Uint8List bytes) async {
-    if (!mounted || _resolvePalette(context).bgColor.computeLuminance() < 0.02) return false;
-    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 24);
-    final small = (await codec.getNextFrame()).image;
-    final data = await small.toByteData(format: ui.ImageByteFormat.rawRgba);
-    final total = small.width * small.height;
-    small.dispose();
-    if (data == null || total == 0) return false;
-    var black = 0;
-    for (var i = 0; i < total; i++) {
-      final o = i * 4;
-      if (data.getUint8(o) + data.getUint8(o + 1) + data.getUint8(o + 2) < 30) black++;
-    }
-    return black > total * 0.9;
-  }
-
   ui.Image? get _readyCurlShot => _curlShotCfi != null && _curlShotCfi == _currentCfi ? _curlShot : null;
 
   /// Pictures the page once it has settled, so the next curl starts at once.
   void _queueCurlShot() {
+    if (_forkReader) return _forkQueueCurlShot(); // Fork
     if (!_curlOn) return;
     _curlShotTimer?.cancel();
     _curlShotTimer = Timer(const Duration(milliseconds: 300), () async {
-      // One picturing at a time: while the next page is pictured, the page
-      // is a page ahead, and a picture taken then would be of that page.
-      if (_shooting) {
-        _queueCurlShot();
-        return;
-      }
       if (!mounted || _curling || !_curlOn) return;
-      _shooting = true;
-      try {
-        final cfi = _currentCfi;
-        final looks = _shotLooks;
-        final shot = await _pictureOfPage();
-        if (shot == null || !mounted || _curling || _currentCfi != cfi || looks != _shotLooks) return;
-        _curlShot = shot;
-        _curlShotCfi = cfi;
-        if (_picturesAhead && cfi != null && _nextShotCfi != cfi) {
-          final peek = _peeking = _pictureNextPage(cfi, shot, looks);
-          await peek;
-          if (identical(_peeking, peek)) _peeking = null;
-        }
-      } finally {
-        _shooting = false;
-      }
+      final cfi = _currentCfi;
+      final shot = await _pictureOfPage();
+      if (shot == null || !mounted || _curling || _currentCfi != cfi) return;
+      _curlShot = shot;
+      _curlShotCfi = cfi;
     });
   }
 
@@ -2065,48 +1944,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   bool get _picturesAhead => _rolls && !_readAlongOn && !_focusView && _selectionText == null;
 
   ui.Image? get _readyNextShot => _nextShotCfi != null && _nextShotCfi == _currentCfi ? _nextShot : null;
-
-  /// Pictures the page after this one without turning to it: with the page
-  /// covered by [cover], a picture of itself, the next page is shown for a
-  /// moment, pictured, and the page put back. Nothing changes on screen.
-  Future<void> _pictureNextPage(String cfi, ui.Image cover, int looks) async {
-    final wc = _epubController?.webViewController;
-    if (wc == null) return;
-    _curl.show(cover);
-    var peeked = false;
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || _curling || _currentCfi != cfi) return;
-      final moves = _relocations;
-      peeked = await wc.evaluateJavascript(source: 'absorbPeekNext()') == true;
-      if (!peeked || !mounted) return;
-      // Let the next page paint before it is pictured.
-      await WidgetsBinding.instance.endOfFrame;
-      await Future.delayed(const Duration(milliseconds: 40));
-      if (!mounted) return;
-      final next = await _pictureOfPage();
-      // Kept only if the page stayed a page ahead the whole time: a jump, a
-      // resize or a look change meanwhile makes it a picture of something
-      // else.
-      final held = await wc.evaluateJavascript(source: 'absorbPeekHeld()') == true;
-      if (next != null && held && _currentCfi == cfi && moves == _relocations && looks == _shotLooks) {
-        _nextShot = next;
-        _nextShotCfi = cfi;
-      }
-    } catch (e) {
-      debugPrint('[PageCurl] could not picture the next page: $e');
-    } finally {
-      if (peeked) {
-        try {
-          await wc.evaluateJavascript(source: 'absorbPeekBack()');
-          // The cover stays until the page is back.
-          await WidgetsBinding.instance.endOfFrame;
-          await Future.delayed(const Duration(milliseconds: 40));
-        } catch (_) {}
-      }
-      if (mounted && !_curling) _curl.hide();
-    }
-  }
 
   /// The page looks different now (a highlight, the theme, the font).
   void _refreshCurlShot() {
@@ -2136,19 +1973,14 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   void _curlDragMove(PointerMoveEvent e) {
+    if (_forkReader) return _forkCurlDragMove(e); // Fork
     final down = _curlDownAt;
     if (down == null || e.pointer != _curlPointer) return;
     final d = e.localPosition - down;
     final at = e.localPosition + _curlInset.topLeft;
     if (_curlDragForward == null) {
-      // From near a side the page can be taken by its corner and flipped up
-      // on a slant; elsewhere only a sideways drag turns it.
-      final w = _curl.size.width;
-      final nearSide = w > 0 && (down.dx < w * 0.3 || down.dx > w * 0.7);
-      // Judged once the finger has come a little way, by which way it went.
-      if (d.distance < 14) return;
-      if (d.dx.abs() < d.dy.abs() * (nearSide ? 0.5 : 1.2)) {
-        _curlDownAt = null;
+      if (d.dx.abs() < 14 || d.dx.abs() < d.dy.abs() * 1.2) {
+        if (d.dy.abs() > 14) _curlDownAt = null;
         return;
       }
       // A finger that rested before moving was pressing to select text.
@@ -2156,11 +1988,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         _curlDownAt = null;
         return;
       }
-      _curlDragForward = (d.dx < 0) != _readerRtl;
-      // The real page turns as the drag starts, long before the finger
-      // lifts; read along has to know now, or it pulls the page back to the
-      // narration mid turn.
-      _userMoved('swipe');
+      _curlDragForward = d.dx < 0;
       _curlDragLast = at;
       _curlDragStart = down + _curlInset.topLeft;
       unawaited(_startCurlDrag(_curlDragForward!, down + _curlInset.topLeft));
@@ -2175,32 +2003,21 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// so the page comes in from the left instead of half of it at once. The
   /// other drawn turns go by how far across the page the finger has come.
   Offset _curlDragPoint(bool forward, Offset at) {
+    if (_forkReader) return _forkCurlDragPoint(forward, at); // Fork
     final w = _curl.size.width;
-    if (_turnNow == 'curl') {
-      final x = _readerRtl ? w - at.dx : at.dx;
-      return Offset(forward ? x : 2 * x - w, at.dy);
-    }
-    final movement = _curlDragStart.dx - at.dx;
-    final moved = forward != _readerRtl ? movement : -movement;
-    // A flip turns as far as the finger has moved, as Play Books does: it
-    // has gone once the finger has come 0.84 of the way across.
-    if (_turnNow == 'flip') {
-      final share = moved / (w * 0.84);
-      final away = (forward ? share : 1 - share).clamp(0.0, 1.0);
-      return Offset(w - 2 * w * away, at.dy);
-    }
-    final away = (moved / (w * 0.8)).clamp(0.0, 1.0);
+    if (_turnNow == 'curl') return forward ? at : Offset(2 * at.dx - w, at.dy);
+    final away =
+        ((forward ? _curlDragStart.dx - at.dx : at.dx - _curlDragStart.dx) / (w * 0.8)).clamp(0.0, 1.0);
     return Offset(w - 2 * w * away, at.dy);
   }
 
   Future<void> _startCurlDrag(bool forward, Offset start) async {
+    if (_forkReader) return _forkStartCurlDrag(forward, start); // Fork
     final c = _epubController;
     if (c == null) return;
     final run = ++_curlRun;
     _curling = true;
     _curlDragReady = false;
-    await _peeking;
-    if (run != _curlRun) return;
     final shot = _readyCurlShot ?? await _pictureOfPage();
     if (run != _curlRun) return;
     if (shot == null) {
@@ -2209,31 +2026,18 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       return;
     }
     if (forward || _revealsUnder) {
-      // Plain paper shows past the curl until the page underneath has
-      // turned, rather than this page again.
-      final next = forward ? _readyNextShot : null;
-      _curl.show(shot, under: next, grabY: start.dy, origin: start, blankUnder: _rolls && next == null);
+      _curl.show(shot, grabY: start.dy, origin: start);
       await WidgetsBinding.instance.endOfFrame;
       if (run != _curlRun) return;
-      _curlTurning = _turnUnderLiveCurl(c, forward, run, wait: const Duration(milliseconds: 700), leaving: shot);
+      forward ? c.next() : c.prev();
     } else {
-      final kept = _shotBefore[_currentCfi];
-      if (kept == null) {
-        // The page before has to be turned to and pictured first.
-        _curl.show(shot);
-        _curl.stirBack();
-      }
-      final prev = kept ?? await _turnUnderCurl(c, forward: false, cover: shot, run: run);
+      final prev = await _turnUnderCurl(c, forward: false, cover: shot, run: run);
       if (run != _curlRun) return;
       if (prev == null) {
         _endCurl();
         return;
       }
       _curl.show(prev, under: shot, away: 1, grabY: start.dy, origin: start);
-      if (kept != null) {
-        await _turnBehindKept(c, run);
-        if (run != _curlRun) return;
-      }
     }
     _curlDragReady = true;
     final decided = _curlDragDecision;
@@ -2707,6 +2511,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   void _restoreHighlights() {
+    if (_forkReader) return _forkRestoreHighlights(); // Fork
     _epubController?.webViewController?.addJavaScriptHandler(
       handlerName: 'absorbCfiText',
       callback: (args) {
@@ -2736,18 +2541,10 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     // The layout is still settling when these first draw (load-rescue and
     // settle re-displays, font apply), and the boxes don't follow the text
     // when it moves - repaint once things calm down.
-    // The pictures taken for page turns show the boxes where they were, so
-    // they are taken again too.
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (!mounted) return;
-      _repaintHighlightMarks();
-      _refreshCurlShot();
-    });
-    Future.delayed(const Duration(milliseconds: 2600), () {
-      if (!mounted) return;
-      _repaintHighlightMarks();
-      _refreshCurlShot();
-    });
+    Future.delayed(const Duration(milliseconds: 900),
+        () { if (mounted) _repaintHighlightMarks(); });
+    Future.delayed(const Duration(milliseconds: 2600),
+        () { if (mounted) _repaintHighlightMarks(); });
   }
 
   /// Highlight boxes are computed once when the mark is drawn; a reflow after
@@ -3262,6 +3059,720 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     );
   }
 
+  void _showSettingsSheet() {
+    if (_forkReaderSettings) { unawaited(_forkShowSettingsSheet()); return; } // Fork
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    // Live preview for the side-margin slider so the WebView only re-paginates
+    // when the drag ends, not on every step.
+    int hPreview = _marginH;
+    var paraPreview = _paragraphSpacing;
+    Widget section(String title) => Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 8),
+          child: Text(title, style: tt.labelLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w600)),
+        );
+    var sheetRaMode = LyricsService.instance.readAlongMode;
+    var sheetRaColor = LyricsService.instance.readAlongColor;
+    showAdaptiveActionMenu(
+      context: context,
+      backgroundColor: cs.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      isScrollControlled: true,
+      desktopScrollWrap: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final l = AppLocalizations.of(ctx)!;
+          // DraggableScrollableSheet wires the inner scroll to the sheet so a
+          // downward drag past the minimum dismisses it - a bare
+          // SingleChildScrollView swallowed the drag and only the back button
+          // could close the sheet.
+          return SafeArea(
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.85,
+            minChildSize: 0.4,
+            maxChildSize: 0.95,
+            // A sideways swipe anywhere in the sheet flips to the next tab,
+            // like turning a page. Outside the scroll view so the blank
+            // space under a short tab counts too.
+            builder: (ctx, scrollCtrl) => GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragStart: (_) => _settingsSwipe = 0,
+            onHorizontalDragUpdate: (d) => _settingsSwipe += d.delta.dx,
+            onHorizontalDragEnd: (d) => _settingsSwiped(d, setSheetState),
+            child: SingleChildScrollView(
+            controller: scrollCtrl,
+            child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 32, height: 4,
+                    decoration: BoxDecoration(
+                      color: cs.onSurface.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(l.readerSettings, style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<int>(
+                    segments: [
+                      ButtonSegment(value: 0, label: Text(l.readerSectionText)),
+                      ButtonSegment(value: 1, label: Text(l.readerSectionPage)),
+                      ButtonSegment(value: 2, label: Text(l.readerSectionReading)),
+                      ButtonSegment(value: 3, label: Text(l.readerSectionScreen)),
+                    ],
+                    selected: {_settingsTab},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => _showSettingsTab(s.first, setSheetState),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                _settingsTabSwitcher(
+                  Column(
+                    key: ValueKey(_settingsTab),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+
+                if (_settingsTab == 0) ...[
+                // Font — opens a picker with built-in + downloadable fonts.
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () async {
+                    await _showFontSheet();
+                    setSheetState(() {});
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(children: [
+                      Icon(Icons.font_download_outlined, size: 20, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 12),
+                      Text(l.readerFont, style: tt.bodyMedium),
+                      const Spacer(),
+                      Text(_font.label,
+                          style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurfaceVariant),
+                    ]),
+                  ),
+                ),
+                const SizedBox(height: 4),
+
+                // Font size
+                Row(children: [
+                  Icon(Icons.text_fields_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerFontSize, style: tt.bodyMedium),
+                  const Spacer(),
+                  IconButton(
+                    icon: Icon(Icons.remove_rounded, size: 20, color: cs.onSurfaceVariant),
+                    onPressed: _fontSize > 10 ? () {
+                      setSheetState(() {});
+                      _updateFontSize(_fontSize - 1);
+                    } : null,
+                  ),
+                  Text('$_fontSize', style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  IconButton(
+                    icon: Icon(Icons.add_rounded, size: 20, color: cs.onSurfaceVariant),
+                    onPressed: _fontSize < 32 ? () {
+                      setSheetState(() {});
+                      _updateFontSize(_fontSize + 1);
+                    } : null,
+                  ),
+                ]),
+                const SizedBox(height: 8),
+
+                // Line height
+                Row(children: [
+                  Icon(Icons.format_line_spacing_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerLineSpacing, style: tt.bodyMedium),
+                  const Spacer(),
+                  Text(_lineHeight.toStringAsFixed(1), style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ]),
+                Slider(
+                  value: _lineHeight,
+                  min: 1.0,
+                  max: 2.5,
+                  divisions: 15,
+                  onChanged: (v) {
+                    setSheetState(() {});
+                    _updateLineHeight(double.parse(v.toStringAsFixed(1)));
+                  },
+                ),
+                const SizedBox(height: 8),
+
+                // Paragraph spacing; all the way left keeps the book's own.
+                Row(children: [
+                  Icon(Icons.segment_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerParagraphSpacing, style: tt.bodyMedium),
+                  const Spacer(),
+                  Text(paraPreview < 0 ? l.readerParagraphSpacingBook : _emLabel(paraPreview),
+                      style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ]),
+                Slider(
+                  value: paraPreview < 0 ? -0.25 : paraPreview,
+                  min: -0.25,
+                  max: 2.0,
+                  divisions: 9,
+                  onChanged: (v) => setSheetState(() => paraPreview = v < 0 ? -1 : v),
+                  onChangeEnd: (v) => _updateParagraphSpacing(v < 0 ? -1 : v),
+                ),
+                const SizedBox(height: 8),
+
+                // Text alignment
+                Row(children: [
+                  Icon(Icons.format_align_left_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerTextAlignment, style: tt.bodyMedium),
+                  const Spacer(),
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: [
+                      ButtonSegment(value: false, label: Text(l.readerAlignJustified)),
+                      ButtonSegment(value: true, label: Text(l.readerAlignLeft)),
+                    ],
+                    selected: {_alignLeft},
+                    onSelectionChanged: (sel) {
+                      setSheetState(() {});
+                      _updateAlignLeft(sel.first);
+                    },
+                  ),
+                ]),
+                const SizedBox(height: 8),
+
+                // Theme (background + text colors)
+                Row(children: [
+                  Icon(Icons.palette_outlined, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerTheme, style: tt.bodyMedium),
+                ]),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (final p in _kReaderPalettes) ...[
+                      _themeSwatch(
+                        p,
+                        (_themeId.isEmpty ? _resolvePalette(context).id : _themeId) == p.id,
+                        () { setSheetState(() {}); _updateReaderTheme(p.id); },
+                        cs,
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                ],
+
+                if (_settingsTab == 1) ...[
+                const SizedBox(height: 8),
+                // Side margins (left + right)
+                Row(children: [
+                  Icon(Icons.padding_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerSideMargins, style: tt.bodyMedium),
+                  const Spacer(),
+                  Text('${hPreview}px', style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ]),
+                Slider(
+                  value: hPreview.toDouble(),
+                  min: 0,
+                  max: 64,
+                  divisions: 16,
+                  onChanged: (v) => setSheetState(() => hPreview = v.round()),
+                  onChangeEnd: (v) => _updateMarginH(v.round()),
+                ),
+                const SizedBox(height: 4),
+
+                // Top & bottom margins
+                Row(children: [
+                  Icon(Icons.vertical_align_center_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerTopBottom, style: tt.bodyMedium),
+                  const Spacer(),
+                  Text('${_marginV}px', style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ]),
+                Slider(
+                  value: _marginV.toDouble(),
+                  min: 0,
+                  max: 64,
+                  divisions: 16,
+                  onChanged: (v) {
+                    setSheetState(() {});
+                    _updateMarginV(v.round());
+                  },
+                ),
+                const SizedBox(height: 12),
+
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.readerScrollMode, style: tt.bodyMedium),
+                  subtitle: Text(l.readerScrollModeHint,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  value: _scroll,
+                  onChanged: (v) {
+                    setSheetState(() {});
+                    _updateScroll(v);
+                  },
+                ),
+                ],
+
+                if (_settingsTab == 2) ...[
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.readerSentenceMode, style: tt.bodyMedium),
+                  subtitle: Text(l.readerSentenceModeHint,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  value: _sentenceMode,
+                  onChanged: (v) {
+                    setSheetState(() {});
+                    _updateSentenceMode(v);
+                  },
+                ),
+                if (_sentenceMode) ...[
+                  Row(children: [
+                    Icon(Icons.short_text_rounded, size: 20, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 12),
+                    Text(l.readerSentencesAtATime, style: tt.bodyMedium),
+                  ]),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 1, label: Text('1')),
+                        ButtonSegment(value: 2, label: Text('2')),
+                        ButtonSegment(value: 3, label: Text('3')),
+                        ButtonSegment(value: 5, label: Text('5')),
+                      ],
+                      selected: {_sentencesAtATime},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (s) {
+                        setSheetState(() {});
+                        _updateSentencesAtATime(s.first);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Icon(Icons.animation_rounded, size: 20, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 12),
+                    Text(l.readerSentenceTransition, style: tt.bodyMedium),
+                  ]),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final style in const ['none', 'fade', 'slide', 'burst'])
+                        ChoiceChip(
+                          label: Text(switch (style) {
+                            'fade' => l.readerSentenceTransitionFade,
+                            'slide' => l.readerPageTurnSlide,
+                            'burst' => l.readerSentenceTransitionBurst,
+                            _ => l.readerPageTurnNone,
+                          }),
+                          selected: _sentenceTransition == style,
+                          onSelected: (_) {
+                            setSheetState(() {});
+                            _updateSentenceTransition(style);
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.readerSentenceAutoAdvance, style: tt.bodyMedium),
+                    value: _sentenceAuto,
+                    onChanged: (v) {
+                      setSheetState(() {});
+                      _setSentenceAuto(v);
+                    },
+                  ),
+                  Row(children: [
+                    Icon(Icons.speed_rounded, size: 20, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 12),
+                    Text(l.readerSentenceSpeed, style: tt.bodyMedium),
+                    const Spacer(),
+                    Text(l.readerSentenceWpmValue(_sentenceWpm),
+                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  ]),
+                  Slider(
+                    value: _sentenceWpm.toDouble(),
+                    min: 100,
+                    max: 600,
+                    divisions: 20,
+                    onChanged: (v) {
+                      setSheetState(() {});
+                      _updateSentenceWpm(v.round());
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                ],
+
+                if (_settingsTab == 1) ...[
+                // Page layout — Auto shows two pages on wide screens (tablets).
+                Row(children: [
+                  Icon(Icons.auto_stories_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerPageLayout, style: tt.bodyMedium),
+                ]),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<int>(
+                    segments: [
+                      ButtonSegment(value: 0, label: Text(l.readerLayoutAuto)),
+                      ButtonSegment(value: 1, label: Text(l.readerLayoutSingle)),
+                      ButtonSegment(value: 2, label: Text(l.readerLayoutTwoPage)),
+                    ],
+                    selected: {_spreadModes.indexOf(_spread)},
+                    showSelectedIcon: false,
+                    // Pages side by side don't apply to a scrolling book.
+                    onSelectionChanged: _scroll
+                        ? null
+                        : (s) {
+                            setSheetState(() {});
+                            _updateSpread(s.first);
+                          },
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Icon(Icons.swipe_left_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerPageTurn, style: tt.bodyMedium),
+                ]),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final style in const ['none', 'slide', ...kDrawnTurnStyles])
+                      ChoiceChip(
+                        label: Text(_turnStyleLabel(l, style)),
+                        selected: _turnStyle == style,
+                        showCheckmark: false,
+                        // A scrolling book has no pages to turn.
+                        onSelected: _scroll
+                            ? null
+                            : (_) {
+                                setSheetState(() {});
+                                _updateTurnStyle(style);
+                              },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  // A scrolling book shows the controls on any tap.
+                  onTap: _scroll
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          _editTapZones();
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(children: [
+                      Icon(Icons.touch_app_outlined, size: 20, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 12),
+                      Text(l.readerTapZones,
+                          style: tt.bodyMedium?.copyWith(
+                              color: _scroll ? cs.onSurface.withValues(alpha: 0.38) : null)),
+                      const Spacer(),
+                      Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurfaceVariant),
+                    ]),
+                  ),
+                ),
+
+                ],
+
+                if (_settingsTab == 3) ...[
+                section(l.readerSectionTopBar),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.readerPinTopBar, style: tt.bodyMedium),
+                  subtitle: Text(l.readerPinTopBarHint,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  value: _pinTop,
+                  onChanged: (v) {
+                    setSheetState(() {});
+                    _updatePinTop(v);
+                  },
+                ),
+                Row(children: [
+                  Icon(Icons.linear_scale_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerTopBarProgress, style: tt.bodyMedium),
+                ]),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<String>(
+                    segments: [
+                      ButtonSegment(value: 'book', label: Text(l.readerTopBarProgressBook)),
+                      ButtonSegment(value: 'chapter', label: Text(l.readerTopBarProgressChapter)),
+                      ButtonSegment(value: 'both', label: Text(l.readerTopBarProgressBoth)),
+                    ],
+                    selected: {_topBarProgress},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) {
+                      setSheetState(() {});
+                      _updateTopBarProgress(s.first);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.readerKeepAwake, style: tt.bodyMedium),
+                  subtitle: Text(l.readerKeepAwakeHint,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  value: _keepAwake,
+                  onChanged: (v) {
+                    setSheetState(() {});
+                    _updateKeepAwake(v);
+                  },
+                ),
+                const SizedBox(height: 8),
+
+                const SizedBox(height: 8),
+                Row(children: [
+                  Icon(Icons.timer_outlined, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Text(l.readerHideControls, style: tt.bodyMedium),
+                ]),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<int>(
+                    segments: [
+                      ButtonSegment(value: 0, label: Text(l.readerHideControlsNever)),
+                      for (final secs in const [3, 5, 10])
+                        ButtonSegment(value: secs, label: Text(l.readerHideControlsAfter(secs))),
+                    ],
+                    selected: {_controlsHideAfter},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (sel) {
+                      setSheetState(() {});
+                      _updateControlsHideAfter(sel.first);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                section(l.readerSectionControls),
+
+                // Volume keys turn pages (normal: up = previous, down = next)
+                Row(children: [
+                  Icon(Icons.swap_vert_rounded, size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(l.readerVolumeNav, style: tt.bodyMedium)),
+                ]),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(value: 'off', label: Text(l.readerVolumeNavOff)),
+                      ButtonSegment(value: 'normal', label: Text(l.readerVolumeNavNormal)),
+                      ButtonSegment(value: 'mirrored', label: Text(l.readerVolumeNavMirrored)),
+                    ],
+                    selected: {_volumeNavMode},
+                    onSelectionChanged: (sel) {
+                      final v = sel.first;
+                      setSheetState(() {});
+                      setState(() => _volumeNavMode = v);
+                      PlayerSettings.setEreaderVolumeNav(v);
+                    },
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  ),
+                ),
+                if (_volumeNavMode != 'off')
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.readerVolumeNavWhilePlaying, style: tt.bodyMedium),
+                    value: _volumeNavWhilePlaying,
+                    onChanged: (v) {
+                      setSheetState(() {});
+                      setState(() => _volumeNavWhilePlaying = v);
+                      PlayerSettings.setEreaderVolumeNavWhilePlaying(v);
+                    },
+                  ),
+                if (_translators.isNotEmpty)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () async {
+                      await _showTranslatorSheet();
+                      setSheetState(() {});
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(children: [
+                        Icon(Icons.translate_rounded, size: 20, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 12),
+                        Text(l.readerTranslateWith, style: tt.bodyMedium),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(TranslateService.pick(_translators, _translateWith).label,
+                              textAlign: TextAlign.end,
+                              overflow: TextOverflow.ellipsis,
+                              style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurfaceVariant),
+                      ]),
+                    ),
+                  ),
+
+                ],
+
+                // Read along, mirrored from the transcription settings so the
+                // reader can change them without leaving the book.
+                if (_settingsTab == 2 && (_transcriptionOn || _useNarration)) ...[
+                  section(l.readAlong),
+                  // E-ink always follows by sentence, and an EPUB's own
+                  // narration is timed by the sentence, so the choice is hidden.
+                  if (!PlayerSettings.einkMode && !_useNarration) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: [
+                          ButtonSegment(value: 'word', label: Text(l.readAlongFollowWord)),
+                          ButtonSegment(value: 'sentence', label: Text(l.readAlongFollowSentence)),
+                        ],
+                        selected: {sheetRaMode},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (sel) async {
+                          setSheetState(() => sheetRaMode = sel.first);
+                          await PlayerSettings.setReadAlongMode(sel.first);
+                          await LyricsService.instance.reloadDisplayPrefs();
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  Wrap(spacing: 10, runSpacing: 10, children: [
+                    for (final c in PlayerSettings.readAlongPalette)
+                      GestureDetector(
+                        onTap: () async {
+                          setSheetState(() => sheetRaColor = c);
+                          await PlayerSettings.setReadAlongColor(c);
+                          await LyricsService.instance.reloadDisplayPrefs();
+                        },
+                        child: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: Color(c),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: sheetRaColor == c ? cs.onSurface : Colors.transparent,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
+                  const SizedBox(height: 16),
+                ],
+
+                if (_settingsTab == 3 && _readingApi?.isBookOrbit != true) ...[
+                  section(l.readerSectionStats),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.readerLogReading, style: tt.bodyMedium),
+                    subtitle: Text(l.readerLogReadingHint,
+                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    value: _logReading,
+                    onChanged: (v) {
+                      _setLogReading(v);
+                      setSheetState(() {});
+                    },
+                  ),
+                ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ),
+          ),
+          ),
+        );
+        },
+      ),
+    ).whenComplete(_refreshCurlShot);
+  }
+
+  /// A drag of a few dozen px counts, as does a quick flick that covered
+  /// less. Left goes to the next tab, right to the one before.
+  // ignore: unused_element
+  void _settingsSwiped(DragEndDetails d, void Function(void Function()) setSheetState) {
+    final dx = _settingsSwipe;
+    final v = d.primaryVelocity ?? 0;
+    final dir = dx.abs() >= 48
+        ? (dx < 0 ? 1 : -1)
+        : v.abs() >= 150
+            ? (v < 0 ? 1 : -1)
+            : 0;
+    if (dir == 0) return;
+    _showSettingsTab((_settingsTab + dir).clamp(0, 3), setSheetState);
+  }
+
+  // ignore: unused_element
+  void _showSettingsTab(int tab, void Function(void Function()) setSheetState) {
+    if (tab == _settingsTab) return;
+    setSheetState(() {
+      _settingsTabDir = tab > _settingsTab ? 1 : -1;
+      _settingsTab = tab;
+    });
+  }
+
+  /// The chosen tab's settings sliding in from the side the swipe came from.
+  // ignore: unused_element
+  Widget _settingsTabSwitcher(Widget child) {
+    if (PlayerSettings.einkMode) return child;
+    final dir = _settingsTabDir.toDouble();
+    final current = child.key;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.topCenter,
+        children: [...previousChildren, if (currentChild != null) currentChild],
+      ),
+      transitionBuilder: (w, animation) {
+        final incoming = w.key == current;
+        final from = Offset((incoming ? 0.12 : -0.12) * dir, 0);
+        return SlideTransition(
+          position: Tween(begin: from, end: Offset.zero).animate(animation),
+          child: FadeTransition(opacity: animation, child: w),
+        );
+      },
+      child: child,
+    );
+  }
+
   static const double _autoScrollMin = 50;
   static const double _autoScrollMax = 800;
 
@@ -3385,6 +3896,141 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       _autoScrollPaused = false;
       if (_showControls) _showControls = false;
     });
+  }
+
+  // ignore: unused_element
+  Widget _themeSwatch(_ReaderPalette p, bool selected, VoidCallback onTap, ColorScheme cs) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: p.bgColor,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected ? cs.primary : cs.onSurface.withValues(alpha: 0.25),
+            width: selected ? 3 : 1,
+          ),
+        ),
+        child: Center(
+          child: Text('Aa',
+              style: TextStyle(color: p.fgColor, fontSize: 13, fontWeight: FontWeight.w600)),
+        ),
+      ),
+    );
+  }
+
+  /// Font picker: built-in fonts plus downloadable ones (downloaded once, then
+  /// rendered via injected @font-face). Live download state via the service.
+  // ignore: unused_element
+  Future<void> _showFontSheet() async {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final svc = ReaderFontService();
+    await svc.load();
+    await showAdaptiveActionMenu(
+      context: context,
+      backgroundColor: cs.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      desktopScrollWrap: false,
+      builder: (ctx) => SafeArea(
+        child: ListenableBuilder(
+          listenable: svc,
+          builder: (ctx, _) {
+            Widget tile(ReaderFont f) {
+              final selected = f.id == _fontId;
+              final installed = !f.downloadable || svc.isInstalled(f.id);
+              final downloading = svc.isDownloading(f.id);
+              return ListTile(
+                dense: true,
+                leading: Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  color: selected ? cs.primary : cs.onSurfaceVariant,
+                ),
+                title: Text(f.label,
+                    style: TextStyle(
+                        color: cs.onSurface,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w400)),
+                trailing: downloading
+                    ? const SizedBox(
+                        width: 20, height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : (f.downloadable
+                        ? (installed
+                            ? IconButton(
+                                icon: Icon(Icons.delete_outline_rounded,
+                                    color: cs.onSurfaceVariant),
+                                tooltip: AppLocalizations.of(context)!.readerFontRemove,
+                                onPressed: () => svc.remove(f.id),
+                              )
+                            : Icon(Icons.download_rounded, color: cs.primary))
+                        : null),
+                onTap: () async {
+                  if (installed) {
+                    _updateReaderFont(f.id);
+                    if (mounted) Navigator.of(ctx).pop();
+                    return;
+                  }
+                  final ok = await svc.download(f);
+                  if (ok) {
+                    _updateReaderFont(f.id);
+                    if (mounted) Navigator.of(ctx).pop();
+                  } else if (mounted) {
+                    showOverlayToast(context, AppLocalizations.of(context)!.readerFontDownloadFailed(f.label),
+                        icon: Icons.error_outline_rounded);
+                  }
+                },
+              );
+            }
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 8),
+                Center(
+                  child: Container(
+                    width: 40, height: 4,
+                    decoration: BoxDecoration(
+                      color: cs.onSurface.withValues(alpha: 0.24),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(AppLocalizations.of(ctx)!.readerFont,
+                        style: tt.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600, color: cs.onSurface)),
+                  ),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final f in kBuiltinReaderFonts) tile(f),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                        child: Text(AppLocalizations.of(ctx)!.readerMoreFonts,
+                            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                      ),
+                      for (final f in kDownloadableReaderFonts) tile(f),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _showTranslatorSheet() async {
@@ -4928,28 +5574,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   String _narrationBootstrapSource() =>
       narrationBootstrap(_readerHighlightColor, eink: PlayerSettings.einkMode);
-
-  /// Puts the narration script in the page. Fork: with where its sentences
-  /// sit, for a book following a timing index.
-  Future<void> _narrationInstall() async {
-    final wc = _epubController?.webViewController;
-    if (wc == null) return;
-    await forkNarrationInstall((s) => wc.evaluateJavascript(source: s), _narrationBootstrapSource(), _narration);
-  }
-
-  /// Fork: the page isn't the text this book's timing index was made from.
-  /// The book is followed by transcribing from here on, as one with no index.
-  void _narrationDrop() {
-    if (_narration == null || !mounted) return;
-    debugPrint('[ReadAlong] ${widget.itemId}: this page is not the text its timing index was made from');
-    final following = _narrationReadAlong;
-    if (following) _stopReadAlong();
-    setState(() {
-      _narration = null;
-      if (following) _readAlongOn = false;
-    });
-    if (following) unawaited(_toggleReadAlong());
-  }
 
   /// Read along from the narration's own timings. A book that isn't playing
   /// starts at the first sentence on the page in view.
@@ -6910,7 +7534,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
             style: kDrawnTurnStyles.contains(_turnNow) ? _turnNow : 'curl',
             inset: _curlInset,
             rightToLeft: _readerRtl,
-          ),
+          ).forkWholePixelLayer(_curlInset), // Fork
         ),
         if (_editingTapZones)
           Positioned.fill(
@@ -7811,17 +8435,33 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 }
                 _currentCfi = value.startCfi;
                 _firstShownCfi ??= value.startCfi;
-                // Mid-turn, the rest waits for the turn to finish: it
-                // rebuilds the reader, which held the turn still for a tenth
-                // of a second or more and made it jump to the end.
-                if (_curling) {
-                  // Turning off the start page drops a jump still waiting
-                  // for its saved percentage, now, as it would have.
-                  if (value.startCfi != _firstShownCfi) _pendingPercentJump = null;
-                  _relocatedInTurn = value;
-                  return;
+                if (_forkReader) return _forkRelocated(value); // Fork
+                if (_sentenceMode && _sentenceSection < 0 && !_sentencesLoading) {
+                  unawaited(_startSentenceMode());
                 }
-                _settleRelocation(value);
+                _queueCurlShot();
+                _updateBookmarkState();
+                _repaintHighlightMarks();
+                // The start page shown while waiting to jump to another app's
+                // saved percentage isn't the reader's spot - don't save it.
+                // Turning off it (or a find / read along move) drops the jump.
+                if (_pendingPercentJump != null) {
+                  if (value.startCfi == _firstShownCfi) return;
+                  _pendingPercentJump = null;
+                }
+                if (_locationsReady) {
+                  // Trust the percentage only once epub.js has built its
+                  // location index. Before that it reports a bogus spine
+                  // estimate that jumps around (e.g. 75% then 25%) — pushing
+                  // it would corrupt the server's percent and could even mark
+                  // the book finished (isFinished = progress >= 1.0).
+                  setState(() => _progress = value.progress);
+                  _syncProgress(value.startCfi, value.progress);
+                } else {
+                  // Still save the fresh position, but keep the last-known-good
+                  // percentage so the stored progress never regresses.
+                  _syncProgress(value.startCfi, _progress);
+                }
               },
               onTouchDown: (x, y) {
                 _touchDownX = x;

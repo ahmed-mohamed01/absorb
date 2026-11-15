@@ -294,7 +294,7 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     ForkTheme.applyTemplate(boThemeTemplates.first);
-    await tester.pumpWidget(const MaterialApp(home: ForkCustomThemeScreen()));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkCustomThemeScreen())));
     await tester.scrollUntilVisible(
       find.text('Top glow'.toUpperCase()),
       300,
@@ -368,14 +368,14 @@ void main() {
     });
   });
 
-  testWidgets('a theme saved on the Custom page shows as a tile and can be deleted', (tester) async {
+  testWidgets('a theme saved on the Custom sheet shows as a tile and can be deleted', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     await tester.runAsync(ForkTheme.load);
     ForkTheme.applyTemplate(boThemeTemplates.first);
-    await tester.pumpWidget(const MaterialApp(home: ForkThemeScreen()));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkThemeScreen())));
     await tester.tap(find.byIcon(Icons.tune_rounded));
     await tester.pumpAndSettle();
     final save = find.ancestor(
@@ -400,7 +400,8 @@ void main() {
     expect(find.text('Saved as Lime glass.'), findsOneWidget);
     expect(tester.widget<ButtonStyleButton>(save).onPressed, isNull);
 
-    await tester.pageBack();
+    // Close the Custom sheet, back to Themes.
+    Navigator.of(tester.element(find.byType(ForkCustomThemeScreen))).pop();
     await tester.pumpAndSettle();
     expect(find.text('Lime glass'), findsWidgets);
     final tile = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Lime glass theme');
@@ -423,7 +424,7 @@ void main() {
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     ForkTheme.applyTemplate(boThemeTemplates.first);
-    await tester.pumpWidget(const MaterialApp(home: ForkThemeScreen()));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkThemeScreen())));
     expect(find.byType(ForkBackdropDecoration), findsNothing);
     BuildContext ctx() => tester.element(find.byType(ListView).first);
     expect(forkBackdrop(ctx()), isNotNull);
@@ -435,11 +436,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the Theme page shows eight themes and Custom', (tester) async {
+  testWidgets('the Themes sheet shows eight themes and Custom', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: ForkThemeScreen()));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkThemeScreen())));
     for (final t in boThemeTemplates) {
       expect(find.text(t.name), findsWidgets);
     }
@@ -450,14 +451,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the Custom page lays out in both styles', (tester) async {
+  testWidgets('the Custom sheet lays out in both styles', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     // Orbit: teal and Vinyl, both above the fold.
     SharedPreferences.setMockInitialValues({});
     ForkTheme.applyTemplate(boThemeTemplates.first);
-    await tester.pumpWidget(const MaterialApp(home: ForkCustomThemeScreen()));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkCustomThemeScreen())));
     await tester.tap(find.descendant(of: find.byType(SegmentedButton<String>), matching: find.text('Nostalgia')));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('SURFACE'), 300, scrollable: find.byType(Scrollable).first);
@@ -484,7 +485,7 @@ void main() {
       ForkTheme.setFollowBookOrbit(true);
       ForkTheme.status.value = ForkThemeSyncStatus.offServer;
     });
-    await tester.pumpWidget(const MaterialApp(home: ForkThemeScreen()));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkThemeScreen())));
     final sync = find.widgetWithText(SwitchListTile, 'Sync with BookOrbit');
     expect(tester.widget<SwitchListTile>(sync).value, isTrue);
     await tester.tap(sync);

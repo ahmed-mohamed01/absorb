@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:fork_assets/fork_assets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../main.dart' show applyThemeMode, themeNotifier;
@@ -85,7 +86,7 @@ class ForkThemeState {
   int get hashCode => Object.hash(prefs, fromCover, followBookOrbit, absorbBackground, absorbLook);
 }
 
-/// A theme the user saved from the Custom page, kept on this device for the
+/// A theme the user saved from the Custom sheet, kept on this device for the
 /// account. Its mode is left out: the mode stays Absorb's own setting.
 @immutable
 class ForkSavedTheme {
@@ -165,7 +166,7 @@ class ForkTheme {
   static const _absorbLookKey = 'forkThemeAbsorbLook';
   static const _savedKey = 'forkThemeSaved';
 
-  /// The themes saved from the Custom page, oldest first.
+  /// The themes saved from the Custom sheet, oldest first.
   static final ValueNotifier<List<ForkSavedTheme>> saved = ValueNotifier(const []);
 
   /// The saved theme being worn, if any.
@@ -189,7 +190,7 @@ class ForkTheme {
   /// the old theme (theme_reveal.dart takes its snapshot here).
   static VoidCallback? beforeChange;
 
-  /// The Theme page replaces upstream's App colour and background intensity
+  /// The Themes sheet replaces upstream's App colour and background intensity
   /// controls in Appearance, except under the Absorb theme, which is them.
   static bool get replacesUpstreamColor => !notifier.value.absorbLook;
 
@@ -518,8 +519,8 @@ class ForkTheme {
 
   /// BookOrbit's type: Inter for text, Fraunces for titles and headings.
   static TextTheme _bookOrbitType(TextTheme base) {
-    final t = base.apply(fontFamily: 'Inter');
-    TextStyle? serif(TextStyle? s) => s?.copyWith(fontFamily: 'Fraunces', fontWeight: FontWeight.w600);
+    final t = base.apply(fontFamily: forkInterFont);
+    TextStyle? serif(TextStyle? s) => s?.copyWith(fontFamily: forkFrauncesFont, fontWeight: FontWeight.w600);
     return t.copyWith(
       displayLarge: serif(t.displayLarge),
       displayMedium: serif(t.displayMedium),
@@ -531,7 +532,10 @@ class ForkTheme {
   }
 
   /// The heading face of the active style, for screens that set it by hand.
-  static String? get headingFont => absorbLook || prefs.isNostalgia ? null : 'Fraunces';
+  static String? get headingFont => absorbLook || prefs.isNostalgia ? null : forkFrauncesFont;
+
+  /// The book sheet's serif heading face when the style sets none.
+  static const serifFont = forkSourceSerifFont;
 }
 
 /// Keeps the theme and the account's BookOrbit theme in step: the account's
@@ -626,7 +630,7 @@ class ForkThemeSync {
   }
 
   /// Sends now whatever is waiting, or reads the account's theme if nothing is
-  /// (the Theme page's Check again).
+  /// (the Themes sheet's Check again).
   static Future<void> syncNow() async {
     _cancelQueued();
     _lastFresh = null;

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Commit message and merge surface rules (AGENTS.md):
+# - subject of 72 characters or fewer, body of 10 lines or fewer;
+# - no Co-Authored-By or other attribution lines; no em dashes;
+# - the fork's changes inside upstream files do not grow unless the message
+#   carries a `Fork-Surface: <reason>` trailer.
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# The installed copies (scripts/fork/install-hooks.sh) work on every branch.
+tools=$(cd "$(dirname "$0")" && pwd)
+[ -f "$tools/drift.py" ] || tools=scripts/fork
+msg_file=$1
+
+# Message text without git's comment lines.
+msg=$(grep -v '^#' "$msg_file")
+fail=0
+if printf '%s' "$msg" | grep -qiE '^(co-authored-by|signed-off-by|generated with|🤖)'; then
+  echo "Commit message: remove the attribution line (Co-Authored-By, Generated with, ...). See AGENTS.md, 'Commit messages'."
+  fail=1
+fi
+if printf '%s' "$msg" | grep -q '—'; then
+  echo "Commit message: no em dashes (—). Use a comma, a colon or a new sentence."
+  fail=1
+fi
+# Upstream sync merges keep git's own message and change upstream files by design.
+if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+  exit $fail
+fi
+subject=$(printf '%s\n' "$msg" | sed '/^[[:space:]]*$/d' | head -1)
+if [ "${#subject}" -gt 72 ]; then
+  echo "Commit message: subject is ${#subject} characters; keep it to 72 or fewer."
+  fail=1
+fi
+body_lines=$(printf '%s\n' "$msg" | sed '1,/^[[:space:]]*$/d' | grep -cvE '^[[:space:]]*$|^Fork-Surface:')
+if [ "$body_lines" -gt 10 ]; then
+  echo "Commit message: body has $body_lines lines; keep it to 10 or fewer. Say what changed and why, not every file."
+  fail=1
+fi
+[ "$fail" -eq 0 ] || exit 1
+exec python3 "$tools/surface.py" --staged --gate "$msg_file"

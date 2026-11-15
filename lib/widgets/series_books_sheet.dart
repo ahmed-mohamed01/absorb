@@ -33,12 +33,12 @@ import '../services/api_service.dart';
 import '../utils/duration_format.dart';
 import '../utils/app_platform.dart';
 import '../utils/series_number_match.dart';
-import 'fork/watchlist_series_actions.dart';
-import 'fork/shelf_cover_frames.dart';
-import 'fork/tinted_sheet.dart';
-import '../services/fork/cover_frame.dart';
+import 'fork/watchlist_series_actions.dart'; // Fork
+import 'fork/shelf_cover_frames.dart'; // Fork
+import 'fork/tinted_sheet.dart'; // Fork
+import '../services/fork/cover_frame.dart'; // Fork
 
-part 'fork/series_books_fork.dart';
+part 'fork/series_books_fork.dart'; // Fork
 
 /// Show a bottom sheet with all books in a series, sorted by sequence.
 /// Can be called from any screen.
@@ -153,6 +153,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
   bool _collapseSeries = false;
   final Set<String> _expandedSubSeries = {};
 
+  bool _didAutoScroll = true; // Fork
   LibraryProvider? _lib;
 
   int _totalBooks = 0;
@@ -165,7 +166,10 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
     // Use passed books as initial data
     _books = _unwrapBooks(widget.books);
     _sortBooks();
-    if (_books.isNotEmpty) _isLoading = false;
+    if (_books.isNotEmpty) {
+      _isLoading = false;
+      _scrollToUpNext();
+    }
     // Fetch full data from API for proper sequence info
     _fetchFromApi();
     _loadAutoDownloadState();
@@ -188,6 +192,56 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
       if (mounted && v != _rectCovers) setState(() => _rectCovers = v);
     });
     _lib = context.read<LibraryProvider>();
+    _lib!.addListener(_onLibraryChanged);
+  }
+
+  @override
+  void dispose() {
+    _lib?.removeListener(_onLibraryChanged);
+    super.dispose();
+  }
+
+  void _onLibraryChanged() {
+    // Just rebuild to pick up progress/cover changes — don't re-fetch
+    if (mounted) {
+      try { setState(() {}); } catch (_) {}
+    }
+  }
+
+  void _scrollToUpNext() {
+    if (_didAutoScroll || _books.isEmpty) return;
+    _didAutoScroll = true;
+    final lib = context.read<LibraryProvider>();
+    int firstUnfinished = -1;
+    for (int i = 0; i < _books.length; i++) {
+      final bookId = _books[i]['id'] as String? ?? '';
+      if (lib.getProgressData(bookId)?['isFinished'] != true) {
+        firstUnfinished = i;
+        break;
+      }
+    }
+    // If all finished, scroll to bottom; if first is unfinished, stay at top
+    final targetIndex = firstUnfinished == -1 ? _books.length - 1 : firstUnfinished;
+    if (targetIndex <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.scrollController.hasClients) return;
+      // Each book card is ~120px (112 height + 8 bottom padding), after the
+      // header that scrolls with the list.
+      double above = 0;
+      for (final key in [_headerKey, _barKey]) {
+        final box = key.currentContext?.findRenderObject();
+        if (box is RenderBox && box.hasSize) above += box.size.height;
+      }
+      final offset = (above + targetIndex * 120.0).clamp(
+        0.0,
+        widget.scrollController.position.maxScrollExtent,
+      );
+      widget.scrollController.animateTo(
+        offset,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   bool _subSeriesHolds(Map<String, dynamic> series, String bookId) =>
@@ -210,6 +264,8 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
   /// are exact; the grouped list guesses its header heights, which is close
   /// enough to get the target built so the jump can finish on it.
   double? _estimateOffsetFor(String bookId) {
+    if (_kForkSeriesLayout) return _forkEstimateOffsetFor(bookId); // Fork
+    // ignore: dead_code
     double above = 0;
     for (final key in [_headerKey, _barKey]) {
       final box = key.currentContext?.findRenderObject();
@@ -218,7 +274,8 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
     const cardExtent = 120.0; // 112 card + 8 gap
     const groupHeaderExtent = 68.0;
     final columns = coverGridCount(context);
-    final gridRowExtent = _forkGridRowExtent(seriesTiles: _collapseSeries && _subSeriesList.isNotEmpty) + 10; // Fork: the grid's own rows
+    final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
+    final gridRowExtent = ((width - 32 - 10 * (columns - 1)) / columns) / 0.65 + 10;
 
     if (!_collapseSeries) {
       final index = _books.indexWhere((b) => b['id'] == bookId);
@@ -716,6 +773,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
           _isLoading = false;
           _totalBooks = fetched.length;
         });
+        if (!_didAutoScroll) _scrollToUpNext();
         try {
           lib.setSeriesBooksCache(seriesId, items, items.length);
         } catch (_) {}
@@ -738,6 +796,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
             _isLoading = false;
             _totalBooks = cachedTotal;
           });
+          _scrollToUpNext();
         }
       }
     }
@@ -754,6 +813,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
           _totalBooks = total;
           if (totalDuration != null && totalDuration > 0) _seriesDuration = totalDuration;
         });
+        if (!_didAutoScroll) _scrollToUpNext();
         // Update cache - re-read lib safely, only cache non-empty results
         if (mounted && books.isNotEmpty) {
           try { context.read<LibraryProvider>().setSeriesBooksCache(seriesId, books, total); } catch (_) {}
@@ -929,6 +989,8 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
   /// The first few covers, overlapped, with the book to carry on with in
   /// front.
   Widget _coverStrip(LibraryProvider lib, Color accent, Map<String, dynamic>? nextUp) {
+    if (_kForkSeriesLayout) return _forkCoverStrip(lib, accent, nextUp); // Fork
+    // ignore: dead_code
     // Five covers around the book to carry on with, so book 7 of 12 shows
     // its neighbours rather than the first five every time.
     final n = _books.length;
@@ -936,9 +998,11 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
     final nextAt = nextUp == null ? 0 : _books.indexOf(nextUp);
     final start = (nextAt - 2).clamp(0, n - count);
     final covers = _books.sublist(start, start + count);
-    final strip = forkCoverStrip(covers, _forkFrames); // Fork: each cover in its own shape
-    final h = strip.height;
-    final width = strip.width;
+    // Portrait tiles when the library shows rectangle covers.
+    final w = _rectCovers ? 58.0 : 76.0;
+    final h = _rectCovers ? 86.0 : 76.0;
+    final step = w * 0.68;
+    final width = w + step * (covers.length - 1);
     final nextId = nextUp?['id'] as String?;
     // Paint order is list order. The covers fan out from the next book:
     // the ones to its left stack towards it, the ones to its right stack
@@ -960,12 +1024,12 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
           child: Stack(children: [
             for (final book in order)
               Positioned(
-                left: strip.lefts[covers.indexOf(book)], // Fork
+                left: covers.indexOf(book) * step,
                 top: book['id'] == nextId ? 0 : 6,
                 // The ring is the tile's own background showing around the
                 // clipped cover, so it stays clean at the corners.
                 child: Container(
-                  width: strip.widths[covers.indexOf(book)], // Fork
+                  width: w,
                   height: h,
                   padding: EdgeInsets.all(book['id'] == nextId ? 2 : 1),
                   decoration: BoxDecoration(
@@ -1102,6 +1166,50 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
       if (ctx != null) showErrorToast(ctx, error);
     }
     lib.refreshLocalProgress();
+  }
+
+  /// The series actions as a row of pills under the header, in place of
+  /// the old three-dot menu. Rolling download shows its state.
+  // ignore: unused_element
+  Widget _pillRow(ColorScheme cs, Color accent) {
+    if (_isMarkingAll || _isDownloadingAll) {
+      return SizedBox(
+        height: 34,
+        child: Center(child: SizedBox(width: 18, height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2, color: accent))),
+      );
+    }
+    final items = _actionPills(context);
+    // Wrapped, not scrolled: every action stays in reach with nothing cut
+    // off at the edge.
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final p in items)
+          () {
+            final active = p.tint != null;
+            final color = active ? accent : cs.onSurfaceVariant;
+            return Material(
+              color: active ? accent.withValues(alpha: 0.14) : cs.onSurface.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: p.enabled ? p.onTap : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(p.icon, size: 16, color: color),
+                    const SizedBox(width: 6),
+                    Text(p.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: color)),
+                  ]),
+                ),
+              ),
+            );
+          }(),
+      ],
+    );
   }
 
   /// The series actions. [tint] set on a pill means it is switched on.
@@ -1337,7 +1445,8 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
         if (_books.isNotEmpty && isWatchlistSeriesId(widget.seriesId)) ...[
           const SizedBox(height: 12),
           WatchlistSeriesActions(books: _books, accent: accent, onChanged: _fetchFromApi),
-        ] else if (_books.isNotEmpty) ...[
+        ] else // Fork
+        if (_books.isNotEmpty) ...[
           const SizedBox(height: 12),
           Row(children: [
             _stat(l.seriesFinishedOf(finishedCount, _totalBooks > 0 ? _totalBooks : _books.length), l.seriesStatsFinished, cs, tt),
@@ -1346,10 +1455,14 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
           ]),
           if (nextUp != null) ...[
             const SizedBox(height: 10),
-            _forkWithActions(accent, _upNextButton(nextUp, seriesProgress, seriesPercent, accent, onAccent, tt)), // Fork: actions beside it
+            if (_kForkSeriesLayout) _forkWithActions(accent, _upNextButton(nextUp, seriesProgress, seriesPercent, accent, onAccent, tt)) else // Fork
+            _upNextButton(nextUp, seriesProgress, seriesPercent, accent, onAccent, tt),
           ],
           const SizedBox(height: 10),
-          if (nextUp == null) _forkWithActions(accent, null), // Fork: in place of _pillRow
+          if (_kForkSeriesLayout) ...[ // Fork
+            if (nextUp == null) _forkWithActions(accent, null), // Fork
+          ] else // Fork
+          _pillRow(cs, accent),
         ],
       ]),
     );
@@ -1362,89 +1475,92 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
             ? BorderRadius.zero
             : const BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      child: CustomScrollView(
-        controller: widget.scrollController,
-        slivers: [
-          SliverToBoxAdapter(child: header),
-          if (_books.isNotEmpty)
-            SliverToBoxAdapter(
-              child: KeyedSubtree(
-                key: _barKey,
-                child: sheetViewModeBar(
-                context,
-                gridView: _gridView,
-                onChanged: (grid) => setState(() => _gridView = grid),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                leading: IconButton(
-                  icon: Icon(Icons.collections_bookmark_rounded, size: 20,
-                    color: _collapseSeries ? cs.primary : cs.onSurfaceVariant),
-                  visualDensity: VisualDensity.compact,
-                  tooltip: _collapseSeries ? l.seriesBooksShowAllBooks : l.seriesBooksGroupBySubSeries,
+      child: ListenableBuilder(
+        listenable: _forkNeverNotifies, // Fork
+        builder: (context, _) => CustomScrollView(
+          controller: widget.scrollController,
+          slivers: [
+            SliverToBoxAdapter(child: header),
+            if (_books.isNotEmpty)
+              SliverToBoxAdapter(
+                child: KeyedSubtree(
+                  key: _barKey,
+                  child: sheetViewModeBar(
+                  context,
+                  gridView: _gridView,
+                  onChanged: (grid) => setState(() => _gridView = grid),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  leading: IconButton(
+                    icon: Icon(Icons.collections_bookmark_rounded, size: 20,
+                      color: _collapseSeries ? cs.primary : cs.onSurfaceVariant),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: _collapseSeries ? l.seriesBooksShowAllBooks : l.seriesBooksGroupBySubSeries,
+                    onPressed: () {
+                      setState(() {
+                        _collapseSeries = !_collapseSeries;
+                        if (_collapseSeries) {
+                          _expandedSubSeries.clear();
+                          if (!_subSeriesLoaded) _loadSubSeriesData();
+                        }
+                      });
+                      PlayerSettings.setCollapseBookSeries(_collapseSeries);
+                    },
+                  ),
+                ),
+                ),
+              ),
+            if (_isLoading && _books.isEmpty)
+              fill(const CircularProgressIndicator())
+            else if (_books.isEmpty && _loadFailed)
+              fill(Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(l.failedToLoad,
+                    style: tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
+                TextButton(
                   onPressed: () {
                     setState(() {
-                      _collapseSeries = !_collapseSeries;
-                      if (_collapseSeries) {
-                        _expandedSubSeries.clear();
-                        if (!_subSeriesLoaded) _loadSubSeriesData();
-                      }
+                      _isLoading = true;
+                      _loadFailed = false;
                     });
-                    PlayerSettings.setCollapseBookSeries(_collapseSeries);
+                    _fetchFromApi();
                   },
+                  child: Text(l.retry),
+                ),
+              ]))
+            else if (_books.isEmpty)
+              fill(Text(l.noBooksFound,
+                  style: tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant)))
+            else if (_collapseSeries && !_subSeriesLoaded)
+              fill(Column(mainAxisSize: MainAxisSize.min, children: [
+                const CircularProgressIndicator(strokeWidth: 2),
+                const SizedBox(height: 12),
+                Text(l.seriesBooksLoadingSubSeries, style: tt.bodySmall?.copyWith(color: cs.onSurface.withValues(alpha: 0.4))),
+              ]))
+            else if (_collapseSeries && _gridView)
+              _buildGroupedGrid(cs, tt, lib)
+            else if (_collapseSeries)
+              _buildGroupedList(cs, tt, lib)
+            else if (_gridView)
+              SliverPadding(
+                padding: listPad,
+                sliver: SliverGrid.builder(
+                  gridDelegate: _forkGridDelegate(), // Fork: the Library grid's layout
+                  itemCount: _books.length,
+                  itemBuilder: (context, index) => _asJumpTarget(
+                    _books[index]['id'] == _jumpTargetId,
+                    _forkGridTile(_books[index]), // Fork: each book's own shape
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: listPad,
+                sliver: SliverList.builder(
+                  itemCount: _books.length,
+                  itemBuilder: (context, index) => _buildBookCard(cs, tt, lib, _books[index]),
                 ),
               ),
-              ),
-            ),
-          if (_isLoading && _books.isEmpty)
-            fill(const CircularProgressIndicator())
-          else if (_books.isEmpty && _loadFailed)
-            fill(Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(l.failedToLoad,
-                  style: tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
-              TextButton(
-                onPressed: () {
-                  setState(() {
-                    _isLoading = true;
-                    _loadFailed = false;
-                  });
-                  _fetchFromApi();
-                },
-                child: Text(l.retry),
-              ),
-            ]))
-          else if (_books.isEmpty)
-            fill(Text(l.noBooksFound,
-                style: tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant)))
-          else if (_collapseSeries && !_subSeriesLoaded)
-            fill(Column(mainAxisSize: MainAxisSize.min, children: [
-              const CircularProgressIndicator(strokeWidth: 2),
-              const SizedBox(height: 12),
-              Text(l.seriesBooksLoadingSubSeries, style: tt.bodySmall?.copyWith(color: cs.onSurface.withValues(alpha: 0.4))),
-            ]))
-          else if (_collapseSeries && _gridView)
-            _buildGroupedGrid(cs, tt, lib)
-          else if (_collapseSeries)
-            _buildGroupedList(cs, tt, lib)
-          else if (_gridView)
-            SliverPadding(
-              padding: listPad,
-              sliver: SliverGrid.builder(
-                gridDelegate: _forkGridDelegate(), // Fork: the Library grid's layout
-                itemCount: _books.length,
-                itemBuilder: (context, index) => _asJumpTarget(
-                  _books[index]['id'] == _jumpTargetId,
-                  _forkGridTile(_books[index]), // Fork: each book's own shape
-                ),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: listPad,
-              sliver: SliverList.builder(
-                itemCount: _books.length,
-                itemBuilder: (context, index) => _buildBookCard(cs, tt, lib, _books[index]),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1454,13 +1570,12 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
   // once.
   Widget _buildBookCard(ColorScheme cs, TextTheme tt, LibraryProvider lib, Map<String, dynamic> book,
           {bool jumpTarget = true}) =>
-      _asJumpTarget(jumpTarget && book['id'] == _jumpTargetId, ListenableBuilder(
-        // Only the rows show download state, so only they follow downloads.
-        listenable: DownloadService(),
-        builder: (context, _) => _bookCard(cs, tt, lib, book),
-      ));
+      _kForkSeriesLayout ? _forkBuildBookCard(cs, tt, lib, book, jumpTarget: jumpTarget) : // Fork
+      _asJumpTarget(jumpTarget && book['id'] == _jumpTargetId, _bookCard(cs, tt, lib, book));
 
   Widget _bookCard(ColorScheme cs, TextTheme tt, LibraryProvider lib, Map<String, dynamic> book) {
+    if (_kForkSeriesLayout) return _forkBookCard(cs, tt, lib, book); // Fork
+    // ignore: dead_code
     final l = AppLocalizations.of(context)!;
     final bookId = book['id'] as String? ?? '';
     final media = book['media'] as Map<String, dynamic>? ?? {};
@@ -1490,7 +1605,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
       padding: const EdgeInsets.only(bottom: 8),
       child: SwipeAction(
         key: ValueKey('absorb-$bookId'),
-        onStartToEnd: isOnAbsorbing || ApiService.isWatchlistItem(bookId)
+        onStartToEnd: isOnAbsorbing
             ? null
             : SwipeActionSpec(
                 icon: Icons.add_circle_outline_rounded,
@@ -1520,8 +1635,8 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
             child: SizedBox(
               height: 112,
               child: Row(children: [
-                ForkShelfCover( // Fork: each book's own shape
-                  frames: _forkFrames, item: book,
+                AspectRatio(
+                  aspectRatio: 1,
                   child: Stack(children: [
                     Positioned.fill(
                       child: coverUrl != null
@@ -1531,8 +1646,6 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
                               : CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, 
                                   imageUrl: coverUrl, fit: BoxFit.cover,
                                   httpHeaders: lib.mediaHeaders,
-                                  fadeInDuration: const Duration(milliseconds: 150),
-                                  fadeOutDuration: Duration.zero,
                                   placeholder: (_, __) => _placeholder(cs),
                                   errorWidget: (_, __, ___) => _placeholder(cs)))
                           : _placeholder(cs),
@@ -1561,9 +1674,15 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
                           child: Text('$downloadPct%', style: TextStyle(color: cs.primary, fontSize: 10, fontWeight: FontWeight.w700)),
                         ),
                       ),
-                    if (isDownloaded) // Fork: read status sits on the row's right
+                    if (progress > 0 && !isFinished)
                       Positioned(left: 0, right: 0, bottom: 0,
-                        child: CoverStateBadges(isDownloaded: isDownloaded, isFinished: false, isSkimmed: isSkimmed),
+                        child: LinearProgressIndicator(
+                          value: progress.clamp(0.0, 1.0), minHeight: 3,
+                          backgroundColor: Colors.black38, valueColor: AlwaysStoppedAnimation(cs.primary)),
+                      ),
+                    if (isFinished || isDownloaded)
+                      Positioned(left: 0, right: 0, bottom: 0,
+                        child: CoverStateBadges(isDownloaded: isDownloaded, isFinished: isFinished, isSkimmed: isSkimmed),
                       ),
                   ]),
                 ),
@@ -1575,7 +1694,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
                         Text(l.bookNumber(sequence), style: tt.labelSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600)),
                       Text(bookTitle, maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600, color: cs.onSurface)),
-                      if (authorName.isNotEmpty && _forkShowAuthor) ...[ // Fork
+                      if (authorName.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(authorName, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
@@ -1584,13 +1703,20 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
                         const SizedBox(height: 2),
                         Row(children: [
                           Text(formatHm(duration), style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                          if (progress > 0 && !isFinished) ...[
+                            const SizedBox(width: 8),
+                            Text('${(progress * 100).round()}%',
+                              style: tt.labelSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600)),
+                          ],
                         ]),
                       ],
-                      if (progress > 0 && !isFinished) _forkRowProgress(cs, progress), // Fork
                     ]),
                   ),
                 ),
-                _forkReadStatus(cs, tt, l, progress: progress, isFinished: isFinished, isSkimmed: isSkimmed), // Fork
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                ),
               ]),
             ),
           ),

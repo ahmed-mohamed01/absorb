@@ -1,136 +1,50 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'api_service.dart';
-import 'scoped_prefs.dart';
 
-/// Where a reader font comes from.
-enum ReaderFontSource { builtin, online, server, mine }
-
-/// One file of a downloadable font: a weight and style, or a variable font's
-/// whole weight range.
-class ReaderFontFace {
-  /// Public URL (online fonts); empty for BookOrbit faces.
-  final String url;
-
-  /// BookOrbit scope ('server' or 'user') and file id; empty/0 otherwise.
-  final String scope;
-  final int serverId;
-
-  /// ttf, otf, woff or woff2.
-  final String format;
-  final int weight;
-  final String style;
-  final int? weightMin;
-  final int? weightMax;
-
-  /// File name without extension in the fonts folder.
-  final String fileKey;
-
-  const ReaderFontFace({
-    required this.fileKey,
-    this.url = '',
-    this.scope = '',
-    this.serverId = 0,
-    this.format = 'ttf',
-    this.weight = 400,
-    this.style = 'normal',
-    this.weightMin,
-    this.weightMax,
-  });
-
-  String get fileName => '$fileKey.$format';
-
-  String get _mime => switch (format) {
-    'woff2' => 'font/woff2',
-    'woff' => 'font/woff',
-    'otf' => 'font/otf',
-    _ => 'font/ttf',
-  };
-
-  String get _cssFormat => switch (format) {
-    'woff2' => 'woff2',
-    'woff' => 'woff',
-    'otf' => 'opentype',
-    _ => 'truetype',
-  };
-}
-
-/// A reader font. Built-ins use device fonts via a CSS family stack;
-/// downloadable ones are fetched once and render in the book through an
-/// injected @font-face, and in the picker's previews through [previewFamily].
+/// A reader font. Built-ins ([url] empty) use device fonts via a CSS family
+/// stack; downloadable ones pull a woff2 once and render via an injected
+/// @font-face, so the same font works on iOS and Android inside the WebView.
 class ReaderFont {
   final String id;
   final String label;
-
   /// CSS font-family value. For built-ins this is a generic stack; for
   /// downloadables it's the family name the injected @font-face declares.
   final String family;
-  final ReaderFontSource source;
-  final List<ReaderFontFace> faces;
-
-  /// Flutter family for a built-in's preview (null = the app's own font).
-  final String? builtinPreviewFamily;
-
+  /// woff2 download URL (empty = built-in, nothing to download).
+  final String url;
   const ReaderFont({
     required this.id,
     required this.label,
     required this.family,
-    this.source = ReaderFontSource.builtin,
-    this.faces = const [],
-    this.builtinPreviewFamily,
+    this.url = '',
   });
-
-  bool get downloadable => faces.isNotEmpty;
-
-  /// The Flutter family the picker draws this font's "Aa" in.
-  String? get previewFamily => downloadable ? 'absorb-reader-font-${_fnv(id)}' : builtinPreviewFamily;
-}
-
-String _fnv(String s) {
-  var h = 0x811c9dc5;
-  for (final c in utf8.encode(s)) {
-    h = ((h ^ c) * 0x01000193) & 0xffffffff;
-  }
-  return h.toRadixString(16);
+  bool get downloadable => url.isNotEmpty;
 }
 
 const kBuiltinReaderFonts = [
   ReaderFont(id: 'original', label: 'Original', family: ''),
-  ReaderFont(id: 'serif', label: 'Serif', family: 'Georgia, "Times New Roman", serif', builtinPreviewFamily: 'serif'),
-  ReaderFont(
-    id: 'sans',
-    label: 'Sans',
-    family: 'system-ui, Roboto, "Helvetica Neue", Arial, sans-serif',
-    builtinPreviewFamily: 'sans-serif',
-  ),
+  ReaderFont(id: 'serif', label: 'Serif', family: 'Georgia, "Times New Roman", serif'),
+  ReaderFont(id: 'sans', label: 'Sans', family: 'system-ui, Roboto, "Helvetica Neue", Arial, sans-serif'),
 ];
 
-// Versioned TrueType and OpenType fonts work in both the EPUB and preview.
-ReaderFont _online(String id, String label, String url, {String? family, String format = 'ttf'}) => ReaderFont(
-  id: id,
-  label: label,
-  family: family ?? label,
-  source: ReaderFontSource.online,
-  faces: [ReaderFontFace(fileKey: id, url: url, format: format)],
-);
+// Fontsource on jsDelivr: stable URLs, no API key, all OFL/Apache licensed.
+const _fs = 'https://cdn.jsdelivr.net/fontsource/fonts';
 
-final kDownloadableReaderFonts = [
-  _online('lora', 'Lora', 'https://fonts.gstatic.com/s/lora/v37/0QI6MX1D_JOuGQbT0gvTJPa787weuxJBkqg.ttf'),
-  _online('merriweather', 'Merriweather', 'https://fonts.gstatic.com/s/merriweather/v33/u-4D0qyriQwlOrhSvowK_l5UcA6zuSYEqOzpPe3HOZJ5eX1WtLaQwmYiScCmDxhtNOKl8yDr3icaFF3w.ttf'),
-  _online('literata', 'Literata', 'https://fonts.gstatic.com/s/literata/v40/or3PQ6P12-iJxAIgLa78DkrbXsDgk0oVDaDPYLanFLHpPf2TbBG_J_HWSQ.ttf'),
-  _online('eb-garamond', 'EB Garamond', 'https://fonts.gstatic.com/s/ebgaramond/v33/SlGDmQSNjdsmc35JDF1K5E55YMjF_7DPuGi-6_RkBI96.ttf'),
-  _online('bitter', 'Bitter', 'https://fonts.gstatic.com/s/bitter/v42/raxhHiqOu8IVPmnRc6SY1KXhnF_Y8fbfOLjOWA.ttf'),
-  _online('pt-serif', 'PT Serif', 'https://fonts.gstatic.com/s/ptserif/v19/EJRVQgYoZZY2vCFuvAFWzro.ttf'),
-  _online('source-sans-3', 'Source Sans', 'https://fonts.gstatic.com/s/sourcesans3/v20/nwpBtKy2OAdR1K-IwhWudF-R9QMylBJAV3Bo8Ky462EK9C4.ttf', family: 'Source Sans 3'),
-  _online('inter', 'Inter', 'https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfAZ9hjQ.ttf'),
-  _online('atkinson-hyperlegible', 'Atkinson Hyperlegible', 'https://fonts.gstatic.com/s/atkinsonhyperlegible/v12/9Bt23C1KxNDXMspQ1lPyU89-1h6ONRlW45G04pIt.ttf'),
-  _online('opendyslexic', 'OpenDyslexic', 'https://raw.githubusercontent.com/antijingoist/opendyslexic/77bda89f3f2069c78d81d33de43b461c2de6c48e/compiled/OpenDyslexic-Regular.otf', format: 'otf'),
+const kDownloadableReaderFonts = [
+  ReaderFont(id: 'lora', label: 'Lora', family: 'Lora', url: '$_fs/lora@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'merriweather', label: 'Merriweather', family: 'Merriweather', url: '$_fs/merriweather@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'literata', label: 'Literata', family: 'Literata', url: '$_fs/literata@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'eb-garamond', label: 'EB Garamond', family: 'EB Garamond', url: '$_fs/eb-garamond@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'bitter', label: 'Bitter', family: 'Bitter', url: '$_fs/bitter@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'pt-serif', label: 'PT Serif', family: 'PT Serif', url: '$_fs/pt-serif@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'source-sans-3', label: 'Source Sans', family: 'Source Sans 3', url: '$_fs/source-sans-3@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'inter', label: 'Inter', family: 'Inter', url: '$_fs/inter@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'atkinson-hyperlegible', label: 'Atkinson Hyperlegible', family: 'Atkinson Hyperlegible', url: '$_fs/atkinson-hyperlegible@latest/latin-400-normal.woff2'),
+  ReaderFont(id: 'opendyslexic', label: 'OpenDyslexic', family: 'OpenDyslexic', url: '$_fs/opendyslexic@latest/latin-400-normal.woff2'),
 ];
 
 ReaderFont? readerFontById(String id) {
@@ -140,51 +54,22 @@ ReaderFont? readerFontById(String id) {
   for (final f in kDownloadableReaderFonts) {
     if (f.id == id) return f;
   }
-  for (final f in ReaderFontService()._serverFonts) {
-    if (f.id == id) return f;
-  }
   return null;
 }
 
-/// Downloads and caches reader fonts, and keeps the account's BookOrbit font
-/// list. Singleton + ChangeNotifier so the picker reflects download/installed
-/// state live. Install state is stored globally (raw prefs, not per-account)
-/// since font files are shared across profiles; the BookOrbit list is per
-/// account.
+/// Downloads and caches reader fonts. Singleton + ChangeNotifier so the picker
+/// reflects download/installed state live. Install state is stored globally
+/// (raw prefs, not per-account) since fonts are shared across profiles.
 class ReaderFontService extends ChangeNotifier {
   static final ReaderFontService _instance = ReaderFontService._();
   factory ReaderFontService() => _instance;
   ReaderFontService._();
 
   static const _kInstalled = 'reader_fonts_installed';
-  static const _kCatalog = 'reader_fonts_bookorbit';
 
   final Set<String> _installed = {};
-  final Map<String, Future<bool>> _downloading = {};
-  final Set<String> _registered = {};
-  List<ReaderFont> _serverFonts = const [];
-  String _catalogRaw = '\u0000';
+  final Set<String> _downloading = {};
   bool _loaded = false;
-  Future<void>? _loading;
-  bool _refreshing = false;
-  bool _refreshFailed = false;
-
-  /// The BookOrbit fonts of the signed-in account, as last read.
-  List<ReaderFont> get bookOrbitFonts => _serverFonts;
-  bool get refreshing => _refreshing;
-  bool get refreshFailed => _refreshFailed;
-
-  /// Every downloadable font the picker knows of.
-  Iterable<ReaderFont> get allDownloadable sync* {
-    yield* _serverFonts;
-    yield* kDownloadableReaderFonts;
-  }
-
-  /// Fonts on this device, in the order the picker shows them.
-  List<ReaderFont> get installedFonts => [
-    for (final f in allDownloadable)
-      if (_installed.contains(f.id)) f,
-  ];
 
   Future<Directory> _dir() async {
     final base = await getApplicationSupportDirectory();
@@ -193,240 +78,42 @@ class ReaderFontService extends ChangeNotifier {
     return d;
   }
 
-  /// Reads install state and the account's font list, and registers every
-  /// installed font for previews. Safe to call often: it only rereads the
-  /// list when the account changed.
-  Future<void> load() {
-    return _loading ??= _load().whenComplete(() => _loading = null);
-  }
-
-  Future<void> _load() async {
+  Future<void> load() async {
+    if (_loaded) return;
     final prefs = await SharedPreferences.getInstance();
+    _installed.addAll(prefs.getStringList(_kInstalled) ?? const []);
     final d = await _dir();
-    var changed = false;
-    if (!_loaded) {
-      _installed.addAll(prefs.getStringList(_kInstalled) ?? const []);
-      _loaded = true;
-      changed = true;
-    }
-    final raw = await ScopedPrefs.getString(_kCatalog);
-    if (raw != _catalogRaw) {
-      _catalogRaw = raw ?? '';
-      _serverFonts = _parseCatalog(raw);
-      changed = true;
-    }
-    // Drop entries whose files went missing (e.g. cache cleared), and move
-    // fonts fetched as woff2 by older versions onto TrueType.
-    final legacy = <ReaderFont>[];
-    for (final id in _installed.toList()) {
-      final f = readerFontById(id);
-      if (f == null) continue; // another account's font: leave it be
-      final missing = f.faces.any((x) => !File('${d.path}/${x.fileName}').existsSync());
-      if (!missing) continue;
-      if (f.source == ReaderFontSource.online && await _moveLegacyNativeFont(f, d)) {
-        changed = true;
-        continue;
-      }
-      if (f.source == ReaderFontSource.online &&
-          (File('${d.path}/${f.id}.woff2').existsSync() ||
-           File('${d.path}/${f.id}.font').existsSync())) {
-        legacy.add(f);
-        continue;
-      }
-      _installed.remove(id);
-      changed = true;
-    }
-    if (changed) await _persist();
-    await Future.wait([for (final f in installedFonts) _register(f, d)]);
-    if (changed) notifyListeners();
-    for (final f in legacy) {
-      // Wait for the current catalog load before joining the download.
-      unawaited(download(f, upgrade: true));
-    }
+    // Drop entries whose file went missing (e.g. cache cleared).
+    _installed.removeWhere((id) => !File('${d.path}/$id.woff2').existsSync());
+    _loaded = true;
+    notifyListeners();
   }
-
-  Future<bool> _moveLegacyNativeFont(ReaderFont font, Directory directory) async {
-    final native = File('${directory.path}/${font.id}.font');
-    if (!await native.exists()) return false;
-    try {
-      await native.rename('${directory.path}/${font.faces.single.fileName}');
-      return true;
-    } on FileSystemException {
-      // The cache can be rebuilt from the verified catalogue.
-      return false;
-    }
-  }
-
-  bool needsWebPreview(ReaderFont font) =>
-      font.downloadable &&
-      isInstalled(font.id) &&
-      !_registered.contains(font.previewFamily);
 
   bool isInstalled(String id) => _installed.contains(id);
-  bool isDownloading(String id) => _downloading.containsKey(id);
+  bool isDownloading(String id) => _downloading.contains(id);
 
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kInstalled, _installed.toList());
   }
 
-  /// Loads the font's files into Flutter so its preview draws in it.
-  Future<void> _register(ReaderFont f, Directory d) async {
-    final family = f.previewFamily;
-    if (family == null || _registered.contains(family)) return;
-    final files = [
-      for (final x in f.faces)
-        if (File('${d.path}/${x.fileName}').existsSync() && x.format != 'woff2' && x.format != 'woff')
-          File('${d.path}/${x.fileName}'),
-    ];
-    if (files.isEmpty) return;
-    try {
-      final loader = FontLoader(family);
-      for (final file in files) {
-        loader.addFont(file.readAsBytes().then((b) => ByteData.sublistView(b)));
-      }
-      await loader.load();
-      _registered.add(family);
-    } catch (e) {
-      debugPrint('[ReaderFont] preview not loaded for ${f.id}: $e');
-    }
-  }
-
-  /// Rereads the account's fonts from BookOrbit. A no-op for other servers.
-  Future<void> refreshCatalog(ApiService? api) async {
+  Future<bool> download(ReaderFont font) async {
+    if (!font.downloadable) return true;
     await load();
-    if (api is! BookOrbitApiService || _refreshing) return;
-    _refreshing = true;
-    _refreshFailed = false;
+    if (_installed.contains(font.id) || _downloading.contains(font.id)) return true;
+    _downloading.add(font.id);
     notifyListeners();
     try {
-      final faces = await api.forkFontFaces();
-      final raw = jsonEncode({'origin': api.forkFontOrigin, 'faces': faces});
-      await ScopedPrefs.setString(_kCatalog, raw);
-      _catalogRaw = raw;
-      _serverFonts = _parseCatalog(raw);
-      _api = api;
-    } catch (e) {
-      _refreshFailed = true;
-      debugPrint('[ReaderFont] BookOrbit fonts not read: $e');
-    } finally {
-      _refreshing = false;
-      notifyListeners();
-    }
-  }
-
-  BookOrbitApiService? _api;
-
-  /// The API BookOrbit font files are fetched through.
-  set api(ApiService? api) {
-    _api = api is BookOrbitApiService ? api : null;
-  }
-
-  static List<ReaderFont> _parseCatalog(String? raw) {
-    if (raw == null || raw.isEmpty) return const [];
-    try {
-      final m = jsonDecode(raw) as Map<String, dynamic>;
-      final origin = _fnv('${m['origin'] ?? ''}');
-      final byFamily = <String, List<ReaderFontFace>>{};
-      final labels = <String, String>{};
-      for (final e in (m['faces'] as List? ?? const []).whereType<Map>()) {
-        final scope = e['scope'] == 'server' ? 'server' : 'user';
-        final id = (e['id'] as num?)?.toInt();
-        final name = '${e['familyName'] ?? ''}'.trim();
-        final format = '${e['format'] ?? ''}'.toLowerCase();
-        if (id == null || name.isEmpty || !const {'ttf', 'otf', 'woff', 'woff2'}.contains(format)) continue;
-        final key = 'bo:$scope:$origin:$name';
-        labels[key] = name;
-        (byFamily[key] ??= []).add(
-          ReaderFontFace(
-            fileKey: 'bo-$origin-$scope-$id',
-            scope: scope,
-            serverId: id,
-            format: format,
-            weight: (e['weight'] as num?)?.toInt() ?? 400,
-            style: e['style'] == 'italic' ? 'italic' : 'normal',
-            weightMin: (e['weightMin'] as num?)?.toInt(),
-            weightMax: (e['weightMax'] as num?)?.toInt(),
-          ),
-        );
-      }
-      final fonts = [
-        for (final e in byFamily.entries)
-          ReaderFont(
-            id: e.key,
-            label: labels[e.key]!,
-            // The name the injected @font-face declares; quotes and
-            // backslashes would end the CSS string early.
-            family: labels[e.key]!.replaceAll(RegExp(r'["\\]'), ''),
-            source: e.key.startsWith('bo:server:') ? ReaderFontSource.server : ReaderFontSource.mine,
-            faces: e.value,
-          ),
-      ];
-      fonts.sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
-      return fonts;
-    } catch (e) {
-      debugPrint('[ReaderFont] font list unreadable: $e');
-      return const [];
-    }
-  }
-
-  Future<Uint8List?> _bytes(ReaderFontFace x) async {
-    if (x.url.isNotEmpty) {
-      final resp = await http.get(Uri.parse(x.url)).timeout(const Duration(seconds: 30));
+      final resp = await http
+          .get(Uri.parse(font.url))
+          .timeout(const Duration(seconds: 30));
       if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
         throw Exception('HTTP ${resp.statusCode}');
       }
-      return resp.bodyBytes;
-    }
-    final api = _api;
-    if (api == null) throw Exception('not signed in to BookOrbit');
-    return api.forkFontFile(x.scope, x.serverId);
-  }
-
-  /// Fetches every face; true when all of them landed.
-  Future<bool> _fetch(ReaderFont font) async {
-    final d = await _dir();
-    for (final x in font.faces) {
-      final file = File('${d.path}/${x.fileName}');
-      if (await file.exists()) continue;
-      final bytes = await _bytes(x);
-      if (bytes == null || bytes.isEmpty) throw Exception('no file for ${x.fileKey}');
-      final pending = File('${file.path}.part');
-      await pending.writeAsBytes(bytes);
-      await pending.rename(file.path);
-    }
-    return true;
-  }
-
-  Future<bool> download(ReaderFont font, {bool upgrade = false}) async {
-    if (!font.downloadable) return true;
-    try {
-      // Legacy upgrades are scheduled by load() and must not trigger it again.
-      if (!upgrade) await load();
-    } catch (error) {
-      debugPrint('[ReaderFont] cache load failed: $error');
-      return false;
-    }
-    final pending = _downloading[font.id];
-    if (pending != null) return pending;
-    if (_installed.contains(font.id) && !upgrade) return true;
-    final request = Future<bool>.microtask(() => _install(font));
-    _downloading[font.id] = request;
-    notifyListeners();
-    return request;
-  }
-
-  Future<bool> _install(ReaderFont font) async {
-    try {
-      await _fetch(font);
+      final d = await _dir();
+      await File('${d.path}/${font.id}.woff2').writeAsBytes(resp.bodyBytes);
       _installed.add(font.id);
       await _persist();
-      final directory = await _dir();
-      await _register(font, directory);
-      if (font.source == ReaderFontSource.online) {
-        final legacy = File('${directory.path}/${font.id}.woff2');
-        if (await legacy.exists()) await legacy.delete();
-      }
       return true;
     } catch (e) {
       debugPrint('[ReaderFont] download failed ${font.id}: $e');
@@ -440,44 +127,20 @@ class ReaderFontService extends ChangeNotifier {
   Future<void> remove(String id) async {
     await load();
     final d = await _dir();
-    final font = readerFontById(id);
-    for (final x in font?.faces ?? const <ReaderFontFace>[]) {
-      final f = File('${d.path}/${x.fileName}');
-      if (await f.exists()) await f.delete();
-    }
-    final legacy = File('${d.path}/$id.woff2');
-    if (await legacy.exists()) await legacy.delete();
+    final f = File('${d.path}/$id.woff2');
+    if (await f.exists()) await f.delete();
     _installed.remove(id);
     await _persist();
     notifyListeners();
   }
 
-  /// The @font-face rules for [font] as data URIs, or '' when it isn't on
-  /// this device.
-  Future<String> fontFaceCss(ReaderFont font) async {
+  /// base64 of the cached woff2 for @font-face data-URI injection, or null.
+  Future<String?> base64Woff2(String id) async {
     await load();
-    if (!font.downloadable || !_installed.contains(font.id)) return '';
+    if (!_installed.contains(id)) return null;
     final d = await _dir();
-    final rules = StringBuffer();
-    for (final x in font.faces) {
-      var file = File('${d.path}/${x.fileName}');
-      var face = x;
-      if (!await file.exists()) {
-        // Fetched by an older version, before the move to TrueType.
-        file = File('${d.path}/${font.id}.woff2');
-        if (font.source != ReaderFontSource.online || !await file.exists()) continue;
-        face = ReaderFontFace(fileKey: font.id, format: 'woff2');
-      }
-      final b64 = base64Encode(await file.readAsBytes());
-      final weight = face.weightMin != null && face.weightMax != null
-          ? '${face.weightMin} ${face.weightMax}'
-          : '${face.weight}';
-      rules.write(
-        '@font-face{font-family:"${font.family}";'
-        'src:url(data:${face._mime};base64,$b64) format("${face._cssFormat}");'
-        'font-weight:$weight;font-style:${face.style};font-display:swap;}',
-      );
-    }
-    return rules.toString();
+    final f = File('${d.path}/$id.woff2');
+    if (!await f.exists()) return null;
+    return base64Encode(await f.readAsBytes());
   }
 }

@@ -4,6 +4,8 @@ part of '../api_service.dart';
 // BookOrbit 3.7 keeps for its official iOS app (a 403 APP_ATTEST_REQUIRED for
 // everyone else). The service hooks are documented in FORK_NOTES.md.
 
+final bool _forkOpenRoutes = true;
+
 /// Weeks kept per account, with a zone and a generation mark for each week.
 const _forkStatsStoreKey = 'fork_stats_weeks';
 

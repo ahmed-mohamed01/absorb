@@ -18,21 +18,24 @@ import 'absorbing_shared.dart';
 import 'card_progress_bar.dart';
 import 'card_playback_controls.dart';
 import 'card_buttons.dart';
+import 'fork/player_widget_flags.dart'; // Fork
 import 'ebook_router.dart';
 import '../services/lyrics_service.dart';
 import 'lyrics_overlay.dart';
 import 'overlay_toast.dart';
 import '../services/ebook_cache.dart';
 import '../services/find_in_ebook.dart';
-import 'fork/player_route.dart';
+import 'fork/player_route.dart'; // Fork
 import '../main.dart' show colorSourceNotifier, useColorEverywhereNotifier, manualSeedNotifier, manualColorScheme;
 import '../utils/app_platform.dart';
 
+part 'fork/expanded_card_fork.dart'; // Fork
+
 // ─── Custom route: slide-up + fade ────────────────────────────
 
-class ExpandedCardRoute extends ForkPlayerRoute {
+class ExpandedCardRoute extends PageRoute<void> {
   final Widget child;
-  ExpandedCardRoute({required this.child, super.collapseOrigin}); // Fork: collapseOrigin
+  ExpandedCardRoute({required this.child});
 
   @override Color? get barrierColor => null;
   @override String? get barrierLabel => null;
@@ -40,7 +43,21 @@ class ExpandedCardRoute extends ForkPlayerRoute {
   @override bool get opaque => true;
 
   @override
+  Duration get transitionDuration => const Duration(milliseconds: 350);
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 300);
+
+  @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) => child;
+
+  @override
+  Widget buildTransitions(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) {
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    return SlideTransition(
+      position: Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero).animate(curved),
+      child: FadeTransition(opacity: curved, child: child),
+    );
+  }
 }
 
 // ─── Expanded card widget ─────────────────────────────────────
@@ -217,10 +234,8 @@ class _ExpandedCardState extends State<ExpandedCard> {
     _fetchChaptersIfNeeded();
     // Always derive the cover scheme (accent + gradient colors); only build the
     // blurred bitmap when the blurred background is actually in use.
-    // After the first frame: deriving reads Theme.of, which initState can't.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _deriveCoverScheme();
-    });
+    if (!_forkDeferCoverScheme()) // Fork
+    _deriveCoverScheme();
     if (_cardBackground == 'blurred') _generateBlur();
   }
 
@@ -659,7 +674,10 @@ class _ExpandedCardState extends State<ExpandedCard> {
       onVerticalDragStart: (_) => forkPlayerDragStart(context),
       onVerticalDragUpdate: (d) => forkPlayerDragUpdate(context, d),
       onVerticalDragEnd: (details) {
-        if (forkPlayerDragEnd(context, details)) _dismissExpanded(); // swipe down to collapse
+        if (_kForkExpandedGestures) return _forkEndDrag(details); // Fork
+        // ignore: dead_code
+        final vy = details.primaryVelocity ?? 0;
+        if (vy > 300) _dismissExpanded(); // swipe down to collapse
       },
       onVerticalDragCancel: () => forkPlayerDragCancel(context),
       child: Scaffold(
@@ -976,9 +994,51 @@ class _ExpandedCardState extends State<ExpandedCard> {
                                       libraryId: _resolveLibraryId(),
                                     ),
                                     SizedBox(height: compact ? 8 : 24),
-                                    _makeActions().buildIconRow(accent, tt),
+                                    if (kForkIconBar) ...[ // Fork
+                                    _makeActions().buildIconRow(accent, tt), // Fork
                                     // One button's height clear of the bottom edge.
-                                    SizedBox(height: compact ? 16 : 48),
+                                    SizedBox(height: compact ? 16 : 48), // Fork
+                                    // ignore: dead_code
+                                    ] else ...[ // Fork
+                                    ..._buildButtonGrid(accent, tt),
+                                    SizedBox(height: compact ? 4 : 14),
+                                    if (!_moreInline) ...[
+                                    Center(
+                                      child: ListenableBuilder(
+                                        listenable: ChromecastService(),
+                                        builder: (context, _) {
+                                          final castActive = ChromecastService().isCasting && !_buttonOrder.take(_visibleButtonCount).contains('cast');
+                                          return Pressable(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: () => _showMoreMenu(context, accent, tt),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+                                              decoration: BoxDecoration(
+                                                color: castActive ? accent.withValues(alpha: 0.15) : cs.onSurface.withValues(alpha: 0.08),
+                                                borderRadius: BorderRadius.circular(22),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: castActive
+                                                    ? [
+                                                        Icon(Icons.cast_connected_rounded, size: 20, color: accent),
+                                                        const SizedBox(width: 6),
+                                                        Text(l.casting, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: accent)),
+                                                      ]
+                                                    : [
+                                                        Icon(Icons.more_horiz_rounded, size: 20, color: cs.onSurface.withValues(alpha: 0.54)),
+                                                        const SizedBox(width: 6),
+                                                        Text(l.more, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: cs.onSurface.withValues(alpha: 0.54))),
+                                                      ],
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    ],
+                                    SizedBox(height: compact ? 4 : 12),
+                                    ], // Fork
                                   ],
                                 ),
                         ),
@@ -1304,4 +1364,13 @@ class _ExpandedCardState extends State<ExpandedCard> {
     if (!mounted) return;
     launchFindInEbook(context, itemId: _itemId, title: _title, ebookFile: ef);
   }
+
+  // ignore: unused_element
+  int get _visibleButtonCount => _buttonVisibleCount;
+
+  // ignore: unused_element
+  List<Widget> _buildButtonGrid(Color accent, TextTheme tt) => _makeActions().buildButtonGrid(accent, tt);
+
+  // ignore: unused_element
+  void _showMoreMenu(BuildContext context, Color accent, TextTheme tt) => _makeActions().showMoreMenu(accent, tt);
 }

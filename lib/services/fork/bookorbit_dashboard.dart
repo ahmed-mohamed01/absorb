@@ -133,17 +133,16 @@ class ForkScrollerConfig {
       for (final c in raw)
         if (c is Map)
           ForkScrollerConfig(
-            id: c['id'] is String ? c['id'] as String : '',
+            id: c['id'] is String || c['id'] is num ? '${c['id']}' : '', // as the web reads it
             type: c['type'] is String ? c['type'] as String : '',
             label: c['label'] is String ? c['label'] as String : '',
             enabled: c['enabled'] is bool ? c['enabled'] as bool : true,
             order: number(c['order'], 0),
             limit: number(c['limit'], 20),
             rows: number(c['rows'], 1),
-            smartScopeId:
-                c['smartScopeId'] is num && (c['smartScopeId'] as num).isFinite
+            smartScopeId: c['smartScopeId'] is num && (c['smartScopeId'] as num).isFinite
                 ? (c['smartScopeId'] as num).toInt()
-                : null,
+                : num.tryParse('${c['smartScopeId'] ?? ''}')?.toInt(),
           ),
     ];
   }
