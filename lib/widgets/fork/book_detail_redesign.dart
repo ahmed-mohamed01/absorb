@@ -69,6 +69,10 @@ class _ForkDetailUi {
   // Which cover a book with both an audiobook and an ebook shows in front;
   // null until the reader swaps, so the page picks from their progress.
   bool? ebookFront;
+  // The sheet's one cover target, kept as the loading skeleton gives way to
+  // the page and as the front cover swaps, so a flight in progress lands and
+  // can fly back from wherever the cover now is.
+  final coverTarget = GlobalKey(debugLabel: 'fork-cover-target');
 }
 
 final _forkDetailUi = Expando<_ForkDetailUi>();
@@ -210,11 +214,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
     // one in front decides whether the main button listens or reads. It
     // starts on the cover the page would show on its own, as BookOrbit's
     // web page does.
-    final dualCovers = auth.isBookOrbit && !lib.isOffline && !isEbookOnly &&
-        media['narration'] == null && ebookFile != null && canReadEbook(ebookFile) && forkHasBothCovers(_item) &&
-        ((_item?['_localCoverUrl'] as String?)?.isEmpty ?? true);
-    final ebookFront = dualCovers && (_ui.ebookFront ??
-        (((_item?['bookOrbit'] as Map?)?['coverVersion'] as String?)?.startsWith('ebook:') ?? false));
+    final (:dualCovers, :ebookFront) = _forkCoverChoice(lib, auth);
 
     final actions = _forkActionButtons(
       context: context, cs: cs, tt: tt, l: l, accent: accent, lib: lib, auth: auth,
@@ -682,16 +682,29 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
     if (context.mounted) run?.call();
   }
 
-  Widget _forkHero(BuildContext context, ColorScheme cs, TextTheme tt, AppLocalizations l, Color accent, LibraryProvider lib, {
+  /// Whether the page shows both of a book's covers (an audiobook with its
+  /// own ebook, and a cover for each), and which is in front. It starts on
+  /// the cover the page would show on its own, as BookOrbit's web page does.
+  ({bool dualCovers, bool ebookFront}) _forkCoverChoice(LibraryProvider lib, AuthProvider auth) {
+    final media = _item?['media'] as Map? ?? const {};
+    final ebookFile = resolveEbookFile(_item) ?? _cachedEbookFallback;
+    final dualCovers = auth.isBookOrbit && !lib.isOffline && _item != null && !PlayerSettings.isEbookOnly(_item!) &&
+        media['narration'] == null && ebookFile != null && canReadEbook(ebookFile) && forkHasBothCovers(_item) &&
+        ((_item?['_localCoverUrl'] as String?)?.isEmpty ?? true);
+    final ebookFront = dualCovers && (_ui.ebookFront ??
+        (((_item?['bookOrbit'] as Map?)?['coverVersion'] as String?)?.startsWith('ebook:') ?? false));
+    return (dualCovers: dualCovers, ebookFront: ebookFront);
+  }
+
+  /// The page's cover, or both covers stacked, where the tile's cover flies
+  /// in and lands; null for a book with no cover. The loading skeleton shows
+  /// it too, from the cover already on the phone, so the flight lands while
+  /// the rest of the page waits.
+  Widget? _forkHeroCover(BuildContext context, ColorScheme cs, LibraryProvider lib, AuthProvider auth, {
     required String title,
-    required String subtitle,
-    required Map<String, dynamic> metadata,
-    required List<dynamic> seriesEntries,
     required bool dualCovers,
     required bool ebookFront,
-    required AuthProvider auth,
   }) {
-    final shown = forkDisplayTitle(title: title, subtitle: subtitle, series: seriesEntries);
     // A 2:3 cover and a square one at about the same area.
     final coverHeight = _squareCovers ? _ForkCoverStack.audioSide : _ForkCoverStack.ebookSize.height;
     final coverWidth = _squareCovers ? _ForkCoverStack.audioSide : _ForkCoverStack.ebookSize.width;
@@ -703,71 +716,93 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
     final heroUrl = _coverUrl == null || _coverUrl!.startsWith('/')
         ? _coverUrl
         : lib.getCoverUrl(widget.itemId, coverRatio: _itemFrame);
+    if (dualCovers) {
+      return _ForkCoverStack(
+        ebookFront: ebookFront,
+        cover: (ebook) => CachedNetworkImage(
+          imageUrl: slotUrl(ebook, 400), fit: BoxFit.cover,
+          httpHeaders: lib.mediaHeaders,
+          fadeInDuration: Duration.zero,
+          fadeOutDuration: Duration.zero,
+          placeholder: (_, __) => ColoredBox(color: cs.surfaceContainerHigh),
+          errorWidget: (_, __, ___) => ColoredBox(
+            color: cs.surfaceContainerHigh,
+            child: Icon(ebook ? Icons.menu_book_rounded : Icons.headphones_rounded, color: cs.onSurfaceVariant),
+          ),
+        ),
+        onOpenFront: () => _showFullCover(context, slotUrl(ebookFront, 4000), lib.mediaHeaders, title),
+        onSwap: () {
+          HapticFeedback.selectionClick();
+          setState(() => _ui.ebookFront = !ebookFront);
+        },
+        title: title,
+        // The tile's cover flies in and lands on the one in front.
+        front: (card) => CoverFlightTarget(
+          key: _ui.coverTarget,
+          itemId: widget.itemId,
+          borderRadius: 8,
+          shadows: _forkStackCoverShadow,
+          child: card,
+        ),
+      );
+    }
+    if (heroUrl == null) return null;
+    // Tapping the cover opens it full size; the ripple over it says so.
+    // The tile's cover flies in and lands here as the sheet settles.
+    return CoverFlightTarget(
+      key: _ui.coverTarget,
+      itemId: widget.itemId,
+      borderRadius: 12,
+      shadows: _forkCoverShadow,
+      child: Semantics(
+        button: true,
+        label: title,
+        child: Container(
+          width: coverWidth,
+          height: coverHeight,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: _forkCoverShadow,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(fit: StackFit.expand, children: [
+            heroUrl.startsWith('/')
+                ? Image.file(File(heroUrl), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
+                : CachedNetworkImage(
+                    imageUrl: heroUrl, fit: BoxFit.cover,
+                    httpHeaders: lib.mediaHeaders,
+                    fadeInDuration: Duration.zero,
+                    fadeOutDuration: Duration.zero,
+                    placeholder: (_, __) => ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh),
+                    errorWidget: (_, __, ___) => const SizedBox(),
+                  ),
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => _showFullCover(context, _fullResCoverUrl ?? heroUrl, lib.mediaHeaders, title),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _forkHero(BuildContext context, ColorScheme cs, TextTheme tt, AppLocalizations l, Color accent, LibraryProvider lib, {
+    required String title,
+    required String subtitle,
+    required Map<String, dynamic> metadata,
+    required List<dynamic> seriesEntries,
+    required bool dualCovers,
+    required bool ebookFront,
+    required AuthProvider auth,
+  }) {
+    final shown = forkDisplayTitle(title: title, subtitle: subtitle, series: seriesEntries);
+    final cover = _forkHeroCover(context, cs, lib, auth, title: title, dualCovers: dualCovers, ebookFront: ebookFront);
     // The text is centred on the cover, so the two read as one block whatever
     // the title's length.
     return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-      if (dualCovers) ...[
-        _ForkCoverStack(
-          ebookFront: ebookFront,
-          cover: (ebook) => CachedNetworkImage(
-            imageUrl: slotUrl(ebook, 400), fit: BoxFit.cover,
-            httpHeaders: lib.mediaHeaders,
-            fadeInDuration: Duration.zero,
-            fadeOutDuration: Duration.zero,
-            placeholder: (_, __) => ColoredBox(color: cs.surfaceContainerHigh),
-            errorWidget: (_, __, ___) => ColoredBox(
-              color: cs.surfaceContainerHigh,
-              child: Icon(ebook ? Icons.menu_book_rounded : Icons.headphones_rounded, color: cs.onSurfaceVariant),
-            ),
-          ),
-          onOpenFront: () => _showFullCover(context, slotUrl(ebookFront, 4000), lib.mediaHeaders, title),
-          onSwap: () {
-            HapticFeedback.selectionClick();
-            setState(() => _ui.ebookFront = !ebookFront);
-          },
-          title: title,
-        ),
-        const SizedBox(width: 16),
-      ] else if (heroUrl != null) ...[
-        // Tapping the cover opens it full size; the ripple over it says so.
-        // The tile's cover flies in and lands here as the sheet settles.
-        CoverFlightTarget(
-          itemId: widget.itemId,
-          borderRadius: 12,
-          shadows: _forkCoverShadow,
-          child: Semantics(
-          button: true,
-          label: title,
-          child: Container(
-            width: coverWidth,
-            height: coverHeight,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: _forkCoverShadow,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(fit: StackFit.expand, children: [
-              heroUrl.startsWith('/')
-                  ? Image.file(File(heroUrl), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
-                  : CachedNetworkImage(
-                      imageUrl: heroUrl, fit: BoxFit.cover,
-                      httpHeaders: lib.mediaHeaders,
-                      fadeInDuration: Duration.zero,
-                      fadeOutDuration: Duration.zero,
-                      placeholder: (_, __) => ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh),
-                      errorWidget: (_, __, ___) => const SizedBox(),
-                    ),
-              Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: () => _showFullCover(context, _fullResCoverUrl ?? heroUrl, lib.mediaHeaders, title),
-                ),
-              ),
-            ]),
-          ),
-        )),
-        const SizedBox(width: 16),
-      ],
+      if (cover != null) ...[cover, const SizedBox(width: 16)],
       // The series chips get whatever height the cover leaves under the rest.
       Expanded(child: _ForkHeroText(
         maxHeight: dualCovers || !_squareCovers ? _ForkCoverStack.height : _ForkCoverStack.audioSide,
@@ -1465,6 +1500,11 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
 /// full size, the other shows a tilted strip behind it, and tapping that
 /// one (or swiping sideways) brings it forward. The stage is as tall as the
 /// portrait cover and never changes size, so swapping doesn't move the page.
+/// The shadow under each cover in [_ForkCoverStack].
+final _forkStackCoverShadow = [
+  BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 15, offset: const Offset(0, 10)),
+];
+
 class _ForkCoverStack extends StatelessWidget {
   final bool ebookFront;
   final Widget Function(bool ebook) cover;
@@ -1472,12 +1512,16 @@ class _ForkCoverStack extends StatelessWidget {
   final VoidCallback onOpenFront;
   final String title;
 
+  /// Wraps the cover in front, where a tile's cover flying in lands.
+  final Widget Function(Widget card)? front;
+
   const _ForkCoverStack({
     required this.ebookFront,
     required this.cover,
     required this.onSwap,
     required this.onOpenFront,
     required this.title,
+    this.front,
   });
 
   static const ebookSize = Size(129, 193);
@@ -1541,10 +1585,10 @@ class _ForkCoverStack extends StatelessWidget {
           child: Semantics(
             button: true,
             label: isFront ? title : (ebook ? _kShowEbook : _kShowAudiobook),
-            child: Container(
+            child: (isFront && front != null ? front! : (Widget c) => c)(Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
-                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 15, offset: const Offset(0, 10))],
+                boxShadow: _forkStackCoverShadow,
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(fit: StackFit.expand, children: [
@@ -1571,7 +1615,7 @@ class _ForkCoverStack extends StatelessWidget {
                   child: InkWell(onTap: isFront ? onOpenFront : onSwap),
                 ),
               ]),
-            ),
+            )),
           ),
         ),
       ),

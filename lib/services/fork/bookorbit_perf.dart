@@ -11,7 +11,41 @@ part of '../api_service.dart';
 /// requests reuse TCP+TLS connections instead of opening one each. Null
 /// keeps upstream's client per request.
 final bool _forkShareHttpClient = true;
-final http.Client? _forkSharedHttpClient = _forkShareHttpClient ? newSharedHttpClient() : null;
+final http.Client? _forkSharedHttpClient = _forkShareHttpClient ? _forkWatchedClient() : null;
+
+/// A client handed in (tests, a caller's own), watched the same way.
+http.Client? _forkWatch(http.Client? client) =>
+    client == null || client is _ForkWatchingClient ? client : _ForkWatchingClient(client);
+
+http.Client _forkWatchedClient() {
+  final client = _ForkWatchingClient(newSharedHttpClient());
+  ForkConnectionWarmer.client = client;
+  return client;
+}
+
+/// The shared client, telling [ForkConnectionWarmer] where requests go and
+/// dropping the warm responses on every write (before it, and again once it
+/// has answered, in case a read started meanwhile), since they are shared
+/// by every read until they expire.
+class _ForkWatchingClient extends http.BaseClient {
+  _ForkWatchingClient(this._inner);
+  final http.Client _inner;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    ForkConnectionWarmer.noteRequest(request.url);
+    if (request.method == 'GET' || request.method == 'HEAD') return _inner.send(request);
+    _forkWarm.clear();
+    try {
+      return await _inner.send(request);
+    } finally {
+      _forkWarm.clear();
+    }
+  }
+
+  @override
+  void close() => _inner.close();
+}
 
 /// Logs every BookOrbit GET with its time (`[BookOrbit] GET /path -> status
 /// Nms bytes`) and where the sheet seed came from; flip on to measure.
@@ -51,11 +85,26 @@ const _forkShelfMax = 50;
 /// sheet can paint from it before its own request returns.
 final BoundedMap<String, Map<String, dynamic>> _forkItems = BoundedMap(2000);
 
-/// Responses `_forkWarmItem` started for `_item`, each handed to the first
-/// `_boGet` of the same URL and then forgotten (one-shot, 5 s), so a request
-/// that finished before `_item` asked for it is not made twice and nothing
-/// read after a write is served from before it.
-final WarmResponses<String> _forkWarm = WarmResponses<String>(const Duration(seconds: 5));
+/// Responses `_forkWarmItem` started for `_item`, handed to every `_boGet`
+/// of the same URL for 3 s, so the reads a book's sheet makes as it gets
+/// ready and as it opens share one request. Every write clears them
+/// ([_ForkWatchingClient]), so nothing read after a write is served from
+/// before it.
+final WarmResponses<String> _forkWarm = WarmResponses<String>(const Duration(seconds: 3));
+
+/// A new `_item` reuses its book's warm responses younger than this (the
+/// sheet getting ready, then opening) and asks again for older ones (a
+/// reload once a read-aloud has finished).
+const _forkWarmReuse = Duration(milliseconds: 1500);
+
+/// Starts the requests a BookOrbit book's sheet makes, all at once, as soon
+/// as the book is tapped: the sheet's own reads and its sync data then take
+/// them instead of asking again one after another.
+void forkWarmBookSheet(ApiService? api, String itemId) {
+  if (api is! BookOrbitApiService) return;
+  if (ApiService.isWatchlistItem(itemId) || ApiService.isBookDockItem(itemId)) return;
+  api._forkWarmItem(itemId, withProgress: true);
+}
 
 void _forkRememberItem(Map<String, dynamic> item) {
   final id = '${item['id'] ?? ''}';
@@ -133,7 +182,7 @@ extension _ForkBookOrbitPerf on BookOrbitApiService {
     }));
   }
 
-  /// `_boGet`: a response `_forkWarmItem` already fetched, else the joined
+  /// `_boGet`: a response `_forkWarmItem` started, else the joined
   /// request with the manifest-404 memo.
   Future<dynamic> _forkGet(String path, Map<String, dynamic>? query, Duration timeout) {
     final warm = _forkWarm.take(_boUri(path, query).toString());
@@ -190,7 +239,7 @@ extension _ForkBookOrbitPerf on BookOrbitApiService {
   /// awaits take responses already on their way. What the cached detail says
   /// the book has decides which; an unknown book asks for its manifest first.
   void _forkWarmItem(String bookId, {required bool withProgress}) {
-    _forkWarm.drop(bookId);
+    _forkWarm.drop(bookId, olderThan: _forkWarmReuse);
     final k = _key(bookId);
     final known = BookOrbitApiService._details[k];
     final progress = withProgress &&

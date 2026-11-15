@@ -58,7 +58,7 @@ class AuthorCard extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: imageUrl != null
                 ? CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, 
-                    imageUrl: imageUrl,
+                    imageUrl: imageUrl, cacheKey: CoverCache.keyFor(imageUrl),
                     fit: BoxFit.cover,
                     httpHeaders: headers,
                     placeholder: (_, __) => _placeholder(cs),

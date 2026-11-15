@@ -241,7 +241,7 @@ class _StackedCovers extends StatelessWidget {
       return Image.file(File(url), fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => _placeholder());
     }
-    return CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: url, fit: BoxFit.cover,
+    return CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, cacheManager: CoverCache.instance, imageUrl: url, cacheKey: CoverCache.keyFor(url), fit: BoxFit.cover,
         httpHeaders: mediaHeaders, placeholder: (_, __) => _placeholder(),
         errorWidget: (_, __, ___) => _placeholder());
   }

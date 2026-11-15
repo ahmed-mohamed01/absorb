@@ -82,7 +82,7 @@ void main() {
   });
 
   group('WarmResponses', () {
-    test('a warm response is taken once, then the next read is its own', () async {
+    test('a warm response serves every read until it expires', () async {
       var now = DateTime(2026, 1, 1);
       final warm = WarmResponses<String>(const Duration(seconds: 5), now: () => now);
       var starts = 0;
@@ -95,7 +95,23 @@ void main() {
       expect(identical(warm.put('book', 'k', start), first), isTrue, reason: 'a second warm-up joins the first');
       expect(starts, 1);
       expect(await warm.take('k'), 'v1');
-      expect(warm.take('k'), isNull, reason: 'one-shot');
+      expect(await warm.take('k'), 'v1', reason: 'the sheet and its sync data share it');
+      now = now.add(const Duration(seconds: 5));
+      expect(warm.take('k'), isNull);
+      expect(warm.length, 0);
+    });
+
+    test('dropping an owner\'s older keys keeps its young ones', () {
+      var now = DateTime(2026, 1, 1);
+      final warm = WarmResponses<String>(const Duration(seconds: 5), now: () => now);
+      warm.put('a', 'old', () async => 1);
+      now = now.add(const Duration(seconds: 2));
+      warm.put('a', 'young', () async => 2);
+      warm.drop('a', olderThan: const Duration(seconds: 1));
+      expect(warm.take('old'), isNull);
+      expect(warm.take('young'), isNotNull);
+      warm.drop('a');
+      expect(warm.take('young'), isNull);
       expect(warm.length, 0);
     });
 

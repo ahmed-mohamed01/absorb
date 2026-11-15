@@ -5,6 +5,7 @@ import 'package:absorb/widgets/fork/eased_progress.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:absorb/services/fork/cover_cache.dart';
 
 double _barValue(WidgetTester tester) => tester
     .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
@@ -148,5 +149,14 @@ void main() {
       await tester.pump();
       expect(_barValue(tester), 0.9);
     });
+  });
+
+  test('a cover keeps its cache key when the media proxy moves port', () {
+    const a = 'http://127.0.0.1:40123/0a1b2c3d4e5f/api/v1/books/7/thumbnail?medium=audio';
+    const b = 'http://127.0.0.1:51877/0a1b2c3d4e5f/api/v1/books/7/thumbnail?medium=audio';
+    expect(CoverCache.keyFor(a), CoverCache.keyFor(b));
+    expect(CoverCache.keyFor(a), isNot(CoverCache.keyFor(a.replaceFirst('/7/', '/8/'))));
+    const abs = 'https://abs.example.com/api/items/7/cover?width=400';
+    expect(CoverCache.keyFor(abs), abs);
   });
 }

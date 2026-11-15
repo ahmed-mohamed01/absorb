@@ -52,6 +52,9 @@ Future<void>? _forkPrepareBookSheet(BuildContext context, String itemId) {
   final sync = prefetchPositionSync(auth, lib, itemId);
   if (sync == null) return null;
   final api = auth.apiService as BookOrbitApiService;
+  // The sheet's own reads, started together now, which the sync data below
+  // and the sheet's first load then share.
+  forkWarmBookSheet(api, itemId);
   unawaited(sync.controller.loadInitial());
   final stats = BookStatsService.instance.stats(itemId);
   if (!ApiService.isWatchlistItem(itemId)) {
@@ -233,8 +236,10 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
           width: w, height: h,
           decoration: BoxDecoration(color: tone, borderRadius: BorderRadius.circular(r)),
         );
-    final item = _item;
-    final dual = item != null && forkHasBothCovers(item);
+    // The cover waits with the rest, so the page lands whole; the box takes
+    // the shape the page's cover will have.
+    final dual = _item != null &&
+        _forkCoverChoice(context.read<LibraryProvider>(), context.read<AuthProvider>()).dualCovers;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
