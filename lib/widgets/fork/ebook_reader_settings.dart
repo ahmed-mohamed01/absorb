@@ -1,5 +1,8 @@
 part of '../ebook_reader_view.dart';
 
+// Keep upstream settings available for merges while using the fork UI.
+bool get _forkReaderSettings => true;
+
 const _bookHighlightKey = 'read_along_highlight';
 const _bookReadAlongModeKey = 'read_along_mode';
 
@@ -31,36 +34,32 @@ typedef _ReaderAppearance = ({
 
 /// Reader background/text presets (e-reader themes). Colors are hex so they
 /// feed both the WebView CSS and the Flutter overlays.
-class _ReaderPalette {
-  final String id;
-  final String label;
-  final String bg; // '#rrggbb'
-  final String fg;
+class _ForkReaderPalette extends _ReaderPalette {
   final Color accent;
   final String? darkBg;
   final String? darkFg;
-  const _ReaderPalette(
-    this.id,
-    this.label,
-    this.bg,
-    this.fg,
+  const _ForkReaderPalette(
+    super.id,
+    super.label,
+    super.bg,
+    super.fg,
     this.accent, [
     this.darkBg,
     this.darkFg,
   ]);
-  _ReaderPalette get dark => darkBg == null
+  _ForkReaderPalette get dark => darkBg == null
       ? this
-      : _ReaderPalette(id, label, darkBg!, darkFg!, accent);
+      : _ForkReaderPalette(id, label, darkBg!, darkFg!, accent);
   bool get isDark => bgColor.computeLuminance() < 0.3;
 
   /// This preset as shown in [brightness]: its own dark colours, or the
   /// single-mode preset paired with it (White and AMOLED, Sepia and Gray).
-  _ReaderPalette forBrightness(Brightness brightness) {
+  _ForkReaderPalette forBrightness(Brightness brightness) {
     final wantDark = brightness == Brightness.dark;
     if (darkBg != null) return wantDark ? dark : this;
     if (isDark == wantDark) return this;
     final partner = _kPalettePartners[id];
-    return _kReaderPalettes.firstWhere(
+    return _kForkReaderPalettes.firstWhere(
       (palette) => palette.id == partner,
       orElse: () => this,
     );
@@ -69,9 +68,6 @@ class _ReaderPalette {
   /// Whether this preset has a tile of its own in [brightness].
   bool shownIn(Brightness brightness) =>
       darkBg != null || isDark == (brightness == Brightness.dark);
-
-  Color get bgColor => Color(int.parse('FF${bg.substring(1)}', radix: 16));
-  Color get fgColor => Color(int.parse('FF${fg.substring(1)}', radix: 16));
 }
 
 const _kPalettePartners = {
@@ -81,12 +77,12 @@ const _kPalettePartners = {
   'gray': 'sepia',
 };
 
-const _kReaderPalettes = [
-  _ReaderPalette('light', 'Light', '#ffffff', '#121212', Color(0xff8bc0e9)),
-  _ReaderPalette('sepia', 'Sepia', '#f4ecd8', '#5b4636', Color(0xff68cfc8)),
-  _ReaderPalette('gray', 'Gray', '#333537', '#e6e6e6', Color(0xffa9d1e7)),
-  _ReaderPalette('dark', 'AMOLED', '#000000', '#ffffff', Color(0xffa8c8ee)),
-  _ReaderPalette(
+const _kForkReaderPalettes = [
+  _ForkReaderPalette('light', 'Light', '#ffffff', '#121212', Color(0xff8bc0e9)),
+  _ForkReaderPalette('sepia', 'Sepia', '#f4ecd8', '#5b4636', Color(0xff68cfc8)),
+  _ForkReaderPalette('gray', 'Gray', '#333537', '#e6e6e6', Color(0xffa9d1e7)),
+  _ForkReaderPalette('dark', 'AMOLED', '#000000', '#ffffff', Color(0xffa8c8ee)),
+  _ForkReaderPalette(
     'default',
     'Default',
     '#f9f7f1',
@@ -95,7 +91,7 @@ const _kReaderPalettes = [
     '#202522',
     '#ebece6',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'crimson',
     'Crimson',
     '#faeaf0',
@@ -104,7 +100,7 @@ const _kReaderPalettes = [
     '#3d2733',
     '#f8d9e6',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'meadow',
     'Meadow',
     '#e3e9d5',
@@ -113,7 +109,7 @@ const _kReaderPalettes = [
     '#303827',
     '#e0e5c1',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'rosewood',
     'Rosewood',
     '#f2dce0',
@@ -122,7 +118,7 @@ const _kReaderPalettes = [
     '#462e33',
     '#efd0d2',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'azure',
     'Azure',
     '#dce9f8',
@@ -131,7 +127,7 @@ const _kReaderPalettes = [
     '#292f47',
     '#d7dffa',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'dawnlight',
     'Dawnlight',
     '#edf1de',
@@ -140,7 +136,7 @@ const _kReaderPalettes = [
     '#17373f',
     '#cee2de',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'ember',
     'Ember',
     '#f5e7bf',
@@ -149,7 +145,7 @@ const _kReaderPalettes = [
     '#343025',
     '#f0dcab',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'aurora',
     'Aurora',
     '#e5eaf5',
@@ -158,7 +154,7 @@ const _kReaderPalettes = [
     '#323645',
     '#e2e8f4',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'ocean',
     'Ocean',
     '#d9eff0',
@@ -167,7 +163,7 @@ const _kReaderPalettes = [
     '#20353c',
     '#c5e5e6',
   ),
-  _ReaderPalette(
+  _ForkReaderPalette(
     'mist',
     'Mist',
     '#efe2f6',
@@ -193,7 +189,7 @@ class _ReaderLayoutDraft {
 }
 
 extension _EbookReaderSettings on EbookReaderViewState {
-  Future<void> _showSettingsSheet() async {
+  Future<void> _forkShowSettingsSheet() async {
     if (_settingsSheetOpen) return;
     _settingsSheetOpen = true;
     try {
@@ -350,7 +346,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
             excerpt: excerpt.sentences,
             language: excerpt.language,
             hyphenation: _hyphenation,
-            palette: _resolvePalette(ctx),
+            palette: _forkResolvePalette(ctx),
             font: _font,
             readPublisherFont: _readPublisherPreviewFont,
             size: _fontSize,
@@ -404,11 +400,11 @@ extension _EbookReaderSettings on EbookReaderViewState {
                 (l.readerAppearance, Icons.palette_outlined),
                 (l.readerReadingMode, Icons.auto_stories_outlined),
                 (l.readerSectionScreen, Icons.smartphone),
-              ], (tab) => _showSettingsTab(tab, setSheetState)),
+              ], (tab) => _forkShowSettingsTab(tab, setSheetState)),
               const SizedBox(height: 4),
             ],
           );
-          final tabContent = _settingsTabSwitcher(
+          final tabContent = _forkSettingsTabSwitcher(
             Column(
               key: ValueKey(_settingsTab),
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -461,14 +457,14 @@ extension _EbookReaderSettings on EbookReaderViewState {
                   ),
                   section(l.readerPageColor),
                   _readerPaletteGrid([
-                    for (final p in _kReaderPalettes.where(
+                    for (final p in _kForkReaderPalettes.where(
                       (p) => p.shownIn(brightness),
                     ))
                       _readerColorSwatch(
                         background: p.forBrightness(brightness).bgColor,
                         foreground: p.forBrightness(brightness).fgColor,
                         strip: p.accent,
-                        selected: p.id == _resolvePalette(ctx).id,
+                        selected: p.id == _forkResolvePalette(ctx).id,
                         label: p.label,
                         colors: cs,
                         onTap: () {
@@ -482,8 +478,8 @@ extension _EbookReaderSettings on EbookReaderViewState {
                     for (final (index, color)
                         in PlayerSettings.readAlongPalette.indexed)
                       _readerColorSwatch(
-                        background: _resolvePalette(ctx).bgColor,
-                        foreground: _resolvePalette(ctx).fgColor,
+                        background: _forkResolvePalette(ctx).bgColor,
+                        foreground: _forkResolvePalette(ctx).fgColor,
                         strip: Color(color),
                         highlight: true,
                         selected: _readerHighlightColor == color,
@@ -889,10 +885,10 @@ extension _EbookReaderSettings on EbookReaderViewState {
                             ],
                             onSelected: onPick,
                           ),
-                      pageBg: _resolvePalette(ctx).bgColor,
-                      pageFg: _resolvePalette(ctx).fgColor,
+                      pageBg: _forkResolvePalette(ctx).bgColor,
+                      pageFg: _forkResolvePalette(ctx).fgColor,
                       themes: [
-                        for (final p in _kReaderPalettes.where(
+                        for (final p in _kForkReaderPalettes.where(
                           (p) => p.shownIn(brightness),
                         ))
                           (
@@ -902,7 +898,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
                             fg: p.forBrightness(brightness).fgColor,
                           ),
                       ],
-                      pickedTheme: _resolvePalette(ctx).id,
+                      pickedTheme: _forkResolvePalette(ctx).id,
                       onTheme: _updateReaderTheme,
                       onWpm: _armSentenceAuto,
                       onLook: () {
@@ -1171,7 +1167,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
                 onHorizontalDragUpdate: (details) =>
                     _settingsSwipe += details.delta.dx,
                 onHorizontalDragEnd: (details) =>
-                    _settingsSwiped(details, setSheetState),
+                    _forkSettingsSwiped(details, setSheetState),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final previewBox = ColoredBox(
@@ -1270,7 +1266,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
 
   /// A drag of a few dozen px counts, as does a quick flick that covered
   /// less. Left goes to the next tab, right to the one before.
-  void _settingsSwiped(
+  void _forkSettingsSwiped(
     DragEndDetails d,
     void Function(void Function()) setSheetState,
   ) {
@@ -1282,10 +1278,10 @@ extension _EbookReaderSettings on EbookReaderViewState {
         ? (v < 0 ? 1 : -1)
         : 0;
     if (dir == 0) return;
-    _showSettingsTab((_settingsTab + dir).clamp(0, 2), setSheetState);
+    _forkShowSettingsTab((_settingsTab + dir).clamp(0, 2), setSheetState);
   }
 
-  void _showSettingsTab(int tab, void Function(void Function()) setSheetState) {
+  void _forkShowSettingsTab(int tab, void Function(void Function()) setSheetState) {
     if (tab == _settingsTab) return;
     setSheetState(() {
       _settingsTabDir = tab > _settingsTab ? 1 : -1;
@@ -1294,7 +1290,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
   }
 
   /// The chosen tab's settings sliding in from the side the swipe came from.
-  Widget _settingsTabSwitcher(Widget child) {
+  Widget _forkSettingsTabSwitcher(Widget child) {
     if (PlayerSettings.einkMode) return child;
     final dir = _settingsTabDir.toDouble();
     final current = child.key;
@@ -1344,17 +1340,17 @@ extension _EbookReaderSettings on EbookReaderViewState {
   }
 
   // Resolve the active palette; empty selection follows the app's brightness.
-  _ReaderPalette _resolvePalette(BuildContext context) {
-    for (final p in _kReaderPalettes) {
+  _ForkReaderPalette _forkResolvePalette(BuildContext context) {
+    for (final p in _kForkReaderPalettes) {
       if (p.id == _themeId) return p.forBrightness(_readerBrightness(context));
     }
     // 'app' and 'system' are both shown as Auto, so they agree.
     if (_readerAppearance == 'app' || _readerAppearance == 'system') {
       return _readerBrightness(context) == Brightness.dark
-          ? _kReaderPalettes[3]
-          : _kReaderPalettes[0];
+          ? _kForkReaderPalettes[3]
+          : _kForkReaderPalettes[0];
     }
-    final palette = _kReaderPalettes.firstWhere(
+    final palette = _kForkReaderPalettes.firstWhere(
       (palette) => palette.id == 'default',
     );
     return _readerBrightness(context) == Brightness.dark
@@ -2434,7 +2430,7 @@ class _ReaderAppearancePreview extends StatelessWidget {
   final String language;
   final bool hyphenation;
   final double maxHeight;
-  final _ReaderPalette palette;
+  final _ForkReaderPalette palette;
   final ReaderFont font;
   final Future<({String family, String css})?> Function() readPublisherFont;
   final int size, horizontalMargin, verticalMargin;

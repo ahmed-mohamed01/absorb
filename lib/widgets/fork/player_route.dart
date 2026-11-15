@@ -7,6 +7,26 @@ import '../../services/player_settings.dart';
 import 'back_gesture.dart';
 import 'motion.dart';
 
+/// The full-screen player's route with the fork's motion, pushed in place
+/// of upstream's `ExpandedCardRoute`, which stays as upstream has it.
+class ForkExpandedCardRoute extends ForkPlayerRoute {
+  ForkExpandedCardRoute({required this.child, super.collapseOrigin});
+
+  final Widget child;
+
+  @override
+  Color? get barrierColor => null;
+  @override
+  String? get barrierLabel => null;
+  @override
+  bool get maintainState => true;
+  @override
+  bool get opaque => true;
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) => child;
+}
+
 /// The full-screen player's route motion.
 ///
 /// It opens with a short spring. A swipe down plays the old close (the

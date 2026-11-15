@@ -559,6 +559,13 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  fork_assets:
+    dependency: "direct main"
+    description:
+      path: "packages/fork/fork_assets"
+      relative: true
+    source: path
+    version: "1.0.0"
   freezed_annotation:
     dependency: transitive
     description:

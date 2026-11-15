@@ -14,7 +14,7 @@ const _kBookInfo = 'Book info';
 const _kReleased = 'Released';
 // The title and section headings, as Apple Books does; the rest keeps the app's.
 // The active theme's heading face: Fraunces in the BookOrbit style.
-String get _headingFont => ForkTheme.headingFont ?? 'Source Serif 4';
+String get _headingFont => ForkTheme.headingFont ?? ForkTheme.serifFont;
 const _kPages = 'Pages';
 
 TextStyle? _forkSectionHeading(TextTheme tt) =>
