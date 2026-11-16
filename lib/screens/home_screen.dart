@@ -25,6 +25,7 @@ import '../widgets/absorb_page_header.dart';
 import '../widgets/library_picker_sheet.dart';
 import '../widgets/fork/library_icon.dart'; // Fork
 import '../widgets/fork/dashboard_home.dart'; // Fork
+import '../widgets/fork/scroll_haptics.dart'; // Fork
 import '../widgets/fork/dashboard_widgets.dart'; // Fork
 import '../widgets/fork/home_edit.dart'; // Fork
 import '../widgets/fork/home_menu.dart'; // Fork

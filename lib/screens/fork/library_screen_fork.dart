@@ -50,6 +50,7 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
                     final active = _currentTab == i && (when == null || when == WatchlistReleaseFilter.when);
                     return GestureDetector(
                       onTap: () {
+                        ForkHaptics.tap();
                         if (active) {
                           _showSortFilterSheet(
                             context,

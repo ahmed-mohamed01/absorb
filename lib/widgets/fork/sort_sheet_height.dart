@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../library_sort_filter_sheet.dart' show LibraryTab;
+export 'scroll_haptics.dart' show ForkLibraryScrollTicksRow, ForkHaptics;
 
 // Fork-owned: the height of the Library tab's sort and filter sheet
 // (library_sort_filter_sheet.dart), so its sort list and the Collapse
@@ -44,7 +45,8 @@ double forkLibrarySortHeight(BuildContext context, double upstream,
   final double switchRow = 2 * _optionVPad + math.max(_switchTarget, line) + _optionGap;
   final double fitted = 2 * _listVPad +
       rows * row +
-      (forkLibraryHasCollapseSwitch(tab, podcast: podcast) ? switchRow : 0.0);
+      // The Collapse series and scroll haptics switches.
+      (forkLibraryHasCollapseSwitch(tab, podcast: podcast) ? 2 * switchRow : 0.0);
   final room = MediaQuery.sizeOf(context).height * _maxScreenShare;
   return math.max(upstream, math.min(fitted, room));
 }

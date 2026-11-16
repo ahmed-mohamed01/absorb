@@ -2350,6 +2350,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                               selected: {forkShownMode(context)}, // Fork: the Themes sheet and BookOrbit change it too
                               onSelectionChanged: _loaded ? (selected) {
                                 final mode = selected.first;
+                                HapticFeedback.selectionClick(); // Fork
                                 setState(() => _themeMode = mode);
                                 PlayerSettings.setThemeMode(mode);
                                 applyThemeMode(mode);

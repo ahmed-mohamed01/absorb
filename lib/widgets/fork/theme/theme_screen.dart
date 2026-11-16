@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../main.dart' show flatNotifier;
+import '../../../services/fork/haptics.dart';
 import '../../../services/fork/theme/bo_palette.dart';
 import '../../../services/fork/theme/bo_theme.dart';
 import '../../../services/fork/theme/theme_store.dart';
@@ -223,7 +224,10 @@ class _SyncCard extends StatelessWidget {
                   title: const Text('Sync with BookOrbit'),
                   subtitle: Text(note, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                   value: follow,
-                  onChanged: ForkTheme.setFollowBookOrbit,
+                  onChanged: (v) {
+                    ForkHaptics.toggle(v);
+                    ForkTheme.setFollowBookOrbit(v);
+                  },
                 ),
                 // Always there while syncing, so the card keeps its height.
                 if (follow)
@@ -322,7 +326,10 @@ class _Segments<T> extends StatelessWidget {
             ),
         ],
         selected: {value},
-        onSelectionChanged: (v) => onChanged(v.first),
+        onSelectionChanged: (v) {
+          ForkHaptics.segmentTick();
+          onChanged(v.first);
+        },
       ),
     );
   }
@@ -445,6 +452,11 @@ class _Pick extends StatelessWidget {
     this.hitPadding = 0,
   });
 
+  void _tap() {
+    if (!selected) ForkHaptics.segmentTick();
+    onTap();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -453,7 +465,7 @@ class _Pick extends StatelessWidget {
       button: true,
       selected: selected,
       label: semantics,
-      onTap: onTap,
+      onTap: _tap,
       onLongPress: onLongPress,
       onLongPressHint: onLongPress == null ? null : 'rename or delete',
       // Passes the cell's own constraints on, as a plain tile would get them.
@@ -478,7 +490,7 @@ class _Pick extends StatelessWidget {
               child: InkWell(
                 borderRadius: BorderRadius.circular(r + 2),
                 excludeFromSemantics: true,
-                onTap: onTap,
+                onTap: _tap,
                 onLongPress: onLongPress,
               ),
             ),
@@ -909,7 +921,10 @@ class _Accents extends StatelessWidget {
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
           value: state.fromCover,
-          onChanged: ForkTheme.setFromCover,
+          onChanged: (v) {
+            ForkHaptics.toggle(v);
+            ForkTheme.setFromCover(v);
+          },
         ),
         const SizedBox(height: 6),
         LayoutBuilder(
