@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
+import 'fork/menu_list.dart'; // Fork
 
 /// Shows a one-time welcome dialog explaining the Absorb terminology and a
 /// couple of essential gestures. Kept short on purpose - the previous version
@@ -65,7 +66,7 @@ class _WelcomeDialog extends StatelessWidget {
                         height: 1.45,
                       )),
                   const SizedBox(height: 6),
-                  _bullet(cs, tt, l.welcomeAbsorbingTabBullet),
+                  if (!forkNoNowPlaying) _bullet(cs, tt, l.welcomeAbsorbingTabBullet), // Fork: no such tab
                   _bullet(cs, tt, l.welcomeAbsorbButtonBullet),
                   _bullet(cs, tt, l.welcomeFullyAbsorbBullet),
                 ],

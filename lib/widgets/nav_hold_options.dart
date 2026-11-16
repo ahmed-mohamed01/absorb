@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../services/bookorbit_admin.dart';
 import '../services/wording.dart';
+import 'fork/menu_list.dart'; // Fork
 
 /// One choice for what holding a nav tab does. The shell maps ids to the
 /// actual actions; the settings dialog only needs ids, icons and labels for
@@ -255,7 +256,7 @@ String navHoldTabLabel(String tab, AppLocalizations l) => switch (tab) {
       'podcasts' => l.appShellPodcastsTab,
       // Through Wording, so the tab reads "Now Playing" under classic wording
       // exactly as the nav bar itself does.
-      'absorbing' => Wording.from(l).appShellAbsorbingTab,
+      'absorbing' => forkNoNowPlaying ? forkPlayerTabLabel : Wording.from(l).appShellAbsorbingTab, // Fork
       'stats' => l.appShellStatsTab,
       'settings' => l.appShellSettingsTab,
       _ => tab,

@@ -37,6 +37,7 @@ import 'fork/watchlist_series_actions.dart'; // Fork
 import 'fork/shelf_cover_frames.dart'; // Fork
 import 'fork/tinted_sheet.dart'; // Fork
 import '../services/fork/cover_frame.dart'; // Fork
+import 'fork/menu_list.dart'; // Fork
 
 part 'fork/series_books_fork.dart'; // Fork
 

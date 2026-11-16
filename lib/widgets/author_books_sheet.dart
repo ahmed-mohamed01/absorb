@@ -22,6 +22,7 @@ import 'fork/watchlist_author_settings_sheet.dart'; // Fork
 import 'fork/watchlist_series_actions.dart'; // Fork
 import '../services/api_service.dart'; // Fork
 import '../services/fork/single_book_series.dart'; // Fork
+import 'fork/menu_list.dart'; // Fork
 part 'fork/author_books_fork.dart'; // Fork
 
 /// Show a bottom sheet with author info and books.

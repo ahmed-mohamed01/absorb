@@ -19,6 +19,7 @@ import 'stackable_sheet.dart';
 import 'fork/dashboard_shelf_grid.dart';
 import 'fork/shelf_cover_frames.dart';
 import 'fork/shelf_sheet_frame.dart';
+import 'fork/menu_list.dart'; // Fork
 
 /// Open the right detail sheet for a section entity: episode detail for
 /// podcast entries (which carry a `recentEpisode`), book detail otherwise.
@@ -233,7 +234,7 @@ class _SectionDetailSheetState extends State<SectionDetailSheet> {
 
         return SwipeAction(
           key: ValueKey('absorb-$itemId'),
-          onStartToEnd: isOnAbsorbing
+          onStartToEnd: isOnAbsorbing || forkNoNowPlaying // Fork: no Now Playing to add to
               ? null
               : SwipeActionSpec(
                   icon: Icons.add_circle_outline_rounded,

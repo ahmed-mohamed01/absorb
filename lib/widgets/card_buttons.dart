@@ -41,6 +41,7 @@ import 'notes_sheet.dart';
 import 'overlay_toast.dart';
 import 'sleep_timer_sheet.dart';
 import 'transcription_download_prompt.dart';
+import 'fork/menu_list.dart'; // Fork
 
 part 'fork/player_icon_bar.dart';
 
@@ -223,6 +224,7 @@ class MoreMenuItem extends StatelessWidget {
   @override Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final ink = _inkAccent(accent);
+    if (forkMenuLists) return forkMoreMenuRow(context, icon: icon, label: label, accent: accent, ink: ink, active: active, onTap: enabled ? onTap : () => showInactiveToast(context), enabled: enabled); // Fork
     // Grid pill: centered icon over a short label, fills its (fixed-height)
     // grid cell. Matches the book menu's quick-actions pills. The loose
     // Flexible lets a long label ellipsise inside the cell at big font scales.
@@ -1406,6 +1408,7 @@ class _MoreMenuSheetState extends State<MoreMenuSheet> {
               // menu): 3 across normally, 2 on a narrow screen or large font
               // scale, with cell height that tracks the text scale.
               LayoutBuilder(builder: (ctx, constraints) {
+                if (forkMenuLists) return ForkMenuColumn(accent: widget.accent, children: [for (final id in widget.overflowIds) widget.buildItem(id)]); // Fork
                 const gap = 10.0;
                 final textScale = MediaQuery.textScalerOf(context).scale(1.0);
                 final cols = (constraints.maxWidth < 340 || textScale >= 1.3) ? 2 : 3;

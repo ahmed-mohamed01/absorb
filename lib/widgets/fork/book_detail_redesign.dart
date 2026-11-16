@@ -47,10 +47,6 @@ extension _ForkEditMetadata on _BookDetailSheetContentState {
     forkOpenEditMetadata(context, widget.itemId, title);
     return true;
   }
-
-  /// BookOrbit's quick sheet has no Edit pill: Edit metadata lives in the
-  /// full sheet's menu, which Book Details opens.
-  bool _forkHideQuickEdit(AuthProvider auth, bool quickSheet) => quickSheet && auth.isBookOrbit;
 }
 
 /// Per-sheet state the layout needs and the upstream state class doesn't have.
@@ -561,6 +557,65 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
     required bool showPreview,
     required List<dynamic> chapters,
   }) async {
+    final options = _forkMenuOptions(context, cs, l, lib, auth,
+        title: title, authorName: authorName, isEbookOnly: isEbookOnly, ebookFile: ebookFile,
+        narrated: narrated, isFinished: isFinished, currentTime: currentTime, duration: duration,
+        progress: progress, showInfo: showInfo, showPreview: showPreview, chapters: chapters);
+    final run = await _forkPickFromSheet<VoidCallback>(null, options, maxHeightShare: 0.7, rowHeight: 48);
+    if (context.mounted) run?.call();
+  }
+
+  /// The long-press sheet's actions: the book page's menu as rows on the
+  /// sheet itself, with Read first and Book Details in place of the page's
+  /// own details. The sheet stays open behind what they open.
+  Widget _forkQuickMenu(BuildContext context, ColorScheme cs, AppLocalizations l, LibraryProvider lib, AuthProvider auth, {
+    required String title,
+    required String authorName,
+    required bool isEbookOnly,
+    required Map<String, dynamic>? ebookFile,
+    required bool isFinished,
+    required double duration,
+    required double progress,
+  }) {
+    final currentTime = (lib.getProgressData(widget.itemId)?['currentTime'] as num?)?.toDouble() ?? 0;
+    final options = _forkMenuOptions(context, cs, l, lib, auth,
+        title: title, authorName: authorName, isEbookOnly: isEbookOnly, ebookFile: ebookFile,
+        narrated: false, isFinished: isFinished, currentTime: currentTime, duration: duration,
+        progress: progress, showInfo: null, showPreview: false, chapters: const [], quick: true);
+    // On BookOrbit the sheet can open on a cached card and the full item
+    // (with its ebook) loads behind it, which can add rows. They ease in,
+    // and until then the rows take no taps, so one aimed at a row cannot
+    // land on whatever slid into its place.
+    return IgnorePointer(ignoring: _forkShowingSeed, child: AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      alignment: Alignment.topCenter,
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final o in options) ...[
+          if (o.ruleAbove) forkMenuRule(context),
+          ForkMenuRow(icon: o.icon, label: o.label, tint: o.tint, iconColor: o.color, onTap: o.value),
+        ],
+      ]),
+    ));
+  }
+
+  /// The rows of the book's menu, as `bookMenuRows` picks them. [quick] is
+  /// the long-press sheet's set.
+  List<_ForkSheetOption<VoidCallback>> _forkMenuOptions(BuildContext context, ColorScheme cs, AppLocalizations l, LibraryProvider lib, AuthProvider auth, {
+    required String title,
+    required String authorName,
+    required bool isEbookOnly,
+    required dynamic ebookFile,
+    required bool narrated,
+    required bool isFinished,
+    required double currentTime,
+    required double duration,
+    required double progress,
+    required VoidCallback? showInfo,
+    required bool showPreview,
+    required List<dynamic> chapters,
+    bool quick = false,
+  }) {
     final offline = lib.isOffline;
     final wording = Wording.of(context);
     final onAbsorbing = lib.isOnAbsorbingList(widget.itemId);
@@ -575,111 +630,118 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
     final serverEbookFile = resolveEbookFile(_item);
     final item = _item;
 
+    final facts = BookMenuFacts(
+      quick: quick,
+      noNowPlaying: forkNoNowPlaying,
+      offline: offline,
+      web: AppPlatform.isWeb,
+      lacksPhonePlugins: AppPlatform.lacksPhonePlugins,
+      bookOrbit: auth.isBookOrbit,
+      admin: auth.isAdmin,
+      podcastLibrary: lib.isPodcastLibrary,
+      readableEbook: ebookFile is Map<String, dynamic> && canReadEbook(ebookFile),
+      serverEbook: serverEbookFile != null,
+      showPreview: showPreview,
+      syncPair: syncPair,
+      hasProgress: listened || read,
+      onContinueShelf: continueShelf != null,
+      onContinueSeries: continueSeriesId != null,
+      showInfo: showInfo != null,
+      hasItem: item != null,
+      canUpdateMetadata: auth.canUpdateMetadata,
+      canDelete: auth.canDelete,
+    );
+
     final options = <_ForkSheetOption<VoidCallback>>[];
-    var rule = false;
-    void add(IconData icon, String label, VoidCallback run, {Color? tint}) {
-      options.add(_ForkSheetOption(value: run, icon: icon, label: label, tint: tint, ruleAbove: rule && options.isNotEmpty));
-      rule = false;
-    }
-
-    // What you do with the book.
-    add(onAbsorbing ? Icons.remove_circle_outline_rounded : Icons.add_circle_outline_rounded,
-        onAbsorbing ? wording.removeFromAbsorbing : wording.addToAbsorbing, () async {
-      if (onAbsorbing) {
-        await lib.removeFromAbsorbing(widget.itemId);
-        HapticFeedback.mediumImpact();
-        if (context.mounted) showOverlayToast(context, Wording.of(context).removedFromAbsorbing, icon: Icons.remove_circle_outline_rounded);
-      } else {
-        await addToAbsorbingWithPicker(context, widget.itemId, item: _item, addedToast: Wording.of(context).addedToAbsorbing);
-      }
-    });
-    if (!offline && !lib.isPodcastLibrary && (auth.isAdmin || auth.isBookOrbit)) {
-      add(Icons.collections_bookmark_outlined, l.addToCollection, () => CollectionPickerSheet.show(context, widget.itemId));
-    }
-    if (!offline && !auth.isBookOrbit) {
-      add(Icons.playlist_add_rounded, l.addToPlaylist, () => PlaylistPickerSheet.show(context, widget.itemId));
-    }
-    add(isFinished ? Icons.remove_done_rounded : Icons.check_circle_outline_rounded,
-        isFinished ? _kMarkNotFinished : wording.fullyAbsorbAction,
-        () => isFinished ? _markNotFinished(context, auth, currentTime, duration) : _markFinished(context, auth, duration));
-    // A sample of the narration, offered until you're a minute in.
-    if (showPreview) {
-      add((_preview?.isPlaying ?? false) ? Icons.stop_rounded : Icons.headphones_rounded,
-          (_preview?.isPlaying ?? false) ? l.chapterStopPreview : l.preview,
-          () => _togglePreview(context, chapters, duration));
-    }
-    // Audiobookshelf lines up the audiobook and its EPUB on the phone; on
-    // BookOrbit sync lives in the Editions card.
-    if (!auth.isBookOrbit && syncPair && !offline) {
-      // The status line under the buttons shows a running sync and offers a retry.
-      final sync = ReadListenSync.instance;
-      final failed = sync.failed.value.containsKey(widget.itemId);
-      add(failed ? Icons.sync_problem_rounded : Icons.sync_rounded, l.syncPosition, () {
-        if (narrated) {
-          showOverlayToast(context, l.syncAlreadyTogether, icon: Icons.check_rounded);
-        } else if (!sync.syncing.value.containsKey(widget.itemId)) {
-          sync.syncNow(widget.itemId);
+    for (final group in bookMenuRows(facts)) {
+      var first = true;
+      for (final row in group) {
+        void add(IconData icon, String label, VoidCallback run, {Color? tint}) =>
+            options.add(_ForkSheetOption(value: run, icon: icon, label: label, tint: tint, ruleAbove: first && options.isNotEmpty));
+        switch (row) {
+          case BookMenuRow.read:
+            add(Icons.menu_book_rounded, l.readEbook, () => _openEbookReader(context, auth, ebookFile as Map<String, dynamic>, title));
+          case BookMenuRow.nowPlaying:
+            add(onAbsorbing ? Icons.remove_circle_outline_rounded : Icons.add_circle_outline_rounded,
+                onAbsorbing ? wording.removeFromAbsorbing : wording.addToAbsorbing, () async {
+              if (onAbsorbing) {
+                await lib.removeFromAbsorbing(widget.itemId);
+                HapticFeedback.mediumImpact();
+                if (context.mounted) showOverlayToast(context, Wording.of(context).removedFromAbsorbing, icon: Icons.remove_circle_outline_rounded);
+              } else {
+                await addToAbsorbingWithPicker(context, widget.itemId, item: _item, addedToast: Wording.of(context).addedToAbsorbing);
+              }
+            });
+          case BookMenuRow.collection:
+            add(Icons.collections_bookmark_outlined, l.addToCollection, () => CollectionPickerSheet.show(context, widget.itemId));
+          case BookMenuRow.playlist:
+            add(Icons.playlist_add_rounded, l.addToPlaylist, () => PlaylistPickerSheet.show(context, widget.itemId));
+          case BookMenuRow.finished:
+            add(isFinished ? Icons.remove_done_rounded : Icons.check_circle_outline_rounded,
+                isFinished ? _kMarkNotFinished : wording.fullyAbsorbAction,
+                () => isFinished ? _markNotFinished(context, auth, currentTime, duration) : _markFinished(context, auth, duration));
+          case BookMenuRow.preview:
+            // A sample of the narration, offered until you're a minute in.
+            add((_preview?.isPlaying ?? false) ? Icons.stop_rounded : Icons.headphones_rounded,
+                (_preview?.isPlaying ?? false) ? l.chapterStopPreview : l.preview,
+                () => _togglePreview(context, chapters, duration));
+          case BookMenuRow.syncPosition:
+            // The status line under the buttons shows a running sync and offers a retry.
+            final sync = ReadListenSync.instance;
+            final failed = sync.failed.value.containsKey(widget.itemId);
+            add(failed ? Icons.sync_problem_rounded : Icons.sync_rounded, l.syncPosition, () {
+              if (narrated) {
+                showOverlayToast(context, l.syncAlreadyTogether, icon: Icons.check_rounded);
+              } else if (!sync.syncing.value.containsKey(widget.itemId)) {
+                sync.syncNow(widget.itemId);
+              }
+            }, tint: failed ? cs.error : null);
+          case BookMenuRow.resetProgress:
+            add(Icons.restart_alt_rounded, l.resetProgress, () => _resetProgress(context, auth, duration, listened: listened, read: read));
+          case BookMenuRow.removeFromContinue:
+            final reading = continueShelf == 'continue-reading';
+            add(Icons.playlist_remove_rounded, reading ? l.removeFromContinueReading : l.removeFromContinueListening,
+                () => _removeFromContinueListening(context, auth, lib, reading: reading));
+          case BookMenuRow.removeSeriesFromContinue:
+            add(Icons.bookmark_remove_rounded, l.removeSeriesFromContinueSeries,
+                () => _removeSeriesFromContinueSeries(context, auth, lib, continueSeriesId!));
+          case BookMenuRow.saveToDevice:
+            add(_ebookSaved ? Icons.download_done_rounded : Icons.save_alt_rounded, l.ebookSaveToDevice,
+                () => _saveEbook(context, auth, exportEbookFile(_item) ?? serverEbookFile!, title));
+          case BookMenuRow.bookDetails:
+            add(Icons.open_in_full_rounded, l.bookDetailsLabel, () {
+              final rc = rootNavigatorKey.currentContext;
+              Navigator.of(context).pop();
+              if (rc != null) {
+                showBookDetailSheet(
+                  rc,
+                  widget.itemId,
+                  sourcePlaylistId: widget.sourcePlaylistId,
+                  sourceCollectionId: widget.sourceCollectionId,
+                  sourceCollectionName: widget.sourceCollectionName,
+                );
+              }
+            });
+          case BookMenuRow.bookInfo:
+            add(Icons.info_outline_rounded, _kBookInfo, showInfo!);
+          case BookMenuRow.history:
+            add(Icons.history_rounded, l.historyServerTab, () => showPlaybackHistorySheet(
+                  context,
+                  itemId: widget.itemId,
+                  initialTab: PlaybackHistoryTab.sessions,
+                  accent: _coverScheme?.primary ?? cs.primary,
+                ));
+          case BookMenuRow.fileInfo:
+            add(Icons.description_outlined, l.fileInfoTitle, () => showBookFilesSheet(context, item!, onFilesChanged: _filesChanged));
+          case BookMenuRow.editMetadata:
+            add(Icons.edit_rounded, _kEditMetadataAction, () => _openEditPage(auth, title, isEbookOnly));
+          case BookMenuRow.delete:
+            add(Icons.delete_outline_rounded, l.deleteFromServerAction, () => _deleteFromServer(context, auth, lib, title), tint: cs.error);
         }
-      }, tint: failed ? cs.error : null);
+        first = false;
+      }
     }
-    if (listened || read) {
-      add(Icons.restart_alt_rounded, l.resetProgress, () => _resetProgress(context, auth, duration, listened: listened, read: read));
-    }
-    if (continueShelf != null && !offline) {
-      final reading = continueShelf == 'continue-reading';
-      add(Icons.playlist_remove_rounded, reading ? l.removeFromContinueReading : l.removeFromContinueListening,
-          () => _removeFromContinueListening(context, auth, lib, reading: reading));
-    }
-    if (continueSeriesId != null && !offline) {
-      add(Icons.bookmark_remove_rounded, l.removeSeriesFromContinueSeries,
-          () => _removeSeriesFromContinueSeries(context, auth, lib, continueSeriesId));
-    }
-
-    // Sending the file elsewhere. These need the server's own file entry.
-    rule = true;
-    if (serverEbookFile != null) {
-      add(_ebookSaved ? Icons.download_done_rounded : Icons.save_alt_rounded, l.ebookSaveToDevice,
-          () => _saveEbook(context, auth, exportEbookFile(_item) ?? serverEbookFile, title));
-    }
-    if (serverEbookFile != null && auth.ereaderDevices.isNotEmpty) {
-      add(Icons.send_to_mobile_rounded, l.sendToEreader, () => _sendToEreader(context, auth));
-    }
-    if (auth.bookOrbitAdmin?.emailSend == true && !offline && !ApiService.isBookDockItem(widget.itemId) && boSendableFiles(_item).isNotEmpty) {
-      add(Icons.send_to_mobile_rounded, l.sendToEreader, () => showBookOrbitSendSheet(context, item: _item!, title: title));
-    }
-
-    // Details.
-    rule = true;
-    add(Icons.info_outline_rounded, _kBookInfo, showInfo);
-    if (!offline) {
-      add(Icons.history_rounded, l.historyServerTab, () => showPlaybackHistorySheet(
-            context,
-            itemId: widget.itemId,
-            initialTab: PlaybackHistoryTab.sessions,
-            accent: _coverScheme?.primary ?? cs.primary,
-          ));
-    }
-    if (item != null) {
-      add(Icons.description_outlined, l.fileInfoTitle, () => showBookFilesSheet(context, item, onFilesChanged: _filesChanged));
-    }
-
-    // Changing the book's record.
-    rule = true;
-    if (auth.apiService != null && !offline) {
-      add(Icons.manage_search_rounded, _hasLocalOverride ? l.reLookupLocalMetadata : l.lookupLocalMetadata,
-          () => _openMetadataLookup(context, auth, title, authorName));
-    }
-    if (_hasLocalOverride) add(Icons.layers_clear_rounded, l.clearLocalMetadata, () => _clearOverride(context));
-    if (_showGoodreads) add(Icons.local_library_rounded, l.searchOnGoodreads, () => _openGoodreads(title, authorName));
-    if (auth.canUpdateMetadata && !offline) add(Icons.edit_rounded, _kEditMetadataAction, () => _openEditPage(auth, title, isEbookOnly));
-
-    rule = true;
-    if (auth.canDelete && !offline) {
-      add(Icons.delete_outline_rounded, l.deleteFromServerAction, () => _deleteFromServer(context, auth, lib, title), tint: cs.error);
-    }
-
-    final run = await _forkPickFromSheet<VoidCallback>(null, options, maxHeightShare: 0.7, rowHeight: 48);
-    if (context.mounted) run?.call();
+    return options;
   }
 
   /// Whether the page shows both of a book's covers (an audiobook with its
@@ -1460,32 +1522,17 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
                         color: cs.onSurfaceVariant, fontWeight: FontWeight.w600, letterSpacing: 0.8)),
                   )),
               ],
-              if (o.ruleAbove) Divider(height: 13, indent: 16, endIndent: 16, color: cs.onSurface.withValues(alpha: 0.10)),
-              Material(
-                color: o.selected ? accent.withValues(alpha: 0.12) : Colors.transparent,
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => Navigator.pop(ctx, o.value),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: rowHeight),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      child: Row(children: [
-                        Icon(o.icon, size: 22, color: o.tint ?? o.color ?? cs.onSurfaceVariant),
-                        const SizedBox(width: 16),
-                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(o.label, style: tt.bodyLarge?.copyWith(fontWeight: o.selected ? FontWeight.w600 : null, color: o.tint)),
-                        ])),
-                        if (o.detail != null) ...[
-                          const SizedBox(width: 8),
-                          Text(o.detail!, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-                        ],
-                        if (o.selected) Icon(Icons.check_rounded, size: 20, color: accent),
-                      ]),
-                    ),
-                  ),
-                ),
+              if (o.ruleAbove) forkMenuRule(ctx),
+              ForkMenuRow(
+                icon: o.icon,
+                label: o.label,
+                iconColor: o.color,
+                tint: o.tint,
+                selected: o.selected,
+                accent: accent,
+                detail: o.detail,
+                minHeight: rowHeight,
+                onTap: () => Navigator.pop(ctx, o.value),
               ),
             ],
           ]))),

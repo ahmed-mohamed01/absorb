@@ -363,7 +363,7 @@ extension _ForkAuthorBooks on _AuthorBooksSheetState {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: SwipeAction(
         key: ValueKey('absorb-$bookId'),
-        onStartToEnd: isOnAbsorbing || ApiService.isWatchlistItem(bookId)
+        onStartToEnd: isOnAbsorbing || ApiService.isWatchlistItem(bookId) || forkNoNowPlaying
             ? null
             : SwipeActionSpec(
                 icon: Icons.add_circle_outline_rounded,

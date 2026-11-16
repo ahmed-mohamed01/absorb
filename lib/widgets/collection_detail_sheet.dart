@@ -25,6 +25,7 @@ import 'stackable_sheet.dart';
 import 'swipe_action.dart';
 import '../screens/app_shell.dart';
 import '../screens/smart_scope_editor_screen.dart';
+import 'fork/menu_list.dart'; // Fork
 
 class CollectionDetailSheet extends StatefulWidget {
   final String collectionId;
@@ -677,7 +678,7 @@ class _CollectionDetailSheetState extends State<CollectionDetailSheet> {
         // which put an un-undoable server change one stray scroll away.
         return SwipeAction(
           key: ValueKey('absorb-$itemId'),
-          onStartToEnd: isOnAbsorbing
+          onStartToEnd: isOnAbsorbing || forkNoNowPlaying // Fork: no Now Playing to add to
               ? null
               : SwipeActionSpec(
                   icon: Icons.add_circle_outline_rounded,

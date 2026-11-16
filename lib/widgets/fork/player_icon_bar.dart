@@ -59,11 +59,13 @@ extension ForkPlayerBar on CardActionDelegate {
   /// don't carry, Manage Queue first when the page offers it. Read along is
   /// left out when the pill's book button already opens it; Read stays in
   /// while the pill hides it, since the reader can still find a cached
-  /// ebook or retry the fetch.
+  /// ebook or retry the fetch. Remove from Now Playing is left out on a
+  /// phone, which has no Now Playing page.
   List<String> _forkIconBarOverflow() {
     final ids = _shownOrder.where((id) => id != '_more' && !_forkIconRowIds.contains(id)
         && (!_forkTopPillIds.contains(id) || (id == 'ebook' && !_forkPillShowsBook && episodeId == null && !isPodcastEpisode))
-        && !(id == 'lyrics' && _readAlongInstead && hasEbook)).toList();
+        && !(id == 'lyrics' && _readAlongInstead && hasEbook)
+        && !(id == 'remove' && forkNoNowPlaying)).toList();
     if (onManageQueue != null) ids.insert(0, '_queue');
     return ids;
   }

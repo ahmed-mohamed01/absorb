@@ -26,6 +26,7 @@ import 'editable_sheet_item.dart';
 import 'episode_list_sheet.dart';
 import 'stackable_sheet.dart';
 import 'swipe_action.dart';
+import 'fork/menu_list.dart'; // Fork
 
 class PlaylistDetailSheet extends StatefulWidget {
   final String playlistId;
@@ -666,7 +667,7 @@ class _PlaylistDetailSheetState extends State<PlaylistDetailSheet> {
         // which put an un-undoable server change one stray scroll away.
         return SwipeAction(
           key: ValueKey('$libraryItemId-${episodeId ?? ''}'),
-          onStartToEnd: isOnAbsorbing
+          onStartToEnd: isOnAbsorbing || forkNoNowPlaying // Fork: no Now Playing to add to
               ? null
               : SwipeActionSpec(
                   icon: Icons.add_circle_outline_rounded,
