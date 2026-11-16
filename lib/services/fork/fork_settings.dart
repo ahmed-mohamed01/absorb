@@ -4,6 +4,7 @@
 import 'unattended_policy.dart';
 import '../player_settings.dart';
 import '../scoped_prefs.dart';
+import 'haptics.dart';
 import 'home_prefs.dart';
 import 'theme/theme_store.dart';
 
@@ -54,6 +55,7 @@ class ForkSettings {
     );
     await ForkTheme.load();
     await ForkHomePrefs.load();
+    await ForkHaptics.load();
   }
 
   static Future<void> setStillListeningCheck(bool value) async {

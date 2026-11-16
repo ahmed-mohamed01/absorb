@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/fork/fork_settings.dart';
+import '../../services/fork/haptics.dart';
 import '../../services/fork/unattended_policy.dart';
 
 /// The Fork settings row in Settings.
@@ -46,6 +47,18 @@ class ForkSettingsScreen extends StatefulWidget {
 }
 
 class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
+  /// Whether the phone can play Light and Strong (null until known, or off
+  /// Android).
+  bool? _levelsSupported;
+
+  @override
+  void initState() {
+    super.initState();
+    ForkHaptics.levelsSupported().then((v) {
+      if (mounted) setState(() => _levelsSupported = v);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -75,6 +88,7 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
             ),
             value: ForkSettings.ownCoverShapes,
             onChanged: (v) async {
+              ForkHaptics.toggle(v);
               await ForkSettings.setOwnCoverShapes(v);
               if (mounted) setState(() {});
             },
@@ -99,6 +113,7 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
             ),
             value: ForkSettings.singleBookSeriesAsBooks,
             onChanged: (v) async {
+              ForkHaptics.toggle(v);
               await ForkSettings.setSingleBookSeriesAsBooks(v);
               if (mounted) setState(() {});
             },
@@ -122,6 +137,7 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
             ),
             value: ForkSettings.stillListeningCheck,
             onChanged: (v) async {
+              ForkHaptics.toggle(v);
               await ForkSettings.setStillListeningCheck(v);
               if (mounted) setState(() {});
             },
@@ -136,6 +152,7 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
             ),
             value: ForkSettings.unattendedEndGuard,
             onChanged: (v) async {
+              ForkHaptics.toggle(v);
               await ForkSettings.setUnattendedEndGuard(v);
               if (mounted) setState(() {});
             },
@@ -165,6 +182,123 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
               },
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Text(
+              'Haptics',
+              style: tt.titleSmall?.copyWith(
+                color: cs.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Vibration feedback'),
+            subtitle: Text(
+              ForkHaptics.enabled
+                  ? "On taps, switches, choices, long presses and swipes. Android's Touch feedback setting still applies"
+                  : 'No vibration anywhere in the app',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            value: ForkHaptics.enabled,
+            onChanged: (v) async {
+              await ForkHaptics.setEnabled(v);
+              ForkHaptics.toggle(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          if (ForkHaptics.enabled) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<ForkHapticLevel>(
+                  showSelectedIcon: false,
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    shape: WidgetStatePropertyAll(
+                      RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                  segments: [
+                    ButtonSegment(
+                      value: ForkHapticLevel.light,
+                      label: const Text('Light'),
+                      enabled: _levelsSupported != false,
+                    ),
+                    const ButtonSegment(
+                      value: ForkHapticLevel.standard,
+                      label: Text('Standard'),
+                    ),
+                    ButtonSegment(
+                      value: ForkHapticLevel.strong,
+                      label: const Text('Strong'),
+                      enabled: _levelsSupported != false,
+                    ),
+                  ],
+                  selected: {
+                    _levelsSupported == false
+                        ? ForkHapticLevel.standard
+                        : ForkHaptics.level,
+                  },
+                  // setLevel takes the level at once, so the tap's own
+                  // press, played just after, is a sample at it.
+                  onSelectionChanged: (v) async {
+                    await ForkHaptics.setLevel(v.first);
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ),
+            ),
+            if (_levelsSupported == false)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  "This phone's vibration motor plays only Standard",
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+            SwitchListTile(
+              title: const Text('Vibrate on taps'),
+              subtitle: Text(
+                'Buttons, tabs, list rows and the navigation bar',
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              value: ForkHaptics.taps,
+              onChanged: (v) async {
+                await ForkHaptics.setTaps(v);
+                if (mounted) setState(() {});
+              },
+            ),
+            SwitchListTile(
+              title: const Text('Tick while scrolling Currently reading'),
+              subtitle: Text(
+                'A faint tick for each card the shelf on Home moves past',
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              value: ForkHaptics.homeTicks,
+              onChanged: (v) async {
+                ForkHaptics.toggle(v);
+                await ForkHaptics.setHomeTicks(v);
+                if (mounted) setState(() {});
+              },
+            ),
+            SwitchListTile(
+              title: const Text('Tap at the end of a list'),
+              subtitle: Text(
+                'When a flung list runs into its top or bottom',
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              value: ForkHaptics.edgeBump,
+              onChanged: (v) async {
+                ForkHaptics.toggle(v);
+                await ForkHaptics.setEdgeBump(v);
+                if (mounted) setState(() {});
+              },
+            ),
+          ],
         ],
       ),
     );

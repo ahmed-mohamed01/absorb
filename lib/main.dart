@@ -52,6 +52,8 @@ import 'widgets/setup_link_login.dart';
 import 'services/fork/fork_settings.dart';
 import 'services/fork/unattended_listening.dart';
 import 'services/fork/cover_memory.dart';
+import 'widgets/fork/scroll_haptics.dart';
+import 'services/fork/haptics.dart';
 import 'services/fork/cover_cache.dart';
 import 'services/fork/connection_warmer.dart';
 import 'widgets/fork/back_gesture.dart';
@@ -220,7 +222,7 @@ Future<void> applyOrientationLock() async {
 
 void main() async {
   if (!AppPlatform.isWeb) HttpOverrides.global = _CertOverrides();
-  final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  final widgetsBinding = ForkHapticsBinding.ensureInitialized(); // Fork: haptics settings reach every vibration
   ReadListenSync.instance.start();
   ForkAttention.instance.start(); // Fork
   ForkConnectionWarmer.start(); // Fork
@@ -483,7 +485,7 @@ class AbsorbApp extends StatelessWidget {
 
             return MaterialApp(
               navigatorKey: rootNavigatorKey,
-              builder: (c, child) => forkThemeRevealBuilder(c, forkAttentionBuilder(c, child)), // Fork
+              builder: (c, child) => forkScrollHapticsBuilder(c, forkThemeRevealBuilder(c, forkAttentionBuilder(c, child))), // Fork
               title: 'Absorb',
               debugShowCheckedModeBanner: false,
               scrollBehavior:

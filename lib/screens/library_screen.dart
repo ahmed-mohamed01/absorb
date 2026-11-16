@@ -59,6 +59,7 @@ import 'fork/watchlist_library_refresh.dart'; // Fork
 import 'fork/deferred_load.dart'; // Fork
 import '../services/fork/single_book_series.dart'; // Fork
 import '../services/fork/cover_memory.dart' show coverGridScrollPhysics; // Fork
+import '../widgets/fork/scroll_haptics.dart' show forkLibraryScrollTick, ForkHaptics; // Fork
 
 part 'fork/library_search_toggle.dart'; // Fork
 part 'fork/library_screen_fork.dart'; // Fork
@@ -3101,6 +3102,7 @@ class LibraryScreenState extends State<LibraryScreen>
               children: [
                 NotificationListener<ScrollNotification>(
                   onNotification: (n) {
+                    forkLibraryScrollTick(n); // Fork: scroll haptics
                     if (n is ScrollUpdateNotification) {
                       _revealDriver.noteScroll(
                         n.scrollDelta ?? 0,

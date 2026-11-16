@@ -1,6 +1,7 @@
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../services/fork/haptics.dart';
 import '../../services/player_settings.dart';
 
 /// A [GestureDetector] for cover tiles that dips the tile slightly under
@@ -57,8 +58,11 @@ class _PressScaleState extends State<PressScale>
   }
 
   void _down() {
-    _controller().animateTo(1,
-        duration: const Duration(milliseconds: 90), curve: Curves.easeOut);
+    _controller().animateTo(
+      1,
+      duration: const Duration(milliseconds: 90),
+      curve: Curves.easeOut,
+    );
   }
 
   void _release() {
@@ -67,11 +71,15 @@ class _PressScaleState extends State<PressScale>
     // A tap too quick to have dipped still gets a press and a bounce back.
     if (c.value < 0.6 && c.isAnimating) {
       c
-          .animateTo(1,
-              duration: const Duration(milliseconds: 60), curve: Curves.easeOut)
+          .animateTo(
+            1,
+            duration: const Duration(milliseconds: 60),
+            curve: Curves.easeOut,
+          )
           .whenComplete(() {
-        if (mounted) c.animateWith(SpringSimulation(_springBack, c.value, 0, 0));
-      });
+            if (mounted)
+              c.animateWith(SpringSimulation(_springBack, c.value, 0, 0));
+          });
       return;
     }
     c.animateWith(SpringSimulation(_springBack, c.value, 0, 0));
@@ -85,18 +93,25 @@ class _PressScaleState extends State<PressScale>
 
   @override
   Widget build(BuildContext context) {
-    final enabled = (widget.onTap != null || widget.onLongPress != null) &&
+    final enabled =
+        (widget.onTap != null || widget.onLongPress != null) &&
         !PlayerSettings.einkMode;
     return GestureDetector(
       behavior: widget.behavior,
       onTapDown: enabled ? (_) => _down() : null,
       onTapUp: enabled ? (_) => _release() : null,
       onTapCancel: enabled ? _release : null,
-      onTap: widget.onTap,
+      onTap: widget.onTap == null
+          ? null
+          : () {
+              ForkHaptics.tap();
+              widget.onTap!();
+            },
       onLongPress: widget.onLongPress == null
           ? null
           : () {
               _release();
+              ForkHaptics.play(ForkHapticKind.longPress);
               widget.onLongPress!();
             },
       child: ScaleTransition(

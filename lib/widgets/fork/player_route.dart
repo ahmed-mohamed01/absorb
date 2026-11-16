@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../services/fork/haptics.dart';
 
 import '../../services/player_settings.dart';
 
@@ -147,7 +148,11 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
     // Kept a hair above 0: at 0 the route would report itself dismissed while
     // still on the navigator, and could then never finish leaving.
     controller!.value = (controller!.value - fraction).clamp(0.001, 1.0);
+    // Past half way, letting go closes the player (see _dragEnd).
+    _threshold.update(controller!.value < 0.5);
   }
+
+  final _threshold = ForkSwipeThreshold();
 
   /// Lets go of a drag moving [flick] screen heights a second and
   /// [velocity] drag spans a second, down positive. Returns whether the
@@ -159,6 +164,7 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
     final dismiss =
         !cancelled &&
         (flick > 0.35 || (flick > -0.35 && controller!.value < 0.5));
+    _threshold.release(dismiss);
     if (!dismiss) {
       _springBack(-velocity);
       return false;

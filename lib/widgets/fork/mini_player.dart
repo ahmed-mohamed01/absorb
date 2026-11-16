@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../services/fork/haptics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
@@ -157,12 +158,21 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
   void _slideUpdate(DragUpdateDetails d) {
     if (_hide.value > 0) return;
     _slide.value += d.primaryDelta ?? 0;
+    final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
+    _slideThreshold.update(
+      forkSwipeClears(x: _slide.value, vx: 0, width: width),
+    );
   }
+
+  /// The sideways clear's and the swipe down's threshold haptics.
+  final _slideThreshold = ForkSwipeThreshold();
+  final _hideThreshold = ForkSwipeThreshold();
 
   void _slideEnd(double vx, {bool cancelled = false}) {
     final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
     final x = _slide.value;
     final thrown = !cancelled && forkSwipeClears(x: x, vx: vx, width: width);
+    _slideThreshold.release(thrown);
     if (!thrown) {
       _slide.animateTo(
         0,
@@ -225,6 +235,7 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
     final dy = d.primaryDelta ?? 0;
     if (_dismissing) {
       _hide.value = (_hide.value + dy / _hideSpan).clamp(0.0, 1.0);
+      _hideThreshold.update(forkSwipeHides(hide: _hide.value, v: 0));
       return;
     }
     // Easing back from the last swipe: this one starts once it has.
@@ -267,9 +278,9 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
     if (_dismissing) {
       _dismissing = false;
       final v = vy / _hideSpan;
-      if (!cancelled && forkSwipeHides(hide: _hide.value, v: v)) {
-        ForkMiniPlayer.hidden.value = true;
-      }
+      final hides = !cancelled && forkSwipeHides(hide: _hide.value, v: v);
+      _hideThreshold.release(hides);
+      if (hides) ForkMiniPlayer.hidden.value = true;
       // Hidden, or not far enough: settles either way.
       _animateHide();
       return;

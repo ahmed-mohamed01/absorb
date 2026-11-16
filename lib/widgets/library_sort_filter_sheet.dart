@@ -279,6 +279,7 @@ class _SortFilterSheetState extends State<SortFilterSheet> with SingleTickerProv
         if (forkLibraryHasCollapseSwitch(widget.libraryTab, podcast: widget.isPodcastLibrary)) // Fork: shared with the height
           GestureDetector(
             onTap: () {
+              ForkHaptics.toggle(!_collapseSeries); // Fork
               setState(() => _collapseSeries = !_collapseSeries);
               widget.onCollapseSeriesChanged(_collapseSeries);
             },
@@ -302,6 +303,7 @@ class _SortFilterSheetState extends State<SortFilterSheet> with SingleTickerProv
                 Switch(
                   value: _collapseSeries,
                   onChanged: (v) {
+                    ForkHaptics.toggle(v); // Fork
                     setState(() => _collapseSeries = v);
                     widget.onCollapseSeriesChanged(v);
                   },
@@ -310,6 +312,7 @@ class _SortFilterSheetState extends State<SortFilterSheet> with SingleTickerProv
               ]),
             ),
           ),
+        if (forkLibraryHasCollapseSwitch(widget.libraryTab, podcast: widget.isPodcastLibrary)) const ForkLibraryScrollTicksRow(), // Fork: scroll haptics
         if (widget.libraryTab == LibraryTab.authors && widget.onMatchAllAuthors != null) ...[
           const Divider(height: 24),
           GestureDetector(

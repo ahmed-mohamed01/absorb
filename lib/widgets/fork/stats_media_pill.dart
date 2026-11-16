@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../services/fork/haptics.dart';
+
 // Fork-owned: the Stats screen's All / Listening / Reading picker as a
 // floating pill at the bottom, drawn like the Library's Series / Authors tabs
 // (see FORK_NOTES.md).
@@ -10,7 +12,12 @@ import 'package:flutter/material.dart';
 const double forkStatsMediaPillClearance = 84;
 
 class ForkStatsMediaPill extends StatelessWidget {
-  const ForkStatsMediaPill({super.key, required this.value, required this.options, required this.onChanged});
+  const ForkStatsMediaPill({
+    super.key,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
 
   /// The picked option's value.
   final String value;
@@ -41,9 +48,7 @@ class ForkStatsMediaPill extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final option in options) _pill(cs, option),
-                    ],
+                    children: [for (final option in options) _pill(cs, option)],
                   ),
                 ),
               ),
@@ -60,13 +65,20 @@ class ForkStatsMediaPill extends StatelessWidget {
       button: true,
       selected: active,
       child: GestureDetector(
-        onTap: active ? null : () => onChanged(option.value),
+        onTap: active
+            ? null
+            : () {
+                ForkHaptics.tap();
+                onChanged(option.value);
+              },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeInOut,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: active ? cs.primary.withValues(alpha: 0.15) : Colors.transparent,
+            color: active
+                ? cs.primary.withValues(alpha: 0.15)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
