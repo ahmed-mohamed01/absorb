@@ -29,6 +29,9 @@ import '../l10n/app_localizations.dart';
 import '../services/wording.dart';
 import '../utils/app_platform.dart';
 import '../utils/server_url.dart';
+import '../widgets/fork/login_backend_link.dart'; // Fork
+
+part 'fork/login_backend.dart'; // Fork
 
 class LoginScreen extends StatefulWidget {
   final SavedAccount? prefillAccount;
@@ -105,6 +108,7 @@ class _LoginScreenState extends State<LoginScreen>
     _animController.forward();
     _serverController.addListener(_onServerChanged);
     _loadVersion();
+    if (kForkBookOrbitLogin) _backend = ServerBackend.bookorbit; // Fork
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final auth = context.read<AuthProvider>();
@@ -671,7 +675,7 @@ class _LoginScreenState extends State<LoginScreen>
                                   Padding(
                                     padding: const EdgeInsets.only(left: 4, bottom: 16),
                                     child: Text(
-                                      AppPlatform.isWeb ? l.loginSignIn : l.loginConnectToServer,
+                                      AppPlatform.isWeb ? l.loginSignIn : _forkConnectLabel(l.loginConnectToServer), // Fork
                                       style: tt.titleSmall?.copyWith(
                                         color: cs.onSurfaceVariant.withValues(alpha: 0.7),
                                         fontWeight: FontWeight.w500,
@@ -683,7 +687,9 @@ class _LoginScreenState extends State<LoginScreen>
                                     _buildSignedOutSyncNote(cs),
                                     const SizedBox(height: 12),
                                   ],
+                                  if (!kForkBookOrbitLogin) // Fork
                                   _buildBackendPicker(cs),
+                                  if (!kForkBookOrbitLogin) // Fork
                                   if (_backend.isBookOrbit) ...[
                                     const SizedBox(height: 10),
                                     _buildBookOrbitNotice(cs),
@@ -1021,6 +1027,7 @@ class _LoginScreenState extends State<LoginScreen>
                     ),
                   ),
 
+                  _forkBackendLink(), // Fork
                   // ── Saved accounts quick-switch ──
                   _buildSavedAccounts(cs, tt),
                         ],

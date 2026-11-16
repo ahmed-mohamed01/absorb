@@ -11,6 +11,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart'
     show CompressFormat, InAppWebView, InAppWebViewController,
         InAppWebViewInitialData, InAppWebViewSettings, ScreenshotConfiguration;
 import 'package:url_launcher/url_launcher.dart';
+import 'absorb_slider.dart'; // Fork
 import 'dictionary_sheet.dart';
 import '../services/dictionary_service.dart';
 import 'package:provider/provider.dart';
