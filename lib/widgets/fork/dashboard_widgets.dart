@@ -40,7 +40,7 @@ class ForkDashboardWidgetStrip extends StatefulWidget {
   /// Bumped by Home's pull to refresh; any change refetches fresh.
   final int refreshTick;
 
-  /// Opens a book's detail sheet.
+  /// Continues a book: the reader or the player.
   final void Function(String bookId) onOpenBook;
 
   /// Opens the player, for the row of the book that is playing.
@@ -692,7 +692,7 @@ class _CurrentlyReadingBody extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               key: ValueKey('fork-widget-book-${b.bookId}'),
-              // The playing book's row goes to the player; any other opens the book.
+              // The playing book's row goes to the player; any other continues the book.
               onTap: () => wavy ? onOpenPlayer() : onOpenBook(b.bookId),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),

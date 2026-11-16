@@ -28,6 +28,7 @@ import '../widgets/fork/dashboard_home.dart'; // Fork
 import '../widgets/fork/dashboard_widgets.dart'; // Fork
 import '../widgets/fork/home_edit.dart'; // Fork
 import '../widgets/fork/home_menu.dart'; // Fork
+import '../widgets/fork/open_book_from_widget.dart'; // Fork
 import '../widgets/fork/shelf_cover_frames.dart'; // Fork
 import '../widgets/shimmer.dart';
 import '../widgets/book_detail_sheet.dart';
@@ -754,7 +755,7 @@ class HomeScreenState extends State<HomeScreen>
                   ),
 
                   if (lib.homeDashboard && !lib.isOffline)
-                    SliverToBoxAdapter(child: ForkDashboardWidgetStrip(refreshTick: _dashboardRefreshTick, onOpenBook: (id) => showBookDetailSheet(context, id), onOpenPlayer: AppShell.goToAbsorbingGlobal, onOpenStats: AppShell.openStatsGlobal, coverUrl: (id) => lib.getCoverUrl(id, width: 120))), // Fork
+                    SliverToBoxAdapter(child: ForkDashboardWidgetStrip(refreshTick: _dashboardRefreshTick, onOpenBook: (id) => forkContinueBook(context, id, fallback: () => showBookDetailSheet(context, id)), onOpenPlayer: AppShell.goToAbsorbingGlobal, onOpenStats: AppShell.openStatsGlobal, coverUrl: (id) => lib.getCoverUrl(id, width: 120))), // Fork
 
                   // (Continue Listening is now rendered in the generic sections loop below)
 
