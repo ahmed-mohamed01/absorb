@@ -41,4 +41,11 @@
     peekTo = rendition.manager.container.scrollLeft;
     return true;
   };
+  var peekPrev = absorbPeekPrev;
+  absorbPeekPrev = function () {
+    if (!peekPrev()) return false;
+    alignToPage(rendition.manager);
+    peekTo = rendition.manager.container.scrollLeft;
+    return true;
+  };
 })();
