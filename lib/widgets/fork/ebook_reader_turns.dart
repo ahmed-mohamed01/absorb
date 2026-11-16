@@ -156,10 +156,14 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     _curlTurning = _turnUnderCover(c, false, run);
   }
 
-  /// True when a picture of a page that isn't black came out all but black.
+  /// True when a picture of a page came out all but black. A dark page is
+  /// mostly black anyway, so there it must be black through and through: a
+  /// page with any text on it never is, and laid over the page, a blank
+  /// picture hid the text for a fifth of a second.
   Future<bool> _pictureIsBlank(Uint8List bytes) async {
-    if (!mounted || _resolvePalette(context).bgColor.computeLuminance() < 0.02)
-      return false;
+    if (!mounted) return false;
+    final darkPage =
+        _resolvePalette(context).bgColor.computeLuminance() < 0.02;
     final codec = await ui.instantiateImageCodec(bytes, targetWidth: 24);
     final small = (await codec.getNextFrame()).image;
     final data = await small.toByteData(format: ui.ImageByteFormat.rawRgba);
@@ -172,7 +176,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       if (data.getUint8(o) + data.getUint8(o + 1) + data.getUint8(o + 2) < 30)
         black++;
     }
-    return black > total * 0.9;
+    return black > total * (darkPage ? 0.99 : 0.9);
   }
 
   /// Pictures the page after this one without turning to it: with the page
