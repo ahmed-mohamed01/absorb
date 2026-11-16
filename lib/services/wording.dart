@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
+import '../widgets/fork/menu_list.dart'; // Fork
 
 /// Whether to use classic player vocabulary ("Play", "Now Playing", "Finished")
 /// instead of the Absorb-themed vocabulary ("Absorb", "Absorbing", "Fully
@@ -52,7 +53,7 @@ class Wording {
   String get absorbingTitle => classic ? 'Now Playing' : _l.absorbingTitle;
   String get appShellAbsorbingTab => classic ? 'Now Playing' : _l.appShellAbsorbingTab;
   String get startScreenAbsorb => classic ? 'Now Playing' : _l.startScreenAbsorb;
-  String get sectionAbsorbingCards => classic ? 'Player Cards' : _l.sectionAbsorbingCards;
+  String get sectionAbsorbingCards => forkNoNowPlaying ? forkPlayerTabLabel : classic ? 'Player Cards' : _l.sectionAbsorbingCards; // Fork
 
   // ── Unified Absorbing page setting ──
   String get mergeLibraries =>

@@ -25,6 +25,7 @@ import 'episode_list_sheet.dart';
 import '../utils/duration_format.dart';
 import '../utils/app_platform.dart';
 import 'fork/still_blur.dart';
+import 'fork/menu_list.dart'; // Fork
 
 class EpisodeDetailSheet extends StatefulWidget {
   static final Set<String> _openEpisodeKeys = <String>{};
@@ -694,6 +695,7 @@ class _EpisodeDetailSheetState extends State<EpisodeDetailSheet> {
       {required VoidCallback dismiss, bool includeOpenDetails = false}) {
     final l = AppLocalizations.of(context)!;
     return [
+      if (!forkNoNowPlaying) // Fork
       ActionPillData(
         icon: lib.isOnAbsorbingList(dlKey)
             ? Icons.remove_circle_outline_rounded : Icons.add_circle_outline_rounded,

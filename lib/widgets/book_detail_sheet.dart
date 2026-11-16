@@ -77,6 +77,7 @@ import 'stackable_sheet.dart';
 import 'fork/position_sync_sheet.dart';
 import 'fork/book_detail_model.dart';
 import 'fork/tinted_sheet.dart';
+import 'fork/menu_list.dart'; // Fork
 import '../services/fork/cover_frame.dart';
 import 'fork/editions_card.dart';
 import 'ebook_router.dart';
@@ -2047,7 +2048,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
             style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)))),
         const SizedBox(height: 10),
         // Mark finished toggle
-        _quickFinishedPill(context, cs, auth, isFinished, currentTime, duration),
+        if (!forkMenuLists) _quickFinishedPill(context, cs, auth, isFinished, currentTime, duration), // Fork: a row of the list
         const SizedBox(height: 18),
         // Secondary actions as the shared responsive pill grid. The quick sheet
         // stays open behind navigation actions, so dismiss is a no-op here.
@@ -2070,6 +2071,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
       bool isFinished, double duration, Map<String, dynamic>? ebookFile, bool isEbookOnly,
     String? continueShelf, String? continueSeriesId,
       {required VoidCallback dismiss, bool includeOpenDetails = false}) {
+    if (includeOpenDetails) return _forkQuickMenu(context, cs, l, lib, auth, title: title, authorName: authorName, isEbookOnly: isEbookOnly, ebookFile: ebookFile, isFinished: isFinished, duration: duration, progress: progress); // Fork
     final onAbsorbing = lib.isOnAbsorbingList(widget.itemId);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       LayoutBuilder(builder: (ctx, constraints) {
@@ -2164,7 +2166,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
         if (_showGoodreads) {
           add(Icons.local_library_rounded, l.searchOnGoodreads, () => _openGoodreads(title, authorName));
         }
-        if (auth.canUpdateMetadata && !lib.isOffline && !_forkHideQuickEdit(auth, includeOpenDetails)) {
+        if (auth.canUpdateMetadata && !lib.isOffline) {
           add(Icons.edit_rounded, l.edit, () => _openEditPage(auth, title, isEbookOnly));
         }
         final item = _item;

@@ -66,16 +66,16 @@ class ForkDashboardFooter extends StatelessWidget {
   }
 }
 
-/// How a shelf heading reads on the Dashboard: the bigger title and
-/// full-colour icon of its design, over the small dim heading a library's
+/// How a shelf heading reads on the Dashboard: the title and full-colour
+/// icon of the Currently Reading card, over the small dim heading a library's
 /// Home keeps. Null off the Dashboard, so the call sites keep upstream's
 /// styles as their fallback.
 ({TextStyle? style, double iconSize, Color iconColor})? forkShelfHeading(BuildContext context, {required bool dashboard}) {
   if (!dashboard) return null;
   final theme = Theme.of(context);
   return (
-    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.2),
-    iconSize: 22.0,
+    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    iconSize: 18.0,
     iconColor: theme.colorScheme.primary,
   );
 }

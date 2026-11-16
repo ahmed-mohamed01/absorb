@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../build_info.dart';
 import '../l10n/app_localizations.dart';
 import 'welcome_sheet.dart';
+import '../services/fork/fork_links.dart';
 
 /// After an update, offers the GitHub release notes for the new build.
 class WhatsNewPrompt {
@@ -38,7 +39,7 @@ class WhatsNewPrompt {
 
     final beta = betaNumberFor(info.version);
     final tag = beta == null ? 'v${info.version}' : 'v${info.version}-$build';
-    final url = Uri.parse('https://github.com/pounat/absorb/releases/tag/$tag');
+    final url = forkReleaseNotesUrl(tag); // Fork
 
     // Let launch settle so this doesn't land on top of the first frames.
     await Future.delayed(const Duration(milliseconds: 1200));

@@ -11,6 +11,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart'
     show CompressFormat, InAppWebView, InAppWebViewController,
         InAppWebViewInitialData, InAppWebViewSettings, ScreenshotConfiguration;
 import 'package:url_launcher/url_launcher.dart';
+import 'absorb_slider.dart'; // Fork
 import 'dictionary_sheet.dart';
 import '../services/dictionary_service.dart';
 import 'package:provider/provider.dart';
@@ -69,6 +70,7 @@ import 'sleep_timer_sheet.dart';
 import 'fork/publisher_styling.dart';
 import 'fork/reader_font_picker.dart';
 import 'fork/word_reading_mode.dart';
+import 'fork/menu_list.dart'; // Fork
 
 part 'fork/ebook_reader_settings.dart';
 part 'fork/ebook_reader_turns.dart'; // Fork
@@ -7716,6 +7718,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 ),
                 const SizedBox(height: 12),
                 LayoutBuilder(builder: (_, constraints) {
+                  if (forkMenuLists) return ForkMenuColumn(accent: accent, children: _readerControlTiles(ctx, accent)); // Fork
                   const gap = 10.0;
                   final textScale = MediaQuery.textScalerOf(ctx).scale(1.0);
                   final cols =

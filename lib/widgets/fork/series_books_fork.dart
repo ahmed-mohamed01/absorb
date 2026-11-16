@@ -304,7 +304,7 @@ extension _ForkSeriesLayout on _SeriesBooksSheetState {
       padding: const EdgeInsets.only(bottom: 8),
       child: SwipeAction(
         key: ValueKey('absorb-$bookId'),
-        onStartToEnd: isOnAbsorbing || ApiService.isWatchlistItem(bookId)
+        onStartToEnd: isOnAbsorbing || ApiService.isWatchlistItem(bookId) || forkNoNowPlaying
             ? null
             : SwipeActionSpec(
                 icon: Icons.add_circle_outline_rounded,
