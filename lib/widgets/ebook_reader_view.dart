@@ -7512,6 +7512,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   _ptrDownY = null;
                   if (_curlDragUp(e)) return;
                   if (dx > 16 || dy > 16 || w <= 0) return;
+                  if (_forkHeldUp()) return; // Fork
                   final h = cons.maxHeight;
                   _readerTapAt(e.localPosition.dx / w, h > 0 ? e.localPosition.dy / h : 0.5, 'flutterPtr');
                 },
@@ -8479,6 +8480,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 final dy = _touchDownY != null ? (y - _touchDownY!).abs() : 0.0;
                 _touchDownX = null;
                 _touchDownY = null;
+                final downAt = _touchDownAt; // Fork
                 _touchDownAt = null;
                 if (dx > 0.05 || dy > 0.05) {
                   // A swipe turns the page on Android, and a drag scrolls it
@@ -8493,6 +8495,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   }
                   return;
                 }
+                if (forkIsLongPress(downAt, DateTime.now())) return; // Fork
                 _readerTapAt(x, y, 'touch');
               },
           ))),

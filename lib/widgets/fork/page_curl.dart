@@ -8,6 +8,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:fork_assets/fork_assets.dart';
 
+export 'reader_long_press.dart';
+
 /// Page turns drawn over pictures of the page.
 const kDrawnTurnStyles = ['curl', 'flip', 'ripple'];
 

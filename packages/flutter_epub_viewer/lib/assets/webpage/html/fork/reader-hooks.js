@@ -64,6 +64,26 @@ function absorbPeekNext() {
   return true;
 }
 
+// The same a page back, for a turn back: only within what is laid out, so
+// not from the first page of a chapter.
+function absorbPeekPrev() {
+  var m = rendition && rendition.manager;
+  if (!m || peekFrom !== null || !m.isPaginated || m.settings.axis !== "horizontal" ||
+      m.settings.fullsize || m.settings.direction === "rtl" || scrolledFlow() ||
+      (m.layout && m.layout.name === "pre-paginated") ||
+      hasActiveSelection() || turnSlide) {
+    return false;
+  }
+  var c = m.container;
+  var page = (m.layout && m.layout.delta) || c.clientWidth;
+  if (!page || c.scrollLeft - page < -1) return false;
+  peekFrom = c.scrollLeft;
+  m.ignore = true;
+  c.scrollLeft = Math.max(0, peekFrom - page);
+  peekTo = c.scrollLeft;
+  return true;
+}
+
 // True while the page is still exactly a page ahead, as absorbPeekNext left
 // it: nothing has put it back or moved it since.
 function absorbPeekHeld() {

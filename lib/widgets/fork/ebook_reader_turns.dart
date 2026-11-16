@@ -182,7 +182,13 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   /// Pictures the page after this one without turning to it: with the page
   /// covered by [cover], a picture of itself, the next page is shown for a
   /// moment, pictured, and the page put back. Nothing changes on screen.
-  Future<void> _pictureNextPage(String cfi, ui.Image cover, int looks) async {
+  /// [back] pictures the page before instead, for a turn back.
+  Future<void> _pictureNextPage(
+    String cfi,
+    ui.Image cover,
+    int looks, {
+    bool back = false,
+  }) async {
     final wc = _epubController?.webViewController;
     if (wc == null) return;
     _curl.show(cover);
@@ -191,13 +197,20 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || _curling || _currentCfi != cfi) return;
       final moves = _relocations;
-      peeked = await wc.evaluateJavascript(source: 'absorbPeekNext()') == true;
+      peeked =
+          await wc.evaluateJavascript(
+            source: back ? 'absorbPeekPrev()' : 'absorbPeekNext()',
+          ) ==
+          true;
       if (!peeked || !mounted) return;
       // Let the next page paint before it is pictured.
       await WidgetsBinding.instance.endOfFrame;
       await Future.delayed(const Duration(milliseconds: 40));
       if (!mounted) return;
       final next = await _pictureOfPage();
+      // A turn has started: put the page back now rather than keep it
+      // waiting on the check below.
+      if (_curling) return;
       // Kept only if the page stayed a page ahead the whole time: a jump, a
       // resize or a look change meanwhile makes it a picture of something
       // else.
@@ -208,8 +221,16 @@ extension _ForkReaderAdditions on EbookReaderViewState {
           _currentCfi == cfi &&
           moves == _relocations &&
           looks == _shotLooks) {
-        _nextShot = next;
-        _nextShotCfi = cfi;
+        if (back) {
+          _shotBefore.remove(cfi);
+          _shotBefore[cfi] = next;
+          while (_shotBefore.length > 3) {
+            _shotBefore.remove(_shotBefore.keys.first);
+          }
+        } else {
+          _nextShot = next;
+          _nextShotCfi = cfi;
+        }
       }
     } catch (e) {
       debugPrint('[PageCurl] could not picture the next page: $e');
@@ -446,6 +467,23 @@ extension _ForkReaderAdditions on EbookReaderViewState {
           await peek;
           if (identical(_peeking, peek)) _peeking = null;
         }
+        // A turn back shows the page before at once too, rather than
+        // turning to it and picturing it while the finger waits.
+        if (_picturesAhead &&
+            cfi != null &&
+            !_curling &&
+            _currentCfi == cfi &&
+            looks == _shotLooks &&
+            _shotBefore[cfi] == null) {
+          final peek = _peeking = _pictureNextPage(
+            cfi,
+            shot,
+            looks,
+            back: true,
+          );
+          await peek;
+          if (identical(_peeking, peek)) _peeking = null;
+        }
       } finally {
         _shooting = false;
       }
@@ -515,6 +553,15 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     } else {
       _curl.follow(_curlDragPoint(forward, _curlDragLast));
     }
+  }
+
+  /// A finger held long enough to select a word is not a tap. Its copies
+  /// from the page's own touch events are dropped too, by the tap debounce.
+  bool _forkHeldUp() {
+    final now = DateTime.now();
+    if (!forkIsLongPress(_curlDownTime, now)) return false;
+    _lastReaderTap = now;
+    return true;
   }
 
   /// Pulling back, the fold follows the finger rather than the page's edge,
