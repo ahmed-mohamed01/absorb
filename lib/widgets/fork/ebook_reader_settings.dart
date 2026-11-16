@@ -286,33 +286,31 @@ extension _EbookReaderSettings on EbookReaderViewState {
             onPreview: (value) => setSheetState(() => preview(value)),
             onCommit: commit,
           );
-          // An opened group sits in a shaded box instead of between the
-          // divider lines ExpansionTile draws by default.
+          // Each group is an outlined box holding its header and its rows.
           Widget expandable(String key, String title, List<Widget> children) =>
-              ExpansionTile(
-                key: PageStorageKey(key),
-                tilePadding: EdgeInsets.zero,
-                shape: const Border(),
-                collapsedShape: const Border(),
-                title: Text(title, style: _readerSectionStyle(readerTheme)),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                    decoration: BoxDecoration(
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    border: Border.all(
                       color: PlayerSettings.einkMode
-                          ? null
-                          : cs.onSurface.withValues(alpha: 0.04),
-                      border: PlayerSettings.einkMode
-                          ? Border.all(color: cs.outline)
-                          : null,
-                      borderRadius: BorderRadius.circular(8),
+                          ? cs.outline
+                          : cs.onSurface.withValues(alpha: 0.26),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: children,
-                    ),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                ],
+                  child: ExpansionTile(
+                    key: PageStorageKey(key),
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                    childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    title: Text(title, style: _readerSectionStyle(readerTheme)),
+                    children: children,
+                  ),
+                ),
               );
           Future<void> switchScope(bool forBook, {bool reset = false}) async {
             if (scopeChanging) return;
@@ -501,7 +499,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
                       ),
                   ]),
                   if (!_focusView && !_scroll) ...[
-                    section(l.readerPageTurn),
+                    section('Page turn animation'),
                     _readerSettingChoices<String>(
                       colors: cs,
                       selected: _turnStyle,
@@ -605,71 +603,67 @@ extension _EbookReaderSettings on EbookReaderViewState {
                       (v) => draft.verticalMargin = v.round(),
                       (v) => _updateMarginV(v.round()),
                     ),
-                    expandable(
-                      'reader-advanced-typography',
-                      l.readerAdvancedTypography,
-                      [
-                        slider(
-                          l.readerLetterSpacing,
-                          pxLabel,
-                          draft.letterSpacing,
-                          -0.05,
-                          0.3,
-                          7,
-                          (v) => draft.letterSpacing = v,
-                          (v) =>
-                              spacing(EbookReaderViewState._kLetterSpacing, v),
-                        ),
-                        slider(
-                          l.readerWordSpacing,
-                          pxLabel,
-                          draft.wordSpacing,
-                          -0.05,
-                          1,
-                          21,
-                          (v) => draft.wordSpacing = v,
-                          (v) => spacing(EbookReaderViewState._kWordSpacing, v),
-                        ),
-                        slider(
-                          l.readerIndent,
-                          pxLabel,
-                          draft.indent,
-                          -0.05,
-                          3,
-                          61,
-                          (v) => draft.indent = v,
-                          (v) => spacing(EbookReaderViewState._kIndent, v),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            l.readerHyphenation,
-                            style: tt.bodyMedium,
-                          ),
-                          value: _hyphenation,
-                          onChanged: (value) {
-                            _refreshReader(() => _hyphenation = value);
-                            _applySettings();
-                            unawaited(
-                              _saveAppearance(
-                                EbookReaderViewState._kHyphenation,
-                                value,
-                              ),
-                            );
-                            setSheetState(() {});
-                          },
-                        ),
-                      ],
-                    ),
                     _publisherStyling.switchTile(tt, cs, (value) async {
                       await _updatePublisherStyling(value);
                       if (ctx.mounted) setSheetState(() {});
                     }),
                   ]),
+                  expandable(
+                    'reader-advanced-typography',
+                    l.readerAdvancedTypography,
+                    [
+                      slider(
+                        l.readerLetterSpacing,
+                        pxLabel,
+                        draft.letterSpacing,
+                        -0.05,
+                        0.3,
+                        7,
+                        (v) => draft.letterSpacing = v,
+                        (v) => spacing(EbookReaderViewState._kLetterSpacing, v),
+                      ),
+                      slider(
+                        l.readerWordSpacing,
+                        pxLabel,
+                        draft.wordSpacing,
+                        -0.05,
+                        1,
+                        21,
+                        (v) => draft.wordSpacing = v,
+                        (v) => spacing(EbookReaderViewState._kWordSpacing, v),
+                      ),
+                      slider(
+                        l.readerIndent,
+                        pxLabel,
+                        draft.indent,
+                        -0.05,
+                        3,
+                        61,
+                        (v) => draft.indent = v,
+                        (v) => spacing(EbookReaderViewState._kIndent, v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l.readerHyphenation, style: tt.bodyMedium),
+                        value: _hyphenation,
+                        onChanged: (value) {
+                          _refreshReader(() => _hyphenation = value);
+                          _applySettings();
+                          unawaited(
+                            _saveAppearance(
+                              EbookReaderViewState._kHyphenation,
+                              value,
+                            ),
+                          );
+                          setSheetState(() {});
+                        },
+                      ),
+                    ],
+                  ),
                 ],
 
                 if (_settingsTab == 1) ...[
-                  const SizedBox(height: 12),
+                  section(l.readerReadingMode),
                   _readerSettingChoices<String>(
                     colors: cs,
                     selected: _sentenceMode
@@ -1082,66 +1076,27 @@ extension _EbookReaderSettings on EbookReaderViewState {
               ],
             ),
           );
-          final scope = Row(
+          // A Wrap, so a long label, large text or the Use defaults button
+          // moves to the next line instead of overflowing the row.
+          final scope = Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 4,
             children: [
-              Flexible(
-                child: Text(
-                  l.readerAppliesTo,
-                  style: tt.labelMedium,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: PopupMenuButton<bool>(
-                  enabled: !scopeChanging,
-                  initialValue: _editBookAppearance,
-                  tooltip: l.readerAppliesTo,
-                  position: PopupMenuPosition.over,
-                  itemBuilder: (_) => [
-                    PopupMenuItem(value: false, child: Text(l.readerDefaults)),
-                    PopupMenuItem(value: true, child: Text(l.readerThisBook)),
-                  ],
-                  onSelected: (value) {
-                    if (value != _editBookAppearance) {
-                      scopeChange = switchScope(value);
-                    }
-                  },
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Center(
-                      child: Ink(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _editBookAppearance
-                                    ? l.readerThisBook
-                                    : l.readerDefaults,
-                                style: tt.labelLarge?.copyWith(
-                                  color: cs.onSurface,
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              Icons.arrow_drop_down_rounded,
-                              size: 20,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              Text(l.readerAppliesTo, style: tt.labelMedium),
+              _readerSettingChoices<bool>(
+                compact: true,
+                colors: cs,
+                selected: _editBookAppearance,
+                choices: [
+                  (false, l.readerDefaults, null),
+                  (true, l.readerThisBook, null),
+                ],
+                onSelected: (value) {
+                  if (!scopeChanging && value != _editBookAppearance) {
+                    scopeChange = switchScope(value);
+                  }
+                },
               ),
               if (_editBookAppearance && _bookAppearance.isNotEmpty)
                 TextButton(
@@ -1281,7 +1236,10 @@ extension _EbookReaderSettings on EbookReaderViewState {
     _forkShowSettingsTab((_settingsTab + dir).clamp(0, 2), setSheetState);
   }
 
-  void _forkShowSettingsTab(int tab, void Function(void Function()) setSheetState) {
+  void _forkShowSettingsTab(
+    int tab,
+    void Function(void Function()) setSheetState,
+  ) {
     if (tab == _settingsTab) return;
     setSheetState(() {
       _settingsTabDir = tab > _settingsTab ? 1 : -1;
@@ -1830,39 +1788,58 @@ class _ReaderSettingsSlider extends StatelessWidget {
       onCommit(next);
     }
 
-    // The label and value sit over the track's two ends, so every row's text
-    // lines up with its slider.
-    const button = 48.0, inset = 2.0;
-    final buttonConstraints = BoxConstraints.tight(const Size.square(button));
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: button + inset),
-          child: Row(
+    // Laid out like the Settings screen's Default speed: the value in the
+    // accent color, circled -/+ and the range under the track.
+    final cs = theme.colorScheme;
+    final eink = PlayerSettings.einkMode;
+    Widget nudgeButton(int direction) => IconButton(
+      tooltip: direction < 0
+          ? l.readerDecrease(label)
+          : l.readerIncrease(label),
+      onPressed: direction < 0
+          ? (current <= minimum ? null : () => nudge(-1))
+          : (current >= maximum ? null : () => nudge(1)),
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(36),
+        minimumSize: const Size.square(36),
+        padding: EdgeInsets.zero,
+        backgroundColor: eink ? null : cs.onSurface.withValues(alpha: 0.08),
+        disabledBackgroundColor: eink
+            ? null
+            : cs.onSurface.withValues(alpha: 0.08),
+        disabledForegroundColor: cs.onSurface.withValues(alpha: 0.25),
+        side: eink ? BorderSide(color: cs.outline) : null,
+        foregroundColor: cs.onSurface.withValues(alpha: 0.7),
+      ),
+      iconSize: 20,
+      icon: Icon(direction < 0 ? Icons.remove_rounded : Icons.add_rounded),
+    );
+    final ends = TextStyle(
+      color: cs.onSurface.withValues(alpha: 0.3),
+      fontSize: 11,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        children: [
+          Row(
             children: [
               Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
               const SizedBox(width: 8),
-              Text(formatValue(value), style: theme.textTheme.bodySmall),
+              Text(
+                formatValue(value),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary,
+                ),
+              ),
             ],
           ),
-        ),
-        Row(
-          children: [
-            IconButton(
-              constraints: buttonConstraints,
-              tooltip: l.readerDecrease(label),
-              onPressed: current <= minimum ? null : () => nudge(-1),
-              icon: const Icon(Icons.remove),
-            ),
-            Expanded(
-              child: SliderTheme(
-                data: theme.sliderTheme.copyWith(
-                  trackHeight: 3,
-                  padding: const EdgeInsets.symmetric(horizontal: inset),
-                  thumbShape: const _ReaderSliderThumb(),
-                  tickMarkShape: SliderTickMarkShape.noTickMark,
-                ),
-                child: Slider(
+          Row(
+            children: [
+              nudgeButton(-1),
+              Expanded(
+                child: AbsorbSlider(
                   value: current,
                   min: minimum,
                   max: maximum,
@@ -1873,47 +1850,21 @@ class _ReaderSettingsSlider extends StatelessWidget {
                       '$label: ${formatValue(value)}',
                 ),
               ),
+              nudgeButton(1),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 52),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(formatValue(minimum), style: ends),
+                Text(formatValue(maximum), style: ends),
+              ],
             ),
-            IconButton(
-              constraints: buttonConstraints,
-              tooltip: l.readerIncrease(label),
-              onPressed: current >= maximum ? null : () => nudge(1),
-              icon: const Icon(Icons.add),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _ReaderSliderThumb extends SliderComponentShape {
-  const _ReaderSliderThumb();
-
-  @override
-  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(4, 22);
-
-  @override
-  void paint(
-    PaintingContext context,
-    Offset center, {
-    required Animation<double> activationAnimation,
-    required Animation<double> enableAnimation,
-    required bool isDiscrete,
-    required TextPainter labelPainter,
-    required RenderBox parentBox,
-    required SliderThemeData sliderTheme,
-    required TextDirection textDirection,
-    required double value,
-    required double textScaleFactor,
-    required Size sizeWithOverflow,
-  }) {
-    context.canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: center, width: 4, height: 22),
-        const Radius.circular(2),
+          ),
+        ],
       ),
-      Paint()..color = sliderTheme.thumbColor ?? Colors.transparent,
     );
   }
 }
@@ -2023,23 +1974,32 @@ extension _ReaderSettingsControls on EbookReaderViewState {
     required T selected,
     required List<(T, String, Widget?)> choices,
     required ValueChanged<T> onSelected,
+    // Sized to its labels and a little shorter, for a row beside a label.
+    bool compact = false,
   }) => SegmentedButton<T>(
-    expandedInsets: EdgeInsets.zero,
+    expandedInsets: compact ? null : EdgeInsets.zero,
     showSelectedIcon: false,
     selected: {selected},
     onSelectionChanged: (selection) => onSelected(selection.first),
     style: SegmentedButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12)
+          : const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+      visualDensity: compact ? const VisualDensity(vertical: -3) : null,
       tapTargetSize: MaterialTapTargetSize.padded,
       iconSize: 16,
-      foregroundColor: colors.onSurfaceVariant,
+      foregroundColor: colors.onSurface,
       selectedForegroundColor: PlayerSettings.einkMode
           ? colors.surface
-          : colors.onSecondaryContainer,
+          : colors.onSurface,
       selectedBackgroundColor: PlayerSettings.einkMode
           ? colors.onSurface
-          : colors.secondaryContainer,
-      side: BorderSide(color: colors.outline),
+          : colors.primary.withValues(alpha: 0.26),
+      side: BorderSide(
+        color: PlayerSettings.einkMode
+            ? colors.outline
+            : colors.onSurface.withValues(alpha: 0.26),
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),
     segments: [
@@ -2080,15 +2040,24 @@ extension _ReaderSettingsControls on EbookReaderViewState {
 
   Widget _readerPaletteGrid(List<Widget> swatches) => LayoutBuilder(
     builder: (context, constraints) {
-      const gap = 8.0;
-      final columns = ((constraints.maxWidth + gap) / 64).floor().clamp(1, 6);
-      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+      // Eight across, so the eight highlight colors sit on one line and the
+      // page colors use the same size. Height follows width, keeping the shape.
+      const gap = 6.0;
+      // Capped, so on a tablet or in landscape the row ends early instead of
+      // the swatches growing tall.
+      const maxSize = 52.0;
+      final columns = ((constraints.maxWidth + gap) / 42).floor().clamp(1, 8);
+      final width = min(
+        maxSize,
+        (constraints.maxWidth - gap * (columns - 1)) / columns,
+      );
       return Wrap(
         textDirection: TextDirection.ltr,
         spacing: gap,
         runSpacing: gap,
         children: [
-          for (final swatch in swatches) SizedBox(width: width, child: swatch),
+          for (final swatch in swatches)
+            SizedBox(width: width, height: width + 6, child: swatch),
         ],
       );
     },
@@ -2155,7 +2124,7 @@ extension _ReaderSettingsControls on EbookReaderViewState {
                                   style: TextStyle(
                                     color: foreground,
                                     fontFamily: 'serif',
-                                    fontSize: 23,
+                                    fontSize: 18,
                                     height: 1.1,
                                     backgroundColor: highlight
                                         ? Color.alphaBlend(
@@ -2246,7 +2215,8 @@ extension _ReaderSettingsControls on EbookReaderViewState {
     final value = (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
       color: colors.onSurface,
     );
-    const controlHeight = 48.0;
+    // Same height as the choice rows below, so the controls line up.
+    const controlHeight = 40.0;
 
     final picker = ListenableBuilder(
       listenable: ReaderFontService(),
@@ -2306,7 +2276,23 @@ extension _ReaderSettingsControls on EbookReaderViewState {
                 _updateFontSize(next);
                 onChanged();
               },
-        color: colors.onSurfaceVariant,
+        style: IconButton.styleFrom(
+          fixedSize: const Size.square(32),
+          minimumSize: const Size.square(32),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: PlayerSettings.einkMode
+              ? null
+              : colors.onSurface.withValues(alpha: 0.08),
+          disabledBackgroundColor: PlayerSettings.einkMode
+              ? null
+              : colors.onSurface.withValues(alpha: 0.08),
+          disabledForegroundColor: colors.onSurface.withValues(alpha: 0.25),
+          side: PlayerSettings.einkMode
+              ? BorderSide(color: colors.outline)
+              : null,
+          foregroundColor: colors.onSurface.withValues(alpha: 0.75),
+        ),
         iconSize: 18,
         icon: Icon(delta < 0 ? Icons.remove_rounded : Icons.add_rounded),
       );
@@ -2639,6 +2625,10 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
   int _revision = 0;
   double? _contentHeight;
 
+  // The last measured text height, so the box opens at its real size
+  // instead of starting tall and shrinking once the page loads.
+  static double? _lastContentHeight;
+
   Future<({String family, String css})> _resolveFont(
     _ReaderAppearancePreview preview,
   ) async {
@@ -2721,6 +2711,7 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
       _appliedFontId = fontKey;
       if (result?.value case final num height when height > 0) {
         final pixels = height.toDouble();
+        _lastContentHeight = pixels;
         if (_contentHeight != pixels) setState(() => _contentHeight = pixels);
       }
     } catch (error) {
@@ -2733,9 +2724,13 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
     final limit = widget.preview.maxHeight - 6;
     final overflowing = (_contentHeight ?? 0) > limit;
     final page = widget.preview.palette.bgColor;
+    final height = (_contentHeight ?? _lastContentHeight ?? limit).clamp(
+      1.0,
+      limit.clamp(1.0, double.infinity),
+    );
     return SizedBox(
-      // Fixed height, so the pinned preview doesn't jump once it loads.
-      height: limit.clamp(1.0, double.infinity),
+      // Fits the text, up to the cap, so short excerpts leave no empty space.
+      height: height,
       width: double.infinity,
       child: Stack(
         children: [

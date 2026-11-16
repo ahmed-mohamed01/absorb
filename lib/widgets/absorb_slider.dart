@@ -15,6 +15,7 @@ class AbsorbSlider extends StatelessWidget {
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
   final String? label;
+  final SemanticFormatterCallback? semanticFormatterCallback; // Fork
 
   const AbsorbSlider({
     super.key,
@@ -27,6 +28,7 @@ class AbsorbSlider extends StatelessWidget {
     this.onChanged,
     this.onChangeEnd,
     this.label,
+    this.semanticFormatterCallback, // Fork
   });
 
   @override
@@ -55,6 +57,7 @@ class AbsorbSlider extends StatelessWidget {
         label: label,
         onChanged: onChanged,
         onChangeEnd: onChangeEnd,
+        semanticFormatterCallback: semanticFormatterCallback, // Fork
       ),
     );
   }
