@@ -40,6 +40,7 @@ Upstream code the fork replaces. `scripts/fork/drift.py` lists upstream commits 
 | --- | --- | --- | --- |
 | `lib/screens/stats_screen.dart` | `_StatsScreenState` | `lib/screens/fork/stats_screen_fork.dart` (`ForkStatsScreenState`) | `fbd13576` |
 | `lib/widgets/stackable_sheet.dart` | `showStackableSheet` | `lib/widgets/fork/sheet_opening.dart` (`forkSheetGrowsNow`, `forkSheetAnimation`): `growOriginOf` runs only when Sheet opening is Grow from cover | `fbd13576` |
+| `lib/services/native_tab_bar.dart` | `NativeTabBar.isSupported` | `lib/services/fork/glass_nav.dart` (`kForkHideGlassNav`): always unsupported, so the Liquid Glass bar never starts | `fbd13576` |
 | `lib/widgets/page_curl.dart` | `*` | `lib/widgets/fork/page_curl.dart` | `8f394a74` |
 | `shaders/page_curl.frag` | `*` | `packages/fork/fork_assets/shaders/page_curl.frag` | `8f394a74` |
 | `lib/services/reader_font_service.dart` | `*` | `lib/services/fork/reader_font_service.dart` | `f71a404a` |
