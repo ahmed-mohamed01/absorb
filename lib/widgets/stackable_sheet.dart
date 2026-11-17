@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../utils/desktop_workspace.dart';
 import 'adaptive_modal.dart';
 import 'books_sheet_shared.dart';
+import 'fork/sheet_fling_carry.dart'; // Fork
 import 'fork/motion.dart';
 import '../services/player_settings.dart';
 
@@ -136,7 +137,7 @@ class _StackableSheetState extends State<_StackableSheet> {
       snap: true,
       expand: false,
       builder: (ctx, scrollController) {
-        final content = widget.builder(ctx, scrollController);
+        final content = carrySheetFling(widget.builder(ctx, scrollController), scrollController); // Fork
         if (widget.showHandle) {
           final cs = Theme.of(context).colorScheme;
           return Container(
