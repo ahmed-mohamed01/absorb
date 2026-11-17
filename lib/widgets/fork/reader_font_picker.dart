@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
 import '../../services/fork/reader_font_service.dart';
 import '../adaptive_modal.dart';
+import '../expressive.dart';
 import '../overlay_toast.dart';
 
 const _kBookDefault = 'Book default';
@@ -126,7 +127,7 @@ Future<void> showForkFontSheet(
                                     ? const SizedBox(
                                         width: 20,
                                         height: 20,
-                                        child: CircularProgressIndicator(
+                                        child: AdaptiveSpinner(
                                           strokeWidth: 2,
                                         ),
                                       )
@@ -319,7 +320,7 @@ Future<void> showForkFontSheet(
                                 const SizedBox(
                                   width: 20,
                                   height: 20,
-                                  child: CircularProgressIndicator(
+                                  child: AdaptiveSpinner(
                                     strokeWidth: 2,
                                   ),
                                 ),
