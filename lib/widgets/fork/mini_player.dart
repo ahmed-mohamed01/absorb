@@ -101,8 +101,25 @@ class ForkMiniPlayer extends StatefulWidget {
   static const double height = 64;
 
   /// Hidden by a swipe down or by opening an ebook, until audio next plays.
-  /// Not saved: a fresh start shows it again.
-  static final hidden = ValueNotifier<bool>(false);
+  /// A fresh start begins hidden too, so the last book played doesn't sit
+  /// there until something plays or the player is opened.
+  static final hidden = ValueNotifier<bool>(true);
+
+  /// Whether anything has played or the player has opened since the app
+  /// started; until then [bringBack] leaves the card hidden.
+  static bool _engaged = false;
+
+  /// Brings back a swiped-away card (a book's sheet opening), but not the
+  /// one hidden at a fresh start.
+  static void bringBack() {
+    if (_engaged) hidden.value = false;
+  }
+
+  /// Shows the card: audio started or the player opened.
+  static void show() {
+    _engaged = true;
+    hidden.value = false;
+  }
 
   @override
   State<ForkMiniPlayer> createState() => _ForkMiniPlayerState();
@@ -356,8 +373,10 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
     super.initState();
     _player.addListener(_onPlayer);
     _cast.addListener(_onPlayer);
-    ForkMiniPlayer.hidden.addListener(_onHidden);
     _wasPlaying = _playing;
+    // Already playing at a fresh start (playback resumed): show it.
+    if (_wasPlaying && !ForkMiniPlayer._engaged) ForkMiniPlayer.show();
+    ForkMiniPlayer.hidden.addListener(_onHidden);
     PlayerSettings.settingsChanged.addListener(_loadSkips);
     _loadSkips();
     _syncTick();
@@ -386,7 +405,7 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
   void _onPlayer() {
     final playing = _playing;
     if (forkMiniPlayerReturns(wasPlaying: _wasPlaying, playing: playing)) {
-      ForkMiniPlayer.hidden.value = false;
+      ForkMiniPlayer.show();
     }
     _wasPlaying = playing;
     _syncTick();

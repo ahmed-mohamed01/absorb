@@ -68,7 +68,7 @@ extension _ForkPlayerTab on _AppShellState {
   PageRoute<void> _forkPlayerRoute(Map<String, dynamic> item) {
     // Opening the player brings back a swiped-away mini player, for it to
     // close into.
-    ForkMiniPlayer.hidden.value = false;
+    ForkMiniPlayer.show();
     return ForkExpandedCardRoute(
       collapseFrom: _forkPlayerTab ? _forkMiniPlayerAnchor : null,
       openAt: _forkOpenAt?.$1,
@@ -168,28 +168,24 @@ extension _ForkPlayerTab on _AppShellState {
     };
   }
 
-  /// Waits for playback a caller is starting: until a new book finishes
-  /// loading, or play resumes, or 400 ms pass with nothing starting.
+  /// Waits for playback a caller is starting: until a new book starts
+  /// loading (the player then opens on it, its play button spinning while
+  /// it loads), or play resumes, or 400 ms pass with nothing starting.
   Future<void> _forkPlaybackSettled() async {
     final startItem = _player.currentItemId;
     final wasPlaying = _player.isPlaying;
     final settled = Completer<void>();
-    var loading = _player.isLoadingNewItem;
     void onChange() {
-      if (_player.isLoadingNewItem) {
-        loading = true;
-        return;
-      }
       final started =
-          loading ||
           _player.currentItemId != startItem ||
+          (_player.isLoadingNewItem && _player.hasBook) ||
           (_player.isPlaying && !wasPlaying);
       if (started && !settled.isCompleted) settled.complete();
     }
 
     _player.addListener(onChange);
     final grace = Timer(const Duration(milliseconds: 400), () {
-      if (!loading && !settled.isCompleted) settled.complete();
+      if (!settled.isCompleted) settled.complete();
     });
     await settled.future.timeout(const Duration(seconds: 8), onTimeout: () {});
     grace.cancel();
