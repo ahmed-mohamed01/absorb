@@ -421,47 +421,6 @@ extension _ForkSeriesLayout on _SeriesBooksSheetState {
         builder: (context, _) => _bookCard(cs, tt, lib, book),
       ));
 
-  double? _forkEstimateOffsetFor(String bookId) {
-    double above = 0;
-    for (final key in [_headerKey, _barKey]) {
-      final box = key.currentContext?.findRenderObject();
-      if (box is RenderBox && box.hasSize) above += box.size.height;
-    }
-    const cardExtent = 120.0; // 112 card + 8 gap
-    const groupHeaderExtent = 68.0;
-    final columns = coverGridCount(context);
-    final gridRowExtent = _forkGridRowExtent(seriesTiles: _collapseSeries && _subSeriesList.isNotEmpty) + 10; // Fork: the grid's own rows
-
-    if (!_collapseSeries) {
-      final index = _books.indexWhere((b) => b['id'] == bookId);
-      if (index < 0) return null;
-      return _gridView
-          ? above + (index ~/ columns) * gridRowExtent
-          : above + index * cardExtent;
-    }
-    final groups = _buildSubSeriesGroups();
-    final standaloneAt = groups.standalone.indexWhere((b) => b['id'] == bookId);
-    if (_gridView) {
-      var index = groups.subSeries.indexWhere((s) => _subSeriesHolds(s, bookId));
-      if (index < 0) {
-        if (standaloneAt < 0) return null;
-        index = groups.subSeries.length + standaloneAt;
-      }
-      return above + (index ~/ columns) * gridRowExtent;
-    }
-    var offset = above;
-    for (final series in groups.subSeries) {
-      final books = series['books'] as List<Map<String, dynamic>>;
-      final at = books.indexWhere((b) => b['id'] == bookId);
-      if (at >= 0) return offset + groupHeaderExtent + at * cardExtent;
-      offset += groupHeaderExtent;
-      if (_expandedSubSeries.contains(series['id'] as String? ?? '')) {
-        offset += books.length * cardExtent;
-      }
-    }
-    return standaloneAt < 0 ? null : offset + standaloneAt * cardExtent;
-  }
-
   /// Scrolls to the up next book. Far down a long series it is not built yet,
   /// so this goes to the estimate first and then settles on the real thing.
 }

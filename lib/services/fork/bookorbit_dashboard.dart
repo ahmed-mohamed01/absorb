@@ -41,14 +41,9 @@ extension _ForkBookOrbitDashboard on BookOrbitApiService {
     final page = int.tryParse(q['page'] ?? '') ?? 0;
     final limit = int.tryParse(q['limit'] ?? '') ?? 20;
     switch (sub) {
+      // Upstream's `personalized` route serves it, as for any library.
       case 'personalized':
-        return BookOrbitApiService._json(
-          await _cached(
-            'personalized:$BookOrbitApiService.dashboardLibraryId:${q['shelves'] ?? ''}:${q['limit'] ?? ''}',
-            const Duration(seconds: 20),
-            () => _personalized(BookOrbitApiService.dashboardLibraryId, q),
-          ),
-        );
+        return null;
       case 'items':
       case 'series':
       case 'collections':
@@ -299,9 +294,6 @@ class ForkScrollerConfig {
   }
 }
 
-/// Cache key of the user's Dashboard settings (one minute).
-const _forkDashboardConfigKey = 'fork-dashboard-config';
-
 // Keyed by server, not instance: the app builds BookOrbitApiService objects
 // freely (their caches are static), so a flag on one would not reach another.
 final _forkDashboardConfigured = <String, bool>{};
@@ -320,19 +312,17 @@ extension ForkDashboardConfigurationApi on BookOrbitApiService {
   /// Whether this server has synced shelves, unknown until a successful read.
   bool? get forkDashboardConfigured => _forkDashboardConfigured[_cleanBaseUrl];
 
-  Future<Map<String, dynamic>> _forkDashboardSettings() =>
-      _cached(_forkDashboardConfigKey, const Duration(seconds: 60), () async {
-        final me = await _boGet('/auth/me') as Map<String, dynamic>;
-        final settings = me['settings'];
-        return settings is Map
-            ? Map<String, dynamic>.from(settings)
-            : <String, dynamic>{};
-      });
+  /// Upstream's cached `/auth/me` settings, read again once they are 30
+  /// seconds old, so Home follows a layout changed on the web soon.
+  Future<Map<String, dynamic>> _forkDashboardSettings() => _mySettings();
 
   Future<List<ForkScrollerConfig>?> _forkDashboardShelfConfig() async {
+    // An account switch during the read leaves both maps to the new account.
+    final generation = _forkCacheGeneration;
     Map<String, dynamic> settings;
     try {
       settings = await _forkDashboardSettings();
+      if (generation != _forkCacheGeneration) return ForkScrollerConfig.fromSettings(settings);
       _forkLastSettings[_cleanBaseUrl] = settings;
     } catch (e) {
       // A failed read keeps the last settings this server gave, so Home keeps

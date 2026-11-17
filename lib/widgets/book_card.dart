@@ -397,7 +397,7 @@ class BookCard extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         // Cover
-        forkCoverInSlot(coverSlot, AspectRatio( // Fork
+        forkCoverInSlot(coverSlot, label: forkCardShowsTitle(coverSlot) ? null : title, AspectRatio( // Fork
           aspectRatio: coverAspectRatio,
           child: _PressableCard(
             onTap: () => _handleTap(context),

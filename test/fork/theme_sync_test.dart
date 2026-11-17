@@ -4,6 +4,7 @@ import 'package:absorb/main.dart' show applyThemeMode;
 import 'package:absorb/services/api_service.dart';
 import 'package:absorb/services/fork/theme/bo_theme.dart';
 import 'package:absorb/services/fork/theme/theme_store.dart';
+import 'package:absorb/services/user_account_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -149,6 +150,25 @@ void main() {
     await ForkTheme.load();
     await settle();
     expect(server.writes, isEmpty);
+  });
+
+  test("a switch while the last account's read is out still reads the new account", () async {
+    Future<void> signInAs(String scope) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('active_account_scope', scope);
+      await UserAccountService().init();
+    }
+
+    await signInAs('a@one');
+    server.readDelay = const Duration(milliseconds: 60);
+    ForkThemeSync.attach(server.api());
+    await idle();
+    final other = _Server()..theme = BoThemePrefs.defaults.copyWith(accent: 'teal', style: 'bookorbit').toJson();
+    await signInAs('b@one');
+    ForkThemeSync.attach(other.api());
+    await settle();
+    expect(ForkTheme.prefs.accent, 'teal');
+    expect(ForkTheme.status.value, ForkThemeSyncStatus.synced);
   });
 
   test('an empty account is left empty under the Absorb theme, and seeded on a pick', () async {

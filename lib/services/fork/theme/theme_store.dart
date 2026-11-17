@@ -625,6 +625,9 @@ class ForkThemeSync {
       }
     } finally {
       _busy = false;
+      // Another account signed in while this read was out, and its own read
+      // gave way to this one: read it now.
+      if (_api != null && _account != account) unawaited(pull(fresh: true));
     }
     await _send();
   }

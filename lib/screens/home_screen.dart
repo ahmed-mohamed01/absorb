@@ -1391,7 +1391,7 @@ class _ContinueListeningCardState extends State<_ContinueListeningCard> {
                   // Floating cover with a colored glow
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-                    child: forkCoverInSlot(covers?.slot, DecoratedBox( // Fork
+                    child: forkCoverInSlot(covers?.slot, label: covers?.showTitle == false ? title : null, DecoratedBox( // Fork
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(10),
                         boxShadow: [

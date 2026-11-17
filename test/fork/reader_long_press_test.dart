@@ -25,4 +25,34 @@ void main() {
   test('without a down time it counts as a tap', () {
     expect(forkIsLongPress(null, down), isFalse);
   });
+
+  group('a held press', () {
+    test('that selected nothing still turns the page', () {
+      expect(
+        forkHeldPressTaps(flutterSelection: false, pageSelection: false),
+        isTrue,
+      );
+    });
+
+    test('that selected a word on the page does not', () {
+      expect(
+        forkHeldPressTaps(flutterSelection: false, pageSelection: true),
+        isFalse,
+      );
+    });
+
+    test('with the selection bar already up does not', () {
+      expect(
+        forkHeldPressTaps(flutterSelection: true, pageSelection: false),
+        isFalse,
+      );
+    });
+
+    test('whose page could not be asked keeps the page where it is', () {
+      expect(
+        forkHeldPressTaps(flutterSelection: false, pageSelection: null),
+        isFalse,
+      );
+    });
+  });
 }

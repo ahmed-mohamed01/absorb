@@ -24,7 +24,6 @@ class _BoHttpError implements Exception {
   String? get serverCode {
     try {
       final decoded = jsonDecode(body);
-      if (decoded is Map && decoded['errorCode'] is String) return decoded['errorCode'] as String;
       if (decoded is Map && decoded['code'] is String) return decoded['code'] as String;
       if (decoded is Map && decoded['errorCode'] is String) return decoded['errorCode'] as String;
     } catch (_) {}
@@ -1159,7 +1158,8 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final n = s.length;
     String at(int i) => i < n ? s[i] : '';
     if (n == 2 && method == 'GET') {
-      final me = Map<String, dynamic>.from(BookOrbitMapper.user(await _accountMe()));
+      final me = Map<String, dynamic>.from(BookOrbitMapper.user(
+          await _boGet('/auth/me') as Map<String, dynamic>));
       return _json(me);
     }
     switch (at(2)) {
@@ -1267,7 +1267,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   Future<bool> _can(String permission) async {
     if (_permissions == null) {
       try {
-        _readPermissions(await _accountMe());
+        _readPermissions(await _forkAccountMe()); // Fork
       } catch (e) {
         debugPrint('[BookOrbit] Could not read permissions: $e');
         return false;
@@ -4878,7 +4878,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     if (fileId == null) return;
     final pct = ((progress ?? 0) * 100).clamp(0.0, 100.0);
     final page = location == null ? null : int.tryParse(location);
-    await _forkSaveFileProgress('$fileId', {
+    await _writeFileProgress('$fileId', {
       'percentage': pct,
       if (location != null && page == null) 'cfi': location,
       if (page != null) 'pageNumber': page,
@@ -4921,7 +4921,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       final fileId = row['fileId'];
       if (fileId == null) continue;
       try {
-        await _forkClearFileProgress('$fileId');
+        await _clearFileProgress('$fileId');
       } on _BoHttpError catch (e) {
         if (e.status != 404) rethrow;
       }
@@ -4941,7 +4941,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   /// BookOrbit 3.7 lets only its iOS app at the older per-file route, and a
   /// server from before 3.6 has only that one, so it is tried next. [body]
   /// is in the per-file route's flat shape.
-  Future<void> _writeFileProgress(String fileId, Map<String, Object?> body) async {
+  Future<void> _writeFileProgress(String fileId, Map<String, Object?> body, {DateTime? editedAt}) async { // Fork: editedAt
     final id = int.tryParse(fileId);
     if (id != null && !_oldProgressRoute) {
       try {
@@ -4949,6 +4949,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
           'writes': [
             {
               'fileId': id,
+              if (editedAt != null) 'editedAt': editedAt.toUtc().toIso8601String(), // Fork: a late save keeps a newer server place
               if (body['source'] != null) 'kind': body['source'],
               'percentage': body['percentage'],
               if (body.containsKey('cfi') || body.containsKey('pageNumber'))
@@ -5614,7 +5615,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final total = n.overlay.duration;
     final clip = n.overlay.clipAt(seconds);
     try {
-      await _forkSaveFileProgress('${n.fileId}', {
+      await _writeFileProgress('${n.fileId}', {
         'percentage': total > 0 ? (seconds / total * 100).clamp(0.0, 100.0) : 0,
         'positionSeconds': math.max(0.0, seconds),
         'mediaOverlayFragment': clip?.textSrc,
@@ -6571,7 +6572,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       await _boPatch('/users/me/settings', {
         'settings': {'timezone': zone},
       });
-      _recent.remove(_key('auth-me'));
+      _recent.remove(_key('auth-me')); // Fork
       await _forgetListeningStats(allWeeks: true);
       return true;
     } catch (e) {
@@ -6580,13 +6581,11 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     }
   }
 
-  Future<Map<String, dynamic>> _accountMe() => _cached('auth-me', const Duration(minutes: 10),
-      () async => await _boGet('/auth/me') as Map<String, dynamic>);
-
   /// The account's own settings, as /auth/me returns them.
   Future<Map<String, dynamic>> _mySettings({bool fresh = false}) async {
     if (fresh) _recent.remove(_key('auth-me'));
-    final me = await _accountMe();
+    final me = await _cached('auth-me', const Duration(seconds: 30),
+        () async => await _boGet('/auth/me') as Map<String, dynamic>);
     final settings = me['settings'];
     return settings is Map ? Map<String, dynamic>.from(settings) : <String, dynamic>{};
   }

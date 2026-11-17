@@ -84,6 +84,29 @@ function absorbPeekPrev() {
   return true;
 }
 
+// True when any part of the book has text selected. A finger held on the
+// page asks this when it lifts: a held press that selected a word is not a
+// tap, one that selected nothing still turns the page.
+function absorbHasSelection() {
+  function selected(win) {
+    try {
+      var sel = win && win.getSelection ? win.getSelection() : null;
+      return !!sel && sel.rangeCount > 0 && !sel.getRangeAt(0).collapsed &&
+        String(sel).length > 0;
+    } catch (e) {
+      return false;
+    }
+  }
+  if (selected(window)) return true;
+  try {
+    var all = rendition ? rendition.getContents() : [];
+    for (var i = 0; i < all.length; i++) {
+      if (selected(all[i].window)) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 // True while the page is still exactly a page ahead, as absorbPeekNext left
 // it: nothing has put it back or moved it since.
 function absorbPeekHeld() {

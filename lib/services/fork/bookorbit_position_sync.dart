@@ -472,8 +472,6 @@ extension ForkPositionSyncApi on BookOrbitApiService {
       _ps(() async => PositionSyncBookInfo.fromDetail(await _detail('$bookId', fresh: fresh)));
 
   Future<PositionSyncPermissions> positionSyncPermissions() async {
-    // One /auth/me per ten minutes, not one per sheet (bookorbit_perf.dart).
-    await _forkLoadPermissions();
     return PositionSyncPermissions(
       editionSync: await _can('edition_sync') && await _editionSyncOn(),
         generate: await _can('library_generate_read_aloud'),

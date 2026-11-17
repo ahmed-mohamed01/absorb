@@ -12,13 +12,10 @@ extension ForkDashboardEditApi on BookOrbitApiService {
     required bool hideWidgets,
   }) async {
     try {
-      final (me, scopes) = await (_boGet('/auth/me'), _bookScopes().catchError((_) => <Map<String, dynamic>>[])).wait;
-      final settings = (me as Map<String, dynamic>)['settings'];
+      final (settings, scopes) =
+          await (_mySettings(fresh: true), _bookScopes().catchError((_) => <Map<String, dynamic>>[])).wait;
       return (
-        layout: ForkDashboardLayout.fromSettings(
-          settings is Map ? Map<String, dynamic>.from(settings) : const {},
-          hideWidgets: hideWidgets,
-        ),
+        layout: ForkDashboardLayout.fromSettings(settings, hideWidgets: hideWidgets),
         scopes: [
           for (final s in scopes)
             if (s['id'] is num && (s['id'] as num) >= 1)
@@ -37,9 +34,7 @@ extension ForkDashboardEditApi on BookOrbitApiService {
   Future<bool> forkSaveDashboardLayout(ForkDashboardLayout layout, {bool shelves = true, bool widgets = true}) async {
     final gen = _forkCacheGeneration;
     try {
-      final me = await _boGet('/auth/me') as Map<String, dynamic>;
-      final raw = me['settings'];
-      final settings = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      final settings = await _mySettings(fresh: true);
       final patch = layout.settingsPatch(settings, shelves: shelves, widgets: widgets);
       await _boPatch('/users/me/settings', {'settings': patch});
       // The caches were cleared meanwhile (an account switch): they are
@@ -47,7 +42,6 @@ extension ForkDashboardEditApi on BookOrbitApiService {
       if (gen != _forkCacheGeneration) return true;
       // A failed read straight after falls back to these, not the old ones.
       _forkLastSettings[_cleanBaseUrl] = {...settings, ...patch};
-      BookOrbitApiService._recent.remove(_key(_forkDashboardConfigKey));
       BookOrbitApiService._recent.remove(_key(_forkWidgetsKey));
       BookOrbitApiService._recent.remove(_key('auth-me'));
       BookOrbitApiService._recent.removeWhere((key, _) => key.startsWith('personalized:'));

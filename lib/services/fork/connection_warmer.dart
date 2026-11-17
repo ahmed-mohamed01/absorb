@@ -75,6 +75,10 @@ class ForkConnectionWarmer {
     }
   }
 
+  /// Signed out or switched account: the last server is no longer the one
+  /// to warm, until a request names the next.
+  static void forget() => _apiRoot = null;
+
   @visibleForTesting
   static void reset() {
     client = null;

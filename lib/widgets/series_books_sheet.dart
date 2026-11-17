@@ -265,8 +265,6 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
   /// are exact; the grouped list guesses its header heights, which is close
   /// enough to get the target built so the jump can finish on it.
   double? _estimateOffsetFor(String bookId) {
-    if (_kForkSeriesLayout) return _forkEstimateOffsetFor(bookId); // Fork
-    // ignore: dead_code
     double above = 0;
     for (final key in [_headerKey, _barKey]) {
       final box = key.currentContext?.findRenderObject();
@@ -276,7 +274,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
     const groupHeaderExtent = 68.0;
     final columns = coverGridCount(context);
     final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
-    final gridRowExtent = ((width - 32 - 10 * (columns - 1)) / columns) / 0.65 + 10;
+    final gridRowExtent = _kForkSeriesLayout ? _forkGridRowExtent(seriesTiles: _collapseSeries && _subSeriesList.isNotEmpty) + 10 : ((width - 32 - 10 * (columns - 1)) / columns) / 0.65 + 10; // Fork: the grid's own rows
 
     if (!_collapseSeries) {
       final index = _books.indexWhere((b) => b['id'] == bookId);

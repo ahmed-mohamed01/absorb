@@ -53,6 +53,8 @@ python3 scripts/fork/drift.py --target upstream/main
 ```
 
 2. Each hit is an upstream change to code the fork replaced. Port it to the fork replacement, or decide it does not apply. Then bump that row: `python3 scripts/fork/drift.py --bump <upstream file> --to upstream/main`. Never bump a row you have not reviewed; `--bump-all` is blocked for agents.
+2a. Confirm before you decide. List every drift hit and every conflict beyond a one-line hook, each with your recommendation (port, or does not apply, and why), then stop and wait for the user's answer. Do not port, bump rows or commit the merge before it. A subagent reports this list to the session that started it, which asks the user.
+2b. Arbiter: before asking, Claude Code gets an independent verdict on each listed item from a Fable agent (`Agent` with `model: "fable"`, read only). Give it the upstream commit, the fork replacement or both sides of the conflict, and the relevant `FORK_NOTES.md` rows, but not your recommendation. Show the user both answers per item and flag where they disagree. Agreement never replaces the user's answer. Agents without Fable say so and skip this step.
 3. The merge commit is refused while hits remain (`.githooks/fork-drift-gate`).
 4. Follow the rest of the sync steps in `FORK_NOTES.md` rule 5.
 

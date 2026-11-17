@@ -5,7 +5,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -28,6 +27,7 @@ import 'awards_view.dart';
 import '../../widgets/fork/stats_media_pill.dart';
 import '../../widgets/fork/activity_figures.dart';
 import '../../widgets/day_sessions_sheet.dart';
+import '../../widgets/fork/small_cover.dart';
 import '../../widgets/fork/stats_session_row.dart';
 import '../../widgets/overlay_toast.dart';
 import '../../main.dart' show flatNotifier, gradientIntensityNotifier;
@@ -1389,19 +1389,14 @@ class ForkStatsScreenState extends State<StatsScreen>
             scrollDirection: Axis.horizontal,
             itemCount: coverIds.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (_, i) => ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: Image(
-                // Fork: decode only the displayed cover size.
-                image: ResizeImage(CachedNetworkImageProvider(
-                  api.getCoverUrl(coverIds[i], width: 200), headers: api.mediaHeaders), width: 192),
-                gaplessPlayback: true,
-                width: 64,
-                height: 64,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) =>
-                    Container(width: 64, height: 64, color: cs.surfaceContainerHigh),
-              ),
+            itemBuilder: (_, i) => ForkSmallCover(
+              api: api,
+              bookId: coverIds[i],
+              width: 64,
+              height: 64,
+              radius: 6,
+              fallbackIcon: null,
+              background: cs.surfaceContainerHigh,
             ),
           ),
         ));
@@ -1992,25 +1987,8 @@ class ForkStatsScreenState extends State<StatsScreen>
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: Container(
-              width: 44,
-              height: 44,
-              color: cs.surfaceContainerHighest,
-              child: api == null || id == null
-                  ? Icon(Icons.book_rounded, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.4))
-                  : Image(
-                      // Fork: share Activity's decoded cover cache.
-                      image: ResizeImage(CachedNetworkImageProvider(
-                        api.getCoverUrl(id, width: 200), headers: api.mediaHeaders), width: 132),
-                      gaplessPlayback: true,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          Icon(Icons.book_rounded, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.4)),
-                    ),
-            ),
-          ),
+          // Fork: shares Activity's decoded cover cache.
+          ForkSmallCover(api: api, bookId: id, width: 44, height: 44),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

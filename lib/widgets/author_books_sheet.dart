@@ -150,7 +150,6 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   @override
   Widget build(BuildContext context) {
-    if (kForkAuthorBooks) return _forkBuild(context); // Fork
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
@@ -366,9 +365,9 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   /// Build a flat list of items mixing collapsed series tiles and standalone books.
   List<dynamic> _buildCollapsedItems(List<_BookSection> sections) {
-    if (kForkAuthorBooks) return _forkBuildCollapsedItems(sections); // Fork
     final items = <dynamic>[];
     for (final section in sections) {
+      if (kForkAuthorBooks && _forkAddedAsBooks(items, section)) continue; // Fork
       if (section.isStandalone) {
         items.addAll(section.books);
       } else {
@@ -380,7 +379,6 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   Widget _buildListView(ColorScheme cs, TextTheme tt, LibraryProvider lib,
       List<_BookSection> sections, List<Widget> headerWidgets, double bottomPad, AppLocalizations l) {
-    if (kForkAuthorBooks) return _forkBuildListView(cs, tt, lib, sections, headerWidgets, bottomPad, l); // Fork
     final items = <Widget>[...headerWidgets];
     if (_groupBySeries) {
       // Collapsed: series as tappable rows, standalones as book tiles

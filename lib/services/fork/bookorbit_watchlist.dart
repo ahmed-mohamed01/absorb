@@ -14,18 +14,15 @@ const _watchFormats = ['ebook', 'audiobook'];
 /// Every watchlist item the list routes handed out, so a sheet opened from a
 /// shelf or the grid reads it back without another server call. Insertion
 /// order doubles as recency.
-final Map<String, Map<String, dynamic>> _watchItems = {};
-const _watchItemsMax = 2000;
+final _watchItems = BoundedMap<String, Map<String, dynamic>>(2000);
 
 /// Provider cover URL per item id. Kept apart from [_watchItems] and far
 /// longer, because `getCoverUrl` only gets an id: a grid scrolled back past
 /// the item cache must still find its covers.
-final Map<String, String> _watchCovers = {};
-const _watchCoversMax = 20000;
+final _watchCovers = BoundedMap<String, String>(20000);
 
 /// Followed authors from the last author list, as ABS author maps.
-final Map<String, Map<String, dynamic>> _watchAuthors = {};
-const _watchAuthorsMax = 2000;
+final _watchAuthors = BoundedMap<String, Map<String, dynamic>>(2000);
 
 /// Folder paths of every BookOrbit library, by `<server>|<library id>`, kept
 /// from the raw library list because the mapped list drops them. Refilled
@@ -34,33 +31,28 @@ final Map<String, List<String>> _watchLibraryRoots = {};
 
 /// Whether each server has a watchlist, by base URL, from `GET /monitored`.
 final Map<String, ({DateTime at, Map<String, dynamic>? summary})> _watchSummaries = {};
+
+/// The Watchlist summary's clock, so a test can age it.
+@visibleForTesting
+DateTime Function() forkWatchNow = DateTime.now;
 const _watchSummaryTtl = Duration(minutes: 5);
 // A failed check is kept briefly so a server that hangs on `/monitored` does
 // not hold up every library list for the full request timeout.
 const _watchSummaryRetry = Duration(seconds: 30);
 const _watchSummaryTimeout = Duration(seconds: 8);
 
-void _watchRemember<T>(Map<String, T> cache, String key, T value, int max) {
-  cache.remove(key);
-  cache[key] = value;
-  while (cache.length > max) {
-    cache.remove(cache.keys.first);
-  }
-}
-
 /// The Releases grid merged per work, by server, sort, order, status and
 /// view. The server pages per format, so a page of works can only be cut
 /// from the whole merged window; the window is bounded server-side (90 days
 /// back, 365 ahead).
-final Map<String, ({DateTime at, List<Map<String, dynamic>> items})> _watchMerged = {};
+// Every sort, order, status set and view is one entry.
+final _watchMerged = BoundedMap<String, ({DateTime at, List<Map<String, dynamic>> items})>(8);
 const _watchMergedTtl = Duration(seconds: 60);
 const _watchMergedMax = 1000;
-// Entries of [_watchMerged]: every sort, order, status set and view is one.
-const _watchMergedEntries = 8;
 
 /// The window fetch running for each [_watchMerged] base key, so both views
 /// asked for together share one fetch.
-final Map<String, Future<Map<WatchlistWhen, List<Map<String, dynamic>>>>> _watchMergedInFlight = {};
+final _watchMergedInFlight = InFlightJoin<String>();
 
 /// The last full release merge per server, by item id. A big author
 /// catalogue can push release items out of [_watchItems] while the grid
@@ -82,17 +74,20 @@ String _watchItemKey(String itemId) {
 /// A followed author's works as items, from `GET /monitored/authors/:id`, by
 /// `<server>|<monitor id>`. The author sheet fills it and the series sheets
 /// of that author read from it.
-final Map<String, ({DateTime at, Map<String, dynamic> author, List<Map<String, dynamic>> items})> _watchAuthorWorks = {};
+final _watchAuthorWorks =
+    BoundedMap<String, ({DateTime at, Map<String, dynamic> author, List<Map<String, dynamic>> items})>(20);
 const _watchAuthorWorksTtl = Duration(seconds: 60);
-const _watchAuthorWorksMax = 20;
 
 /// The author fetch running for each [_watchAuthorWorks] key, so the series
 /// items and series record asked for together share one call.
-final Map<String, Future<({Map<String, dynamic> author, List<Map<String, dynamic>> items})?>> _watchAuthorWorksInFlight = {};
+final _watchAuthorWorksInFlight = InFlightJoin<String>();
 
 /// Bumped by every write, so an author fetch that started before it does not
 /// put pre-write works back into [_watchAuthorWorks].
 int _watchGeneration = 0;
+
+/// When each landed book request last had its author re-read, by request id.
+final _watchAuthorReReadAt = <int, DateTime>{};
 
 /// Series ids travel in URL paths and in a base64 filter, so the name is
 /// carried base64url-encoded behind a `~` that neither part can contain.
@@ -148,15 +143,21 @@ class WatchlistChanges {
   static final ValueNotifier<int> tick = ValueNotifier(0);
 }
 
-void _watchlistClearCaches() {
-  _forkPerfClearCaches();
+/// Drops the release and author work caches, and outdates fetches running.
+void _watchClearWorkCaches() {
   _watchMerged.clear();
   _watchMergedInFlight.clear();
-  _watchLastMerge.clear();
-  _watchProgress.clear();
   _watchAuthorWorks.clear();
   _watchAuthorWorksInFlight.clear();
   _watchGeneration++;
+}
+
+void _watchlistClearCaches() {
+  _forkPerfClearCaches();
+  _watchClearWorkCaches();
+  _watchLastMerge.clear();
+  _watchProgress.clear();
+  _watchAuthorReReadAt.clear();
   _watchItems.clear();
   _watchCovers.clear();
   _watchAuthors.clear();
@@ -211,9 +212,7 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
       case 'libraries':
         if (method != 'GET') return null;
         if (n == 2) {
-          final dock = await _dockLibrary();
-          final libs = await _libraries();
-          final watch = await _watchlistLibrary();
+          final (dock, libs, watch) = await (_dockLibrary(), _libraries(), _watchlistLibrary()).wait;
           return BookOrbitApiService._json({
             'libraries': [
               ...libs,
@@ -256,28 +255,32 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
   Future<Map<String, dynamic>?> _watchSummary() async {
     final key = _cleanBaseUrl;
     final hit = _watchSummaries[key];
-    if (hit != null && DateTime.now().difference(hit.at) < _watchSummaryTtl) return hit.summary;
+    final now = forkWatchNow();
+    if (hit != null && now.difference(hit.at) < _watchSummaryTtl) return hit.summary;
     // Asked alongside the summary for the library picker's badge; it counts
     // formats, the way the server's release list does.
     final needsYou = _watchReleaseTotal('needs_attention', 'needs-you');
+    // An account switch during the read leaves the summary to the new account.
+    final generation = _forkCacheGeneration;
     try {
       final s = await _boGet('/monitored', null, _watchSummaryTimeout) as Map<String, dynamic>;
       s['watchlistNeedsYou'] = await needsYou ?? 0;
-      _watchSummaries[key] = (at: DateTime.now(), summary: s);
+      if (generation != _forkCacheGeneration) return s;
+      _watchSummaries[key] = (at: forkWatchNow(), summary: s);
       return s;
-    } on _BoHttpError catch (e) {
-      // A server without the watchlist answers 404; other errors are not an
-      // answer, so they are tried again soon.
-      _watchSummaries[key] = (
-        at: e.status == 404 ? DateTime.now() : DateTime.now().subtract(_watchSummaryTtl - _watchSummaryRetry),
-        summary: null,
-      );
-      debugPrint('[Watchlist] summary: ${e.status}');
-      return null;
     } catch (e) {
-      _watchSummaries[key] = (at: DateTime.now().subtract(_watchSummaryTtl - _watchSummaryRetry), summary: null);
-      debugPrint('[Watchlist] summary: $e');
-      return null;
+      // A server without the watchlist answers 404. Anything else is not an
+      // answer: the last summary stays, so a blip doesn't drop the library
+      // from the list (which is cached), and it is asked again soon.
+      final gone = e is _BoHttpError && e.status == 404;
+      final kept = gone ? null : hit?.summary;
+      if (generation != _forkCacheGeneration) return kept;
+      _watchSummaries[key] = (
+        at: gone ? forkWatchNow() : forkWatchNow().subtract(_watchSummaryTtl - _watchSummaryRetry),
+        summary: kept,
+      );
+      debugPrint('[Watchlist] summary: ${e is _BoHttpError ? e.status : e}');
+      return kept;
     }
   }
 
@@ -416,8 +419,8 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
       },
     };
     _watchStampProgress(work, releases);
-    if (remember) _watchRemember(_watchItems, id, item, _watchItemsMax);
-    if (coverUrl != null) _watchRemember(_watchCovers, id, coverUrl, _watchCoversMax);
+    if (remember) _watchItems[id] = item;
+    if (coverUrl != null) _watchCovers[id] = coverUrl;
     return item;
   }
 
@@ -549,16 +552,8 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
     final base = '$_cleanBaseUrl|$sort|$order|${status ?? ''}';
     final hit = _watchMerged['$base|${when.name}'];
     if (hit != null && DateTime.now().difference(hit.at) < _watchMergedTtl) return hit.items;
-    var running = _watchMergedInFlight[base];
-    if (running == null) {
-      late final Future<Map<WatchlistWhen, List<Map<String, dynamic>>>> fetch;
-      fetch = _watchFetchMerged(base, sort, order, status).whenComplete(() {
-        // A write may have cleared the map and started another fetch meanwhile.
-        if (identical(_watchMergedInFlight[base], fetch)) _watchMergedInFlight.remove(base);
-      });
-      _watchMergedInFlight[base] = running = fetch;
-    }
-    return (await running)[when]!;
+    final views = await _watchMergedInFlight.run(base, () => _watchFetchMerged(base, sort, order, status));
+    return views[when]!;
   }
 
   Future<Map<WatchlistWhen, List<Map<String, dynamic>>>> _watchFetchMerged(
@@ -591,7 +586,7 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
     if (current) {
       final at = DateTime.now();
       _watchMerged.removeWhere((_, e) => at.difference(e.at) >= _watchMergedTtl);
-      views.forEach((w, items) => _watchRemember(_watchMerged, '$base|${w.name}', (at: at, items: items), _watchMergedEntries));
+      views.forEach((w, items) => _watchMerged['$base|${w.name}'] = (at: at, items: items));
       _watchLastMerge[_cleanBaseUrl] = {for (final w in works) w['id'] as String: w};
     }
     debugPrint('[Watchlist] releases: ${raw.length} items, ${works.length} works '
@@ -611,10 +606,13 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
       (id: 'watch-soon', label: 'Coming soon', filter: 'soon', status: 'upcoming', order: 'asc'),
     ].where((s) => wanted.isEmpty || wanted.contains(s.id)).toList();
     final started = DateTime.now();
+    final generation = _forkCacheGeneration;
     final shelves = await Future.wait(specs.map((s) async {
       try {
         final page = await _watchReleasesRaw(page: 0, size: 20, order: s.order, filter: s.filter, status: s.status);
-        if (page.raw.isEmpty) return null;
+        // After an account switch the old account's works must not be kept
+        // as items for the new one, so the shelf is dropped.
+        if (page.raw.isEmpty || generation != _forkCacheGeneration) return null;
         final works = _watchMergeReleases(page.raw);
         return <String, dynamic>{
           'id': s.id,
@@ -666,7 +664,7 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
         'lastRefreshedAt': a['lastRefreshedAt'],
       },
     };
-    _watchRemember(_watchAuthors, author['id'] as String, author, _watchAuthorsMax);
+    _watchAuthors[author['id'] as String] = author;
     return author;
   }
 
@@ -736,15 +734,7 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
     if (!fresh && hit != null && DateTime.now().difference(hit.at) < _watchAuthorWorksTtl) {
       return (author: hit.author, items: hit.items);
     }
-    final running = _watchAuthorWorksInFlight[key];
-    if (running != null) return running;
-    late final Future<({Map<String, dynamic> author, List<Map<String, dynamic>> items})?> fetch;
-    fetch = _watchFetchAuthorWorks(monitorId, key).whenComplete(() {
-      // A write may have cleared the map and started another fetch meanwhile.
-      if (identical(_watchAuthorWorksInFlight[key], fetch)) _watchAuthorWorksInFlight.remove(key);
-    });
-    _watchAuthorWorksInFlight[key] = fetch;
-    return fetch;
+    return _watchAuthorWorksInFlight.run(key, () => _watchFetchAuthorWorks(monitorId, key));
   }
 
   Future<({Map<String, dynamic> author, List<Map<String, dynamic>> items})?> _watchFetchAuthorWorks(
@@ -787,7 +777,7 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
         return _watchByIndexThenTitle(x, y);
       });
       if (current) {
-        _watchRemember(_watchAuthorWorks, key, (at: DateTime.now(), author: author, items: items), _watchAuthorWorksMax);
+        _watchAuthorWorks[key] = (at: DateTime.now(), author: author, items: items);
       }
       debugPrint('[Watchlist] author $monitorId: ${items.length} works in ${DateTime.now().difference(started).inMilliseconds}ms');
       return (author: author, items: items);
@@ -1071,8 +1061,6 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
         (release is Map && release['requestId'] == requestId);
   }
 
-  static final _watchAuthorReReadAt = <int, DateTime>{};
-
   /// Re-reads the author of the work holding a request that landed, so the
   /// format reads as owned: reading an author makes BookOrbit settle what its
   /// works own, and no route goes from a book to its work. At most every 30
@@ -1089,23 +1077,18 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
     };
     if (authors.isEmpty) return false;
     _watchAuthorReReadAt[requestId] = DateTime.now();
-    var read = false;
-    for (final author in authors) {
-      try {
-        if (await _watchAuthorWithWorks(author, fresh: true) != null) read = true;
-      } catch (e) {
-        debugPrint('[Watchlist] author $author after request $requestId: $e');
-      }
-    }
-    return read;
+    final read = await Future.wait([
+      for (final author in authors)
+        _watchAuthorWithWorks(author, fresh: true).then((r) => r != null, onError: (Object e) {
+          debugPrint('[Watchlist] author $author after request $requestId: $e');
+          return false;
+        }),
+    ]);
+    return read.contains(true);
   }
 
   void _watchAfterChange() {
-    _watchMerged.clear();
-    _watchMergedInFlight.clear();
-    _watchAuthorWorks.clear();
-    _watchAuthorWorksInFlight.clear();
-    _watchGeneration++;
+    _watchClearWorkCaches();
     BookOrbitApiService._recent.removeWhere((key, _) => key.startsWith('personalized:${ApiService.watchlistLibraryId}:'));
     WatchlistChanges.tick.value++;
   }

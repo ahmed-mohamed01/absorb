@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:absorb/services/api_service.dart';
@@ -11,6 +12,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// counts every request it gets.
 class _Server {
   final Map<String, int> hits = {};
+
+  /// Holds the first `GET /books/1` until it completes, as a slow network would.
+  Completer<void>? holdFirstDetail;
   var listening = [
     {'id': 1, 'title': 'Anathem', 'libraryId': 3, 'authors': ['Neal Stephenson'], 'durationSeconds': 100, 'progress': 10},
   ];
@@ -33,6 +37,9 @@ class _Server {
           return http.Response('{}', 200, headers: {'content-type': 'application/json'});
         }
         if (req.method == 'GET' && req.url.path.endsWith('/books/1')) {
+          final hold = holdFirstDetail;
+          holdFirstDetail = null;
+          if (hold != null) await hold.future;
           return http.Response(
               jsonEncode({'id': 1, 'title': 'Anathem', 'libraryId': 3, 'authors': [{'id': 1, 'name': 'Neal Stephenson'}], 'files': []}),
               200, headers: {'content-type': 'application/json'});
@@ -103,6 +110,20 @@ void main() {
       expect(s.hits['GET /api/v1/books/1'], 2);
     });
 
+    test('a read after a write does not join a read started before it', () async {
+      final s = _Server()..holdFirstDetail = Completer<void>();
+      final a = api(s);
+      final hold = s.holdFirstDetail!;
+      final before = a.getLibraryItem('1');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(await a.setReadStatus('1', 'read'), isTrue);
+      final after = a.getLibraryItem('1');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      hold.complete();
+      await Future.wait([before, after]);
+      expect(s.hits['GET /api/v1/books/1'], 2);
+    });
+
     test('watchlist and Book Dock books start nothing', () async {
       final s = _Server();
       final a = api(s);
@@ -132,6 +153,15 @@ void main() {
       expect(heard.length, 2);
       expect(heard.first['bookId'], 1);
       await sub.cancel();
+    });
+
+    test('a poll after a write asks again instead of taking the answer from before', () async {
+      final s = _Server();
+      final a = api(s);
+      await a.readAloudJob('j1');
+      expect(await a.setReadStatus('1', 'read'), isTrue);
+      await a.readAlongJob('j1');
+      expect(s.hits['GET /api/v1/read-aloud-jobs/j1'], 2);
     });
   });
 

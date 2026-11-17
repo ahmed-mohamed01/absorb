@@ -243,8 +243,12 @@ const EdgeInsets forkHeroTextPadding = EdgeInsets.fromLTRB(10, 6, 10, 10);
 
 /// [cover] centred in a [slot]-shaped space as tall as it is, or [cover]
 /// alone when there is no slot.
-Widget forkCoverInSlot(double? slot, Widget cover) =>
-    slot == null ? cover : AspectRatio(aspectRatio: slot, child: Center(child: cover));
+///
+/// [label] names the card for screen readers when its title is hidden.
+Widget forkCoverInSlot(double? slot, Widget cover, {String? label}) {
+  final placed = slot == null ? cover : AspectRatio(aspectRatio: slot, child: Center(child: cover));
+  return label == null ? placed : Semantics(label: label, child: placed);
+}
 
 /// Whether a shelf card shows its title: always, except on a Dashboard shelf
 /// ([coverSlot] set, which only Home's shelves pass a `BookCard`) with

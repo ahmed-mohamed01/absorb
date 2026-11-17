@@ -62,17 +62,16 @@ extension ForkDashboardWidgetsApi on BookOrbitApiService {
   /// Saves the goal while preserving freshly read Dashboard settings.
   Future<bool> forkSetReadingGoal(int goalBooks) async {
     try {
-      final me = await _boGet('/auth/me') as Map<String, dynamic>;
-      final settings = me['settings'];
-      final current = _forkWidgetConfig(settings is Map ? Map<String, dynamic>.from(settings) : const {});
+      final current = _forkWidgetConfig(await _mySettings(fresh: true));
       await _boPatch('/users/me/settings', {
         'settings': {
           'dashboardConfig': {...?current, 'readingGoal': goalBooks},
         },
       });
-      BookOrbitApiService._recent.remove(_key(_forkDashboardConfigKey));
       BookOrbitApiService._recent.remove(_key(_forkWidgetsKey));
       BookOrbitApiService._recent.remove(_key('auth-me'));
+      // Stats reads the goal in its own cached load.
+      BookOrbitApiService._recent.remove(_key('listening-stats'));
       return true;
     } catch (_) {
       return false;

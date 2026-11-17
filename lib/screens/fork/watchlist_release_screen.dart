@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
 import '../../services/book_requests.dart';
 import '../../widgets/absorb_page_header.dart';
+import '../../widgets/fork/load_failed.dart';
 import '../../widgets/overlay_toast.dart';
 
 /// BookOrbit asks its indexers for the work without writing a request; the
@@ -88,6 +89,12 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
     final res = await widget.api.watchlistSearchReleases(widget.workId, widget.format);
     if (!mounted || generation != _generation) return;
     final raw = res.result;
+    if (raw == null && _result != null) {
+      // A failed search again keeps the releases already shown.
+      setState(() => _loading = false);
+      showOverlayToast(context, res.error ?? 'The search failed', icon: Icons.error_outline_rounded);
+      return;
+    }
     setState(() {
       _loading = false;
       _error = raw == null ? (res.error ?? 'The search failed') : null;
@@ -179,7 +186,10 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
                     ),
                     IconButton(
                       tooltip: 'Search again',
-                      icon: Icon(Icons.refresh_rounded, color: cs.onSurfaceVariant),
+                      // Searching again keeps the list; the button shows the wait.
+                      icon: _loading && _result != null
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : Icon(Icons.refresh_rounded, color: cs.onSurfaceVariant),
                       onPressed: _loading || _grabbing != null ? null : _search,
                     ),
                     IconButton(
@@ -195,7 +205,7 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
                   children: [
                     _header(context),
                     const SizedBox(height: 10),
-                    if (_loading)
+                    if (_loading && result == null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 32),
                         child: Column(
@@ -211,11 +221,11 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
                         ),
                       )
                     else if (_error != null)
-                      _retryBlock(context, _error!, cs.error)
+                      ForkLoadFailed(message: _error!, color: cs.error, onRetry: _search)
                     else if (result != null) ...[
                       _sources(context, result),
                       const SizedBox(height: 8),
-                      if (releases.isEmpty) _retryBlock(context, _emptyText(result), cs.onSurfaceVariant),
+                      if (releases.isEmpty) ForkLoadFailed(message: _emptyText(result), onRetry: _search),
                       for (final r in releases) _releaseRow(context, r),
                     ],
                   ],
@@ -224,24 +234,6 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _retryBlock(BuildContext context, String text, Color color) {
-    final tt = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 24),
-      child: Column(
-        children: [
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: tt.bodyMedium?.copyWith(color: color),
-          ),
-          const SizedBox(height: 8),
-          TextButton(onPressed: _search, child: const Text('Retry')),
-        ],
       ),
     );
   }

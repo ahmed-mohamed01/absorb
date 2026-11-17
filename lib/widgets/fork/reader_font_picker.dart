@@ -151,6 +151,15 @@ Future<void> showForkFontSheet(
                     ),
                   );
                   if (!removable) return tile;
+                  // Swipe and the accessibility action remove the same way.
+                  Future<void> remove() async {
+                    try {
+                      await svc.remove(f.id);
+                    } catch (error) {
+                      debugPrint('[Fonts] Could not remove ${f.id}: $error');
+                    }
+                  }
+
                   return Dismissible(
                     key: ValueKey('font-${f.id}'),
                     direction: DismissDirection.endToStart,
@@ -166,17 +175,13 @@ Future<void> showForkFontSheet(
                     ),
                     // The row stays and offers the download again.
                     confirmDismiss: (_) async {
-                      try {
-                        await svc.remove(f.id);
-                      } catch (error) {
-                        debugPrint('[Fonts] Could not remove ${f.id}: $error');
-                      }
+                      await remove();
                       return false;
                     },
                     child: Semantics(
                       customSemanticsActions: {
                         CustomSemanticsAction(label: l.readerFontRemove): () =>
-                            svc.remove(f.id),
+                            unawaited(remove()),
                       },
                       child: tile,
                     ),
