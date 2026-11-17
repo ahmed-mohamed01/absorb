@@ -40,10 +40,11 @@ Upstream code the fork replaces. `scripts/fork/drift.py` lists upstream commits 
 | --- | --- | --- | --- |
 | `lib/screens/stats_screen.dart` | `_StatsScreenState` | `lib/screens/fork/stats_screen_fork.dart` (`ForkStatsScreenState`) | `f71a404a` |
 | `lib/widgets/page_curl.dart` | `*` | `lib/widgets/fork/page_curl.dart` | `8f394a74` |
+| `shaders/page_curl.frag` | `*` | `packages/fork/fork_assets/shaders/page_curl.frag` | `8f394a74` |
 | `lib/services/reader_font_service.dart` | `*` | `lib/services/fork/reader_font_service.dart` | `f71a404a` |
 | `lib/widgets/ebook_reader_view.dart` | `_showSettingsSheet`, `_resolvePalette`, `_ReaderPalette`, `_kReaderPalettes`, `_showFontSheet`, `_themeSwatch`, `_turnStyleLabel`, `_settingsSwiped` | `lib/widgets/fork/ebook_reader_settings.dart` (`_forkShowSettingsSheet`, `_forkResolvePalette`, `_ForkReaderPalette`) | `8f394a74` |
 | `lib/widgets/ebook_reader_view.dart` | `_loadSettings`, `_turnPage`, `_queueCurlShot`, `_startCurlDrag`, `_curlDragPoint`, `_curlDragMove`, `_pictureOfPage`, `build` | `lib/widgets/fork/ebook_reader_turns.dart` (`_forkLoadSettings`, `_forkTurnPage`, `_forkQueueCurlShot`, `_forkStartCurlDrag`, `_forkCurlDragPoint`, `_forkCurlDragMove`, `_forkPictureOfPage`, `_forkRelocated`, behind `_forkReader`) | `8f394a74` |
-| `lib/services/bookorbit_api_service.dart` | `_listeningStats`, `_openStats`, `_yearStats`, `_activityDay` | `lib/services/fork/bookorbit_open_routes.dart` | `8f394a74` |
+| `lib/services/bookorbit_api_service.dart` | `_listeningStats`, `_openStats`, `_yearStats`, `_yearFromTimeline`, `_finishedIn`, `_activityDay` | `lib/services/fork/bookorbit_open_routes.dart` | `8f394a74` |
 | `lib/screens/login_screen.dart` | `_buildBackendPicker` | `lib/screens/fork/login_backend.dart` (`_forkPickBackend`, its selection change) | `f71a404a` |
 | `lib/services/bookorbit_api_service.dart` | `_dispatch` | `lib/services/fork/bookorbit_watchlist.dart` (`_forkDispatch`) | `8f394a74` |
 | `lib/screens/absorbing_screen.dart` | `_pullRefresh`, `_activePlaylistChipLabel`, `_activeCollectionChipLabel` | `lib/screens/fork/absorbing_header.dart` (`forkAbsorbingHeaderPill`) | `f71a404a` |
