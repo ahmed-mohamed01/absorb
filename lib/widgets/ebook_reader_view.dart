@@ -12,6 +12,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart'
         InAppWebViewInitialData, InAppWebViewSettings, ScreenshotConfiguration;
 import 'package:url_launcher/url_launcher.dart';
 import 'absorb_slider.dart'; // Fork
+import 'fork/swipe_turn.dart'; // Fork
 import 'dictionary_sheet.dart';
 import '../services/dictionary_service.dart';
 import 'package:provider/provider.dart';
@@ -1968,6 +1969,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     _curlDragForward = null;
     _curlDragDecision = null;
     _curlDragTrack.clear();
+    _forkSwipeDown(e); // Fork
   }
 
   void _curlDragMove(PointerMoveEvent e) {
@@ -2048,6 +2050,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   /// True when the finger was curling the page, so it isn't also a tap.
   bool _curlDragUp(PointerEvent e, {bool cancelled = false}) {
+    if (_forkReader) return _forkCurlDragUp(e, cancelled: cancelled); // Fork
     if (e.pointer == _curlPointer) _curlPointer = null;
     final forward = _curlDragForward;
     final down = _curlDownAt;

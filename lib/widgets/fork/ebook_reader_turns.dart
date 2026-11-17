@@ -14,6 +14,9 @@ bool readerTurnsMirrored({
   required bool focusView,
 }) => rtl && !scroll && !focusView;
 
+/// The finger turning the page, from the moment it lands.
+final _forkSwipes = Expando<ForkSwipeTurn>();
+
 /// Reader methods the fork adds, kept out of upstream's file so its merges
 /// stay small. Page turns, publisher styling, font faces and narration.
 extension _ForkReaderAdditions on EbookReaderViewState {
@@ -614,6 +617,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   void _forkCurlDragMove(PointerMoveEvent e) {
     final down = _curlDownAt;
     if (down == null || e.pointer != _curlPointer) return;
+    _forkSwipes[this]?.track(e.pointer, e.timeStamp, e.localPosition.dx);
     final d = e.localPosition - down;
     final at = e.localPosition + _curlInset.topLeft;
     if (_curlDragForward == null) {
@@ -644,9 +648,44 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       unawaited(_startCurlDrag(_curlDragForward!, down + _curlInset.topLeft));
     }
     _curlDragLast = at;
-    _curlDragTrack.add((e.timeStamp, at.dx));
-    if (_curlDragTrack.length > 6) _curlDragTrack.removeAt(0);
     if (_curlDragReady) _curl.follow(_curlDragPoint(_curlDragForward!, at));
+  }
+
+  void _forkSwipeDown(PointerDownEvent e) {
+    if (e.pointer != _curlPointer) return;
+    _forkSwipes[this] = ForkSwipeTurn(
+      e.pointer,
+      e.timeStamp,
+      e.localPosition.dx,
+    );
+  }
+
+  /// True when the finger was turning the page, so it isn't also a tap.
+  /// Upstream's copy judged speed from the last few moves after the drag
+  /// was recognised, so a short thumb flick, with few moves and slowing as
+  /// it lifts, read as a page let go of. [ForkSwipeTurn] reads the whole
+  /// stroke of the turning finger only.
+  bool _forkCurlDragUp(PointerEvent e, {required bool cancelled}) {
+    if (e.pointer == _curlPointer) _curlPointer = null;
+    final swipe = _forkSwipes[this];
+    _forkSwipes[this] = null;
+    final forward = _curlDragForward;
+    final down = _curlDownAt;
+    _curlDownAt = null;
+    if (forward == null || down == null) return false;
+    _curlDragForward = null;
+    final complete =
+        swipe?.turns(
+          at: e.timeStamp,
+          // The page turns as the finger moves left.
+          sign: forward != _readerRtl ? -1.0 : 1.0,
+          width: _curl.size.width,
+          cancelled: cancelled,
+        ) ??
+        false;
+    _curlDragDecision = complete;
+    if (_curlDragReady) unawaited(_endCurlDrag(forward, complete, _curlRun));
+    return true;
   }
 
   /// The pictures taken for page turns show the highlight boxes where they
