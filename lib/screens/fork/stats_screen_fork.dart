@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
+import '../../widgets/fork/mini_player.dart' show ForkOverCard, forkCardRoom;
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -539,7 +541,7 @@ class ForkStatsScreenState extends State<StatsScreen>
                       child: _buildContent(cs, tt, l),
                     ),
                       if (_stats!['bookOrbit'] != null && forkStatsPane.value == ForkStatsPane.stats)
-                        Positioned(left: 0, right: 0, bottom: 12, child: _mediaPill(l)),
+                        Positioned(left: 0, right: 0, bottom: 12, child: ForkOverCard(child: _mediaPill(l))),
                     ]),
         ),
       ),
@@ -809,7 +811,7 @@ class ForkStatsScreenState extends State<StatsScreen>
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding,
-              bo != null ? 32 + forkStatsMediaPillClearance : 32),
+              (bo != null ? 32 + forkStatsMediaPillClearance : 32) + forkCardRoom(context)),
           itemCount: children.length + _sessions.length + (_isLoadingMoreSessions ? 1 : 0),
           itemBuilder: (_, index) {
             if (index < children.length) return column(children[index]);

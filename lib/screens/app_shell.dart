@@ -1135,7 +1135,7 @@ class _AppShellState extends State<AppShell>
                   allowPinnedSidebar: desktopRequested &&
                       usesExtendedDesktopSidebar(workspaceTier),
                 )
-              : _kForkShellLayout ? Scaffold(body: _buildPageStack(context), bottomNavigationBar: _forkWithMiniPlayer(_buildBottomNav(context))) : // Fork
+              : _kForkShellLayout ? forkShellScaffold(body: _buildPageStack(context), bottomNavigationBar: _forkWithMiniPlayer(_buildBottomNav(context))) : // Fork
               Scaffold(
                   body: _buildPageStack(context),
                   bottomNavigationBar: _buildBottomNav(context),

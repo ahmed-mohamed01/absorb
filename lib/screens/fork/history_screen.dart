@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
+import '../../widgets/fork/mini_player.dart' show ForkOverCard, forkCardRoom;
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
@@ -599,7 +601,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
         ListView(
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 32 + forkStatsMediaPillClearance),
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 32 + forkStatsMediaPillClearance + forkCardRoom(context)),
           children: children,
         ),
         if (api != null)
@@ -607,11 +609,13 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
             left: 0,
             right: 0,
             bottom: 12,
-            child: ForkStatsMediaPill(
-              // Another day in Day mode lights nothing, so Today still goes to today.
-              value: _mode == ForkActivityMode.day && _day != _today ? '' : _mode.name,
-              options: [for (final m in ForkActivityMode.values) (value: m.name, label: m.label)],
-              onChanged: (name) => _pick(ForkActivityMode.values.byName(name)),
+            child: ForkOverCard(
+              child: ForkStatsMediaPill(
+                // Another day in Day mode lights nothing, so Today still goes to today.
+                value: _mode == ForkActivityMode.day && _day != _today ? '' : _mode.name,
+                options: [for (final m in ForkActivityMode.values) (value: m.name, label: m.label)],
+                onChanged: (name) => _pick(ForkActivityMode.values.byName(name)),
+              ),
             ),
           ),
       ],

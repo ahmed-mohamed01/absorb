@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -624,7 +625,7 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
     double progress,
   ) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      padding: const EdgeInsets.fromLTRB(12, _kCardGap, 12, _kCardGap),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // The Semantics below gives screen readers the tap and the swipes.
@@ -649,16 +650,23 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
             key: _cardKey,
             height: ForkMiniPlayer.height,
             clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHigh,
+            // The look of the pages' floating switchers (Library's
+            // Library / Series / Authors bar): frosted, tinted, a faint
+            // accent edge, with the card's squarer corners.
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(10)),
+            foregroundDecoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: cs.outlineVariant.withValues(alpha: 0.5),
-              ),
+              border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
             ),
             child: Stack(
               alignment: AlignmentDirectional.centerStart,
               children: [
+                Positioned.fill(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                    child: ColoredBox(color: cs.surface.withValues(alpha: 0.6)),
+                  ),
+                ),
                 Row(
                   children: [
                     const SizedBox(width: 8),
@@ -800,12 +808,150 @@ class ForkCardMotion extends StatelessWidget {
   );
 }
 
+/// How far the mini player rises over the page's bottom edge, frame by
+/// frame as it slides in, out or away with the nav: what floating things
+/// over the page ([ForkOverCard]) lift by. 0 while hidden, away or empty.
+/// The page runs on behind the card, so its frosted glass shows the page,
+/// as the floating switchers do.
+final forkMiniPlayerClearance = ValueNotifier<double>(0);
+
+/// The space above and below the mini player's card.
+const _kCardGap = 6.0;
+
+/// The card's whole room while it shows at all, else 0: what lists end
+/// with ([forkCardRoom]) and the page's button rises by. It changes once
+/// per show or hide, not every frame, so whole pages rebuild that rarely.
+final _forkSettledRoom = ValueNotifier<double>(0);
+
+/// The phone shell's Scaffold with the mini player over its pages: the
+/// page gets [forkCardRoom], and floating snack bars, which Scaffold puts
+/// over its floating button, rise over the card on an invisible one.
+Widget forkShellScaffold({
+  required Widget body,
+  required Widget bottomNavigationBar,
+}) => Scaffold(
+  body: ValueListenableBuilder<double>(
+    valueListenable: _forkSettledRoom,
+    child: body,
+    builder: (_, room, body) => _ForkCardRoom(room: room, child: body!),
+  ),
+  bottomNavigationBar: bottomNavigationBar,
+  floatingActionButton: const IgnorePointer(
+    child: ExcludeSemantics(child: ForkOverCard(child: SizedBox(width: 1))),
+  ),
+  floatingActionButtonLocation: const _ForkOnNav(),
+  floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
+);
+
+/// The snack bar lift's place: straight on the nav, so its height is the
+/// card's.
+class _ForkOnNav extends FloatingActionButtonLocation {
+  const _ForkOnNav();
+
+  @override
+  Offset getOffset(ScaffoldPrelayoutGeometry geometry) => Offset(
+    0,
+    geometry.contentBottom - geometry.floatingActionButtonSize.height,
+  );
+}
+
+/// How far a page's list keeps its last items up, clear of the mini player
+/// floating over its bottom edge; 0 with none. Rebuilds the caller when the
+/// card shows or hides.
+double forkCardRoom(BuildContext context) =>
+    context.dependOnInheritedWidgetOfExactType<_ForkCardRoom>()?.room ?? 0;
+
+class _ForkCardRoom extends InheritedWidget {
+  final double room;
+
+  const _ForkCardRoom({required this.room, required super.child});
+
+  @override
+  bool updateShouldNotify(_ForkCardRoom old) => room != old.room;
+}
+
+/// [child] with the mini player's rise ([forkMiniPlayerClearance]) added
+/// below it: a floating thing anchored to the page's bottom edge moves up
+/// with the card, frame by frame, rebuilding only this.
+class ForkOverCard extends StatelessWidget {
+  final Widget child;
+
+  const ForkOverCard({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: forkMiniPlayerClearance,
+    child: child,
+    builder: (_, rise, child) => Padding(
+      padding: EdgeInsets.only(bottom: rise),
+      child: child,
+    ),
+  );
+}
+
+/// A [Stack] whose bottom-anchored [Positioned] children ride over the
+/// mini player ([ForkOverCard]); others are left alone. For a page's stack
+/// of content and floating switchers, swapped in with one line.
+class ForkStackOverCard extends StatelessWidget {
+  final List<Widget> children;
+
+  const ForkStackOverCard({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      for (final c in children)
+        if (c is Positioned && c.bottom != null && c.top == null)
+          Positioned(
+            key: c.key,
+            left: c.left,
+            right: c.right,
+            bottom: c.bottom,
+            width: c.width,
+            height: c.height,
+            child: ForkOverCard(child: c.child),
+          )
+        else
+          c,
+    ],
+  );
+}
+
+/// [base], raised by the mini player's room: a page's button over the card.
+/// It moves once per show or hide ([forkCardRoom]), animated by Scaffold.
+FloatingActionButtonLocation forkAboveCard(
+  BuildContext context,
+  FloatingActionButtonLocation base,
+) {
+  final room = forkCardRoom(context);
+  return room == 0 ? base : _ForkFabAbove(base, room);
+}
+
+class _ForkFabAbove extends FloatingActionButtonLocation {
+  final FloatingActionButtonLocation base;
+  final double room;
+
+  const _ForkFabAbove(this.base, this.room);
+
+  @override
+  Offset getOffset(ScaffoldPrelayoutGeometry geometry) =>
+      base.getOffset(geometry) - Offset(0, room);
+
+  // Equal while unchanged, so a rebuild doesn't animate the button.
+  @override
+  bool operator ==(Object other) =>
+      other is _ForkFabAbove && other.base == base && other.room == room;
+
+  @override
+  int get hashCode => Object.hash(base, room);
+}
+
 /// Fork: the phone shell's bottom layers, the mini player over the nav bar,
 /// sliding away and back with [shown] (the nav's hide-on-scroll) whole,
-/// not clipped. The area they take shrinks with [shown], so pages get the
-/// room back as upstream's clipped bar gave it; within it the card travels
-/// its own height plus the bar's, so it slides over the bar on the way out,
-/// and the bar its own height.
+/// not clipped. Only the bar takes room from the page, shrinking with
+/// [shown] as upstream's clipped bar did; the card floats over the page's
+/// bottom edge (pages clear it with [ForkOverCard] and [forkCardRoom]), and travels
+/// its own height plus the bar's, so it slides over the bar on the way out.
 class ForkBottomLayers extends MultiChildRenderObjectWidget {
   final Animation<double> shown;
 
@@ -850,12 +996,17 @@ class _RenderBottomLayers extends RenderBox
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _shown.addListener(markNeedsLayout);
+    // Moved here within a frame, after detach queued a reset: lay out again
+    // so the pages get the card's room back.
+    markNeedsLayout();
   }
 
   @override
   void detach() {
     _shown.removeListener(markNeedsLayout);
     cardRoom = 0;
+    _published = null;
+    _publish();
     super.detach();
   }
 
@@ -875,10 +1026,40 @@ class _RenderBottomLayers extends RenderBox
     final v = _shown.value.clamp(0.0, 1.0);
     final m = card.size.height;
     final n = nav.size.height;
-    (card.parentData! as _LayerData).offset = Offset.zero;
-    (nav.parentData! as _LayerData).offset = Offset(0, m * v);
+    (card.parentData! as _LayerData).offset = Offset(0, -m * v);
+    (nav.parentData! as _LayerData).offset = Offset.zero;
     cardRoom = m * v;
-    size = constraints.constrain(Size(width, (m + n) * v));
+    size = constraints.constrain(Size(width, n * v));
+    final room = (rise: m * v, shows: m > 0);
+    if (room != _published) {
+      _published = room;
+      _publish();
+    }
+  }
+
+  /// The card's room as [forkMiniPlayerClearance] and [_forkSettledRoom]
+  /// last had it from this layout.
+  ({double rise, bool shows})? _published;
+
+  /// Hands the room to the pages after the frame: they rebuild on it, which
+  /// layout can't start. Read then, so a detach and re-attach within one
+  /// frame end on the room the card has, not 0.
+  void _publish() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final room = attached ? _published : null;
+    forkMiniPlayerClearance.value = room?.rise ?? 0;
+    // Straight to the whole card as it starts to grow, not through every
+    // height on the way.
+    _forkSettledRoom.value = room?.shows == true
+        ? ForkMiniPlayer.height + 2 * _kCardGap
+        : 0;
+  });
+
+  // The card sits above this box, over the page: it takes touches there.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
   }
 
   @override

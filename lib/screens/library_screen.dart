@@ -59,6 +59,7 @@ import 'fork/watchlist_library_refresh.dart'; // Fork
 import 'fork/deferred_load.dart'; // Fork
 import '../services/fork/single_book_series.dart'; // Fork
 import '../services/fork/cover_memory.dart' show coverGridScrollPhysics; // Fork
+import '../widgets/fork/mini_player.dart' show ForkStackOverCard, forkAboveCard; // Fork
 
 part 'fork/library_search_toggle.dart'; // Fork
 part 'fork/library_screen_fork.dart'; // Fork
@@ -2982,7 +2983,7 @@ class LibraryScreenState extends State<LibraryScreen>
 
     return Scaffold(
       backgroundColor: scaffoldBg,
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButtonLocation: forkAboveCard(context, FloatingActionButtonLocation.centerFloat), // Fork
       floatingActionButton: !_selectionMode
           ? (showCoverControl
                 ? DesktopCoverSizeControl(
@@ -3097,7 +3098,7 @@ class LibraryScreenState extends State<LibraryScreen>
             // path, which makes scrolling noticeably smoother. The reveal
             // driver is fed by a single NotificationListener at this level so
             // the bottom nav stays in sync regardless of which tab is active.
-            child: Stack(
+            child: ForkStackOverCard( // Fork: switchers over the mini player
               children: [
                 NotificationListener<ScrollNotification>(
                   onNotification: (n) {

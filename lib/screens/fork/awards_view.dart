@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../../widgets/fork/mini_player.dart' show forkCardRoom;
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -347,7 +349,7 @@ class _ForkAwardsViewState extends State<ForkAwardsView> {
     return ListView(
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 32 + forkCardRoom(context)),
       children: children,
     );
   }

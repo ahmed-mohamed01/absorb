@@ -26,6 +26,7 @@ import 'card_playback_controls.dart';
 import 'card_buttons.dart';
 import 'fork/player_widget_flags.dart'; // Fork
 import 'fork/player_route.dart'; // Fork
+import '../services/fork/cover_scheme_off_thread.dart'; // Fork
 import '../services/chromecast_service.dart';
 import 'expanded_card.dart';
 import '../main.dart' show colorSourceNotifier, useColorEverywhereNotifier, manualSeedNotifier, manualColorScheme;
@@ -635,7 +636,7 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
     final brightness = Theme.of(context).brightness;
     if (_rawCoverScheme != null && _coverBrightness == brightness) return;
     _coverBrightness = brightness;
-    ColorScheme.fromImageProvider(provider: provider, brightness: brightness)
+    forkCoverScheme(provider, brightness) // Fork: off the UI thread
         .then((s) {
           if (mounted &&
               _coverProviderIdentity == coverIdentity &&

@@ -26,6 +26,7 @@ import 'overlay_toast.dart';
 import '../services/ebook_cache.dart';
 import '../services/find_in_ebook.dart';
 import 'fork/player_route.dart'; // Fork
+import '../services/fork/cover_scheme_off_thread.dart'; // Fork
 import '../main.dart' show colorSourceNotifier, useColorEverywhereNotifier, manualSeedNotifier, manualColorScheme;
 import '../utils/app_platform.dart';
 
@@ -550,7 +551,7 @@ class _ExpandedCardState extends State<ExpandedCard> {
     final brightness = Theme.of(context).brightness;
     if (_rawCoverScheme != null && _coverBrightness == brightness) return;
     _coverBrightness = brightness;
-    ColorScheme.fromImageProvider(provider: provider, brightness: brightness)
+    forkCoverScheme(provider, brightness) // Fork: off the UI thread
         .then((s) {
           if (mounted) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
