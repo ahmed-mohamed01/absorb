@@ -1,3 +1,5 @@
+import 'package:absorb/services/fork/fork_settings.dart';
+import 'package:absorb/services/fork/sheet_opening.dart';
 import 'package:absorb/services/player_settings.dart';
 import 'package:absorb/widgets/fork/cover_flight.dart';
 import 'package:absorb/widgets/fork/motion.dart';
@@ -20,9 +22,13 @@ void main() {
     tileItem.value = 'b1';
     targetDelay = Duration.zero;
     PlayerSettings.einkMode = false;
+    ForkSettings.sheetOpening = ForkSheetOpening.slide;
     CoverFlight.inAir.value = null;
   });
-  tearDown(() => PlayerSettings.einkMode = false);
+  tearDown(() {
+    PlayerSettings.einkMode = false;
+    ForkSettings.sheetOpening = ForkSheetOpening.slide;
+  });
 
   Widget target() => const CoverFlightTarget(
         itemId: 'b1',
@@ -209,6 +215,20 @@ void main() {
     await tester.tap(find.byKey(const Key('tile')), warnIfMissed: false);
     await tester.pump();
     expect(opacityAbove(tester, const Key('target')), 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byKey(const Key('flying')), findsNothing);
+    expect(opacityAbove(tester, const Key('tile')), 1);
+    expect(CoverFlight.inAir.value, isNull);
+    await tester.pumpAndSettle();
+  });
+
+  // A sheet that grows out of the cover already comes from the tile; a cover
+  // flying on a slide's path would cross the sheet instead.
+  testWidgets('nothing flies when the sheet grows from the cover', (tester) async {
+    ForkSettings.sheetOpening = ForkSheetOpening.grow;
+    await tester.pumpWidget(app());
+    await tester.tap(find.byKey(const Key('tile')), warnIfMissed: false);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.byKey(const Key('flying')), findsNothing);
