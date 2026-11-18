@@ -1473,7 +1473,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
         color: bg,
         borderRadius: ModalSurface.isDesktopOf(context)
             ? BorderRadius.zero
-            : const BorderRadius.vertical(top: Radius.circular(28)),
+            : BorderRadius.vertical(top: Radius.circular(ForkCorners.sheet ?? 28)), // Fork: the Corners setting
       ),
       child: ListenableBuilder(
         listenable: _forkNeverNotifies, // Fork

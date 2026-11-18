@@ -18,6 +18,8 @@ import 'bo_theme.dart';
 import '../corner_style.dart';
 import 'corners.dart';
 
+export 'corners.dart' show ForkCorners;
+
 /// The theme as the app wears it.
 @immutable
 class ForkThemeState {

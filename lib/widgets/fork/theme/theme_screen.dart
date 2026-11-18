@@ -11,7 +11,6 @@ import '../../../services/fork/haptics.dart';
 import '../../../services/fork/theme/bo_palette.dart';
 import '../../../services/fork/corner_style.dart';
 import '../../../services/fork/theme/bo_theme.dart';
-import '../../../services/fork/theme/corners.dart';
 import '../../../services/fork/theme/theme_store.dart';
 import '../shelf_sheet_frame.dart';
 import 'backdrop.dart';

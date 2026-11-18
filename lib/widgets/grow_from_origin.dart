@@ -3,6 +3,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import '../services/fork/theme/corners.dart'; // Fork
 
 /// Where on screen the thing that was tapped sits, so a sheet can grow out of
 /// it. Null when [context] isn't a small, visible widget: a whole page, say,
@@ -182,7 +183,7 @@ class _RenderGrow extends RenderProxyBox {
     final scale = shape.width / rest.width;
     if (scale <= 0) return;
     final visibleHeight = math.min(size.height, shape.height / scale);
-    final radius = Radius.circular(lerpDouble(10, 28, t)! / scale);
+    final radius = Radius.circular((ForkCorners.grow(t) ?? lerpDouble(10, 28, t)!) / scale); // Fork: the Corners setting
     final transform = Matrix4.identity()
       ..translate(shape.left - now.dx, shape.top - now.dy)
       ..scale(scale, scale, 1.0);

@@ -7,7 +7,6 @@ import '../scoped_prefs.dart';
 import 'haptics.dart';
 import 'home_prefs.dart';
 import 'sheet_opening.dart';
-import 'theme/corners.dart';
 import 'theme/theme_store.dart';
 
 class ForkSettings {

@@ -1,6 +1,5 @@
 import 'package:absorb/services/fork/corner_style.dart';
 import 'package:absorb/services/fork/theme/bo_palette.dart';
-import 'package:absorb/services/fork/theme/corners.dart';
 import 'package:absorb/services/fork/theme/bo_theme.dart';
 import 'package:absorb/services/fork/theme/theme_store.dart';
 import 'package:absorb/widgets/fork/theme/backdrop.dart';

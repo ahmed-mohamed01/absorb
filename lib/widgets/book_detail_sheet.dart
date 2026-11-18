@@ -755,7 +755,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
         color: Theme.of(context).scaffoldBackgroundColor,
         borderRadius: inDialog
             ? BorderRadius.zero
-            : const BorderRadius.vertical(top: Radius.circular(24)),
+            : BorderRadius.vertical(top: Radius.circular(ForkCorners.sheet ?? 24)), // Fork: the Corners setting
       ),
       child: Stack(children: [
         // Cover-derived color gradient background - lighter than blurred image.

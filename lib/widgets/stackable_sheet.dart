@@ -5,6 +5,7 @@ import 'books_sheet_shared.dart';
 import 'grow_from_origin.dart';
 import 'fork/sheet_fling_carry.dart'; // Fork
 import 'fork/sheet_opening.dart'; // Fork
+import '../services/fork/theme/corners.dart'; // Fork
 
 const int maxSheetDepth = 3;
 final List<Route<dynamic>> _activeSheetRoutes = [];
@@ -160,7 +161,7 @@ class _StackableSheetState extends State<_StackableSheet> {
               color: Theme.of(context).bottomSheetTheme.backgroundColor ??
                   cs.surface,
               borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(28)),
+                  BorderRadius.vertical(top: Radius.circular(ForkCorners.sheet ?? 28)), // Fork: the Corners setting
             ),
             child: Column(
               children: [
