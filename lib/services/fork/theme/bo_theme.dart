@@ -321,12 +321,15 @@ const List<String> boBackgroundIds = [
 
 /// Backgrounds only Absorb draws, each with the BookOrbit background sent in
 /// its place. Topo is in BookOrbit's main.css but not its list, so its server
-/// would refuse it.
-const Map<String, String> absorbOnlyBackgrounds = {'topo': 'vinyl'};
+/// would refuse it; Orbit is Absorb's own.
+const Map<String, String> absorbOnlyBackgrounds = {'topo': 'vinyl', 'orbit': 'vinyl'};
 
-/// The background picker's order: BookOrbit's, with Topo beside Vinyl.
+/// The background picker's order: BookOrbit's, with Orbit and Topo beside Vinyl.
 final List<String> absorbBackgroundPickerIds = [
-  for (final id in boBackgroundIds) ...[id, if (id == 'vinyl') 'topo'],
+  for (final id in boBackgroundIds) ...[
+    id,
+    if (id == 'vinyl') ...['orbit', 'topo'],
+  ],
 ];
 
 const int boSurfaceOpacityMin = 80;
@@ -499,7 +502,7 @@ class BoThemeTemplate {
 const List<BoThemeTemplate> boThemeTemplates = [
   BoThemeTemplate(
     name: 'Orbit',
-    description: 'BookOrbit\'s own: teal on tinted glass, vinyl grooves',
+    description: 'Teal on tinted glass, vinyl grooves',
     style: boStyleBookOrbit,
     accent: 'teal',
     background: 'vinyl',

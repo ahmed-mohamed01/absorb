@@ -1,5 +1,6 @@
 import 'package:absorb/services/fork/theme/bo_palette.dart';
 import 'package:absorb/services/fork/theme/bo_theme.dart';
+import 'package:absorb/services/fork/theme/fork_styles.dart';
 import 'package:absorb/services/fork/theme/theme_store.dart';
 import 'package:absorb/widgets/fork/theme/backdrop.dart';
 import 'package:absorb/widgets/fork/theme/theme_reveal.dart';
@@ -116,11 +117,12 @@ void main() {
   });
 
   group('Topo', () {
-    test('sits beside Vinyl in the picker, and sends Vinyl', () {
+    test('sits beside Vinyl in the picker with Orbit, and both send Vinyl', () {
       final i = absorbBackgroundPickerIds.indexOf('vinyl');
-      expect(absorbBackgroundPickerIds[i + 1], 'topo');
-      expect(absorbBackgroundPickerIds, hasLength(boBackgroundIds.length + 1));
-      expect(boBackgroundIds, contains(absorbOnlyBackgrounds['topo']));
+      expect(absorbBackgroundPickerIds.sublist(i + 1, i + 3), ['orbit', 'topo']);
+      expect(absorbBackgroundPickerIds, hasLength(boBackgroundIds.length + 2));
+      expect(absorbOnlyBackgrounds['topo'], 'vinyl');
+      expect(absorbOnlyBackgrounds['orbit'], 'vinyl');
     });
 
     test('is drawn in BookOrbit style only, and makes the theme Custom', () {
@@ -376,7 +378,10 @@ void main() {
     await tester.runAsync(ForkTheme.load);
     ForkTheme.applyTemplate(boThemeTemplates.first);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkThemeScreen())));
-    await tester.tap(find.byIcon(Icons.tune_rounded));
+    final customTile = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Custom theme');
+    await tester.ensureVisible(customTile);
+    await tester.pumpAndSettle();
+    await tester.tap(customTile);
     await tester.pumpAndSettle();
     final save = find.ancestor(
       of: find.text('Save theme'),
@@ -432,7 +437,105 @@ void main() {
     await tester.pumpAndSettle();
     expect(ForkTheme.absorbLook, isTrue);
     expect(forkBackdrop(ctx()), isNull);
-    expect(find.textContaining('Set its colour'), findsWidgets);
+    expect(find.textContaining('Its colour is set'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('a Style wears its template, type and Absorb-only background', () {
+    ForkTheme.resetForTest();
+    final lectern = forkStyles.firstWhere((st) => st.name == 'Lectern');
+    ForkTheme.applyStyle(lectern);
+    final s = ForkTheme.notifier.value;
+    expect(s.style, same(lectern));
+    expect(s.background, 'topo');
+    // BookOrbit gets the stand-in, never Topo or the font.
+    expect(s.prefs.background, 'vinyl');
+    expect(s.prefs.toJson().containsKey('type'), isFalse);
+    expect(ForkTheme.headingFont, forkTypeById['source']!.heading);
+    // A colour theme drops the Style's type.
+    ForkTheme.applyTemplate(boThemeTemplates.first);
+    expect(ForkTheme.notifier.value.type, isNull);
+    expect(ForkTheme.notifier.value.style, isNull);
+    // Changing the type by hand leaves the Style for Custom.
+    ForkTheme.applyStyle(forkStyles.first);
+    expect(ForkTheme.notifier.value.style, same(forkStyles.first));
+    ForkTheme.setType('mono');
+    expect(ForkTheme.notifier.value.style, isNull);
+    expect(ForkTheme.notifier.value.template, isNull);
+  });
+
+  test('the BookOrbit style wears BookOrbit\'s own gold, and sends Marigold', () {
+    ForkTheme.resetForTest();
+    ForkTheme.applyStyle(forkStyles.first);
+    final schemes = ForkTheme.schemes(
+      light: ColorScheme.fromSeed(seedColor: Colors.teal),
+      dark: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: Brightness.dark),
+      flat: false,
+    );
+    final gold = Oklch.fromColor(schemes.dark.primary);
+    expect(gold.l, closeTo(0.828, 0.01));
+    expect(gold.c, closeTo(0.104, 0.01));
+    expect(gold.h, closeTo(85.7, 1));
+    expect(ForkTheme.prefs.accent, 'marigold');
+  });
+
+  test('every Style is distinct and names a known type and background', () {
+    expect(forkStyles.map((st) => st.name).toSet().length, forkStyles.length);
+    expect(forkStyles.map((st) => st.sample).toSet().length, forkStyles.length);
+    for (final st in forkStyles) {
+      if (st.type != null) expect(forkTypeById, contains(st.type));
+      expect(boBackgroundIds, contains(st.template.background));
+      if (st.absorbBackground != null) expect(absorbOnlyBackgrounds[st.absorbBackground], st.template.background);
+      // No Style is also a colour theme.
+      expect(boThemeTemplates.where((t) => t.matches(st.template.applyTo(BoThemePrefs.defaults))), isEmpty);
+    }
+  });
+
+  test('a saved theme keeps its type and tint', () {
+    const gold = Color(0xFFE5C275);
+    final t = ForkSavedTheme.of('Mono', const ForkThemeState(prefs: BoThemePrefs.defaults, type: 'mono', tint: gold));
+    final back = ForkSavedTheme.fromJson(t.toJson());
+    expect(back?.type, 'mono');
+    expect(back?.tint, gold);
+    expect(ForkSavedTheme.fromJson({...t.toJson(), 'type': 'comic-sans'})?.type, isNull);
+  });
+
+  test('a Style\'s tint keeps through a slider and a restart, and an accent pick ends it', () async {
+    SharedPreferences.setMockInitialValues({});
+    ForkTheme.resetForTest();
+    final bookOrbit = forkStyles.first;
+    ForkTheme.applyStyle(bookOrbit);
+    ForkTheme.update((p) => p.copyWith(brightness: 60), reveal: false);
+    expect(ForkTheme.notifier.value.tint, bookOrbit.tint);
+    await ForkTheme.pendingSaves;
+    await ForkTheme.load();
+    expect(ForkTheme.notifier.value.tint, bookOrbit.tint);
+    ForkTheme.setAccent('marigold');
+    expect(ForkTheme.notifier.value.tint, isNull);
+    // So does any change of accent.
+    ForkTheme.applyStyle(bookOrbit);
+    ForkTheme.update((p) => p.copyWith(accent: 'lime'));
+    expect(ForkTheme.notifier.value.tint, isNull);
+  });
+
+  testWidgets('the Themes sheet shows the Styles', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    ForkTheme.resetForTest();
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkThemeScreen())));
+    expect(find.text('Absorb'), findsWidgets);
+    for (final st in forkStyles) {
+      expect(find.text(st.name, skipOffstage: false), findsWidgets);
+    }
+    final blueprint = find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.label?.startsWith('Blueprint style') ?? false),
+    );
+    await tester.ensureVisible(blueprint);
+    await tester.pumpAndSettle();
+    await tester.tap(blueprint);
+    await tester.pumpAndSettle();
+    expect(ForkTheme.notifier.value.style?.name, 'Blueprint');
     expect(tester.takeException(), isNull);
   });
 
@@ -442,10 +545,13 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ForkThemeScreen())));
     for (final t in boThemeTemplates) {
-      expect(find.text(t.name), findsWidgets);
+      expect(find.text(t.name, skipOffstage: false), findsWidgets);
     }
-    expect(find.text('Custom'), findsWidgets);
-    await tester.tap(find.byIcon(Icons.tune_rounded));
+    expect(find.text('Custom', skipOffstage: false), findsWidgets);
+    final customTile = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Custom theme');
+    await tester.ensureVisible(customTile);
+    await tester.pumpAndSettle();
+    await tester.tap(customTile);
     await tester.pumpAndSettle();
     expect(find.byType(ForkCustomThemeScreen), findsOneWidget);
     expect(tester.takeException(), isNull);

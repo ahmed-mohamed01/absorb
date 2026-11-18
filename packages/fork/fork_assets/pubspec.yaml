@@ -35,5 +35,24 @@ flutter:
           weight: 500
         - asset: fonts/Fraunces-SemiBold.ttf
           weight: 600
+        - asset: fonts/Fraunces-SemiBoldItalic.ttf
+          weight: 600
+          style: italic
         - asset: fonts/Fraunces-Bold.ttf
           weight: 700
+    - family: JetBrains Mono
+      fonts:
+        - asset: fonts/JetBrainsMono-SemiBold.ttf
+          weight: 600
+    - family: Libre Baskerville
+      fonts:
+        - asset: fonts/LibreBaskerville-Bold.ttf
+          weight: 700
+    - family: Space Grotesk
+      fonts:
+        - asset: fonts/SpaceGrotesk-SemiBold.ttf
+          weight: 600
+    - family: Oswald
+      fonts:
+        - asset: fonts/Oswald-SemiBold.ttf
+          weight: 600

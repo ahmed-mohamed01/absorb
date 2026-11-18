@@ -148,13 +148,22 @@ Color _hue(BoPalette pal, double dh, double alpha) =>
 
 /// A radial gradient on an ellipse of radii [rx], [ry] at [center], with the
 /// colours spread from the centre to [stop] of the radius.
-void _ellipse(Canvas canvas, Size size, Offset center, double rx, double ry, List<Color> colors, {double stop = 1}) {
+void _ellipse(
+  Canvas canvas,
+  Size size,
+  Offset center,
+  double rx,
+  double ry,
+  List<Color> colors, {
+  double stop = 1,
+  List<double>? stops,
+}) {
   if (rx <= 0 || ry <= 0) return;
   final m = Matrix4.identity()
     ..translateByDouble(center.dx, center.dy, 0, 1)
     ..scaleByDouble(1, ry / rx, 1, 1)
     ..translateByDouble(-center.dx, -center.dy, 0, 1);
-  final shader = ui.Gradient.radial(center, rx, colors, [0, stop], TileMode.clamp, m.storage);
+  final shader = ui.Gradient.radial(center, rx, colors, stops ?? [0, stop], TileMode.clamp, m.storage);
   canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
 }
 
@@ -264,6 +273,29 @@ void _paintPattern(Canvas canvas, Size size, String id, BoPalette pal, {double k
           canvas.drawCircle(center, r, ring);
         }
       }
+    case 'orbit':
+      // Absorb's own: a planet's rim lit in the accent, an orbit ring off
+      // the top right with a moon on it, and a fainter inner ring.
+      final rim = Offset(w * 0.78, -w * 0.38);
+      final rimR = w * 1.05;
+      _ellipse(
+        canvas,
+        size,
+        rim,
+        rimR * 1.04,
+        rimR * 1.04,
+        [_mix(p, 0), _mix(p, 0), _mix(p, 9 * k), _mix(p, 0)],
+        stops: const [0, 0.7, 0.955, 1],
+      );
+      final ring = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1;
+      final orbit = Offset(w * 0.92, w * 0.12);
+      final r = w * 0.42;
+      canvas.drawCircle(orbit, r, ring..color = _mix(p, 16 * k));
+      canvas.drawCircle(orbit, r * 0.68, ring..color = _mix(p, 8 * k));
+      // The moon, on the ring's far left near the top, above any card.
+      canvas.drawCircle(orbit + Offset(-r * 0.97, -r * 0.24), 2.5, fill..color = _mix(p, 55 * k));
     case 'perforated':
       fill.color = _mix(p, (8) * k);
       _tiled(canvas, size, 12, 12, (c) => c.drawCircle(const Offset(6, 6), 1.5, fill));
@@ -314,10 +346,40 @@ void _paintPattern(Canvas canvas, Size size, String id, BoPalette pal, {double k
 // Nostalgia's glow texture: a 4 x 4 tile of squares, each at its own opacity
 // (styles/nostalgia.css), black in light mode and white in dark.
 const _lightSquares = [
-  0.044, 0.058, 0.042, 0.035, 0.059, 0.02, 0.054, 0.03, 0.024, 0.023, 0.031, 0.052, 0.026, 0.042, 0.045, 0.034, //
+  0.044,
+  0.058,
+  0.042,
+  0.035,
+  0.059,
+  0.02,
+  0.054,
+  0.03,
+  0.024,
+  0.023,
+  0.031,
+  0.052,
+  0.026,
+  0.042,
+  0.045,
+  0.034, //
 ];
 const _darkSquares = [
-  0.056, 0.042, 0.082, 0.036, 0.073, 0.059, 0.035, 0.071, 0.033, 0.065, 0.036, 0.037, 0.064, 0.096, 0.04, 0.048, //
+  0.056,
+  0.042,
+  0.082,
+  0.036,
+  0.073,
+  0.059,
+  0.035,
+  0.071,
+  0.033,
+  0.065,
+  0.036,
+  0.037,
+  0.064,
+  0.096,
+  0.04,
+  0.048, //
 ];
 
 /// The squares under the glow, faded out by an ellipse 62% of the width

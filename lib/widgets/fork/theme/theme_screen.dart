@@ -3,6 +3,7 @@
 // apply at once and go to the account's BookOrbit theme (theme_store.dart).
 // New text is plain constants (FORK_NOTES rule 4). See FORK_NOTES.md.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -10,6 +11,7 @@ import '../../../main.dart' show flatNotifier;
 import '../../../services/fork/haptics.dart';
 import '../../../services/fork/theme/bo_palette.dart';
 import '../../../services/fork/theme/bo_theme.dart';
+import '../../../services/fork/theme/fork_styles.dart';
 import '../../../services/fork/theme/theme_store.dart';
 import '../shelf_sheet_frame.dart';
 import 'backdrop.dart';
@@ -40,17 +42,23 @@ class ForkThemeScreen extends StatelessWidget {
           children: [
             const _SyncCard(),
             _Section(
-              'Theme',
-              trailing: s.absorbLook ? 'Absorb' : current?.name ?? worn?.name ?? 'Custom',
+              'Styles',
+              trailing: s.absorbLook ? 'Absorb' : s.style?.name ?? current?.name ?? worn?.name ?? 'Custom',
+              // Two lines kept for every note, so picking a theme never moves the grid.
+              noteLines: 2,
               note: s.absorbLook
-                  ? 'Absorb\'s own look. Set its colour under Color source in Appearance.'
-                  : current?.description ??
-                        (worn != null ? 'Saved on this device.' : 'Your own accent, surface and background.'),
+                  ? 'Absorb\'s own look. Its colour is set in Appearance.'
+                  : s.style?.description ??
+                        current?.description ??
+                        (worn != null ? 'Saved on this device.' : 'Your own accent, surface, background and type.'),
+              child: _StyleGrid(state: s, custom: !s.absorbLook && s.style == null && current == null && worn == null),
+            ),
+            _Section(
+              'Colour themes',
+              note: 'Colour and background only. Headings go back to the style\'s own font.',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _AbsorbTile(selected: s.absorbLook),
-                  const SizedBox(height: 12),
                   _ThemeGrid(state: s, saved: ForkTheme.saved.value, worn: worn),
                   if (ForkTheme.saved.value.isNotEmpty) ...[
                     const SizedBox(height: 10),
@@ -127,7 +135,7 @@ class ForkCustomThemeScreen extends StatelessWidget {
         _Section(
           'Style',
           note: s.prefs.isNostalgia
-              ? 'Plain grounds, the phone\'s own font and a soft glow.'
+              ? 'Plain grounds and a soft glow.'
               : 'Accent-tinted surfaces, BookOrbit\'s fonts and a background pattern.',
           child: _Segments<String>(
             value: s.prefs.style,
@@ -136,8 +144,14 @@ class ForkCustomThemeScreen extends StatelessWidget {
           ),
         ),
         _Section(
+          'Type',
+          trailing: s.wornType?.label ?? 'Phone font',
+          note: 'The heading font. Text stays in Inter. Kept on this device: BookOrbit has no font setting.',
+          child: _Types(state: s),
+        ),
+        _Section(
           'Accent',
-          trailing: s.fromCover ? 'From cover' : s.prefs.accentPreset.label,
+          trailing: s.fromCover ? 'From cover' : s.tint != null ? 'Style\'s own' : s.prefs.accentPreset.label,
           child: _Accents(state: s),
         ),
         if (s.prefs.isNostalgia)
@@ -150,7 +164,9 @@ class ForkCustomThemeScreen extends StatelessWidget {
           _Section(
             'Background',
             trailing: boLabel(s.pickedBackground),
-            note: s.pickedBackground == 'topo' ? 'Topo only shows in Absorb. BookOrbit shows Vinyl.' : null,
+            note: absorbOnlyBackgrounds.containsKey(s.pickedBackground)
+                ? '${boLabel(s.pickedBackground)} only shows in Absorb. BookOrbit shows Vinyl.'
+                : null,
             child: _Backgrounds(state: s),
           ),
           _Section(
@@ -255,7 +271,11 @@ class _Section extends StatelessWidget {
   final String? trailing;
   final String? note;
   final Widget child;
-  const _Section(this.title, {required this.child, this.trailing, this.note});
+
+  /// Lines kept for [note] whatever its length, so a changing note never
+  /// moves what is below it.
+  final int? noteLines;
+  const _Section(this.title, {required this.child, this.trailing, this.note, this.noteLines});
 
   @override
   Widget build(BuildContext context) {
@@ -283,7 +303,20 @@ class _Section extends StatelessWidget {
           ),
           if (note != null) ...[
             const SizedBox(height: 4),
-            Text(note!, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            if (noteLines case final lines?)
+              SizedBox(
+                height: MediaQuery.textScalerOf(
+                  context,
+                ).scale(lines * (tt.bodySmall?.fontSize ?? 12) * (tt.bodySmall?.height ?? 1.33)),
+                child: Text(
+                  note!,
+                  maxLines: lines,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              )
+            else
+              Text(note!, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ],
           const SizedBox(height: 10),
           child,
@@ -439,6 +472,7 @@ class _Pick extends StatelessWidget {
   final VoidCallback onTap;
   final Widget child;
   final String semantics;
+  final String? hint;
   final VoidCallback? onLongPress;
 
   /// Room around the tile that still takes taps (small swatches).
@@ -448,6 +482,7 @@ class _Pick extends StatelessWidget {
     required this.onTap,
     required this.child,
     required this.semantics,
+    this.hint,
     this.onLongPress,
     this.hitPadding = 0,
   });
@@ -465,6 +500,7 @@ class _Pick extends StatelessWidget {
       button: true,
       selected: selected,
       label: semantics,
+      hint: hint,
       onTap: _tap,
       onLongPress: onLongPress,
       onLongPressHint: onLongPress == null ? null : 'rename or delete',
@@ -472,15 +508,21 @@ class _Pick extends StatelessWidget {
       child: Stack(
         fit: StackFit.passthrough,
         children: [
+          // The ring is drawn over the tile's edge, so tiles line up with the
+          // page's other content; the label says it all, so the tile's own text
+          // isn't read twice.
           Padding(
             padding: EdgeInsets.all(hitPadding),
-            child: Container(
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(r + 2),
-                border: Border.all(color: selected ? cs.primary : Colors.transparent, width: 2),
+            child: ExcludeSemantics(
+              child: Container(
+                foregroundDecoration: selected
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(r),
+                        border: Border.all(color: cs.primary, width: 2),
+                      )
+                    : null,
+                child: ClipRRect(borderRadius: BorderRadius.circular(r), child: child),
               ),
-              child: ClipRRect(borderRadius: BorderRadius.circular(r), child: child),
             ),
           ),
           // Over the preview, so the press shows on it; the whole cell takes taps.
@@ -488,7 +530,7 @@ class _Pick extends StatelessWidget {
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
-                borderRadius: BorderRadius.circular(r + 2),
+                borderRadius: BorderRadius.circular(r),
                 excludeFromSemantics: true,
                 onTap: _tap,
                 onLongPress: onLongPress,
@@ -501,84 +543,302 @@ class _Pick extends StatelessWidget {
   }
 }
 
-/// The Absorb theme: upstream Absorb's own look, drawn in its own colours.
-class _AbsorbTile extends StatelessWidget {
-  final bool selected;
-  const _AbsorbTile({required this.selected});
+/// Lays [tiles] out [cols] to a row. Tiles in a grid share one height.
+Widget _rows(List<Widget> tiles, {required int cols, double gap = 10}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    for (var i = 0; i < tiles.length; i += cols)
+      Padding(
+        padding: EdgeInsets.only(top: i == 0 ? 0 : gap),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var j = i; j < i + cols; j++) ...[
+              if (j > i) SizedBox(width: gap),
+              Expanded(child: j < tiles.length ? tiles[j] : const SizedBox.shrink()),
+            ],
+          ],
+        ),
+      ),
+  ],
+);
+
+/// The colours a tile is drawn in: its theme's, not the page's.
+class _Look {
+  final Color card, edge, fg, muted, accent, onAccent;
+  const _Look({
+    required this.card,
+    required this.edge,
+    required this.fg,
+    required this.muted,
+    required this.accent,
+    required this.onAccent,
+  });
+
+  _Look.of(BoPalette p)
+    : card = p.card,
+      edge = p.edge,
+      fg = p.foreground,
+      muted = p.mutedForeground,
+      accent = p.primary,
+      onAccent = p.onPrimary;
+
+  _Look.scheme(ColorScheme cs)
+    : card = cs.surfaceContainerHigh,
+      edge = cs.outlineVariant,
+      fg = cs.onSurface,
+      muted = cs.onSurfaceVariant,
+      accent = cs.primary,
+      onAccent = cs.onPrimary;
+}
+
+/// A tiny now-playing card: cover, title and author, progress and play.
+class _MiniPlayer extends StatelessWidget {
+  final _Look look;
+  const _MiniPlayer(this.look);
 
   @override
   Widget build(BuildContext context) {
-    final b = _brightness(context);
-    final cs = ForkTheme.upstreamScheme(b) ?? Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final dark = b == Brightness.dark;
-    return _Pick(
-      selected: selected,
-      semantics: 'Absorb theme',
-      onTap: ForkTheme.useAbsorbLook,
-      child: SizedBox(
-        height: 64,
-        child: DecoratedBox(
-          // Upstream's glow: the app colour fading down into the ground.
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color.alphaBlend(cs.primary.withValues(alpha: dark ? 0.32 : 0.22), cs.surface),
-                cs.surface,
+    Widget line(double height, double width, Color color) => FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: width,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(1)),
+      ),
+    );
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: look.card,
+        border: Border.all(color: look.edge),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 18,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(2),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [look.accent, Color.lerp(look.accent, look.card, 0.7)!],
+              ),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                line(4, 0.8, look.fg.withValues(alpha: 0.85)),
+                const SizedBox(height: 3),
+                line(3, 0.5, look.muted.withValues(alpha: 0.7)),
+                const SizedBox(height: 4),
+                Stack(children: [line(3, 1, look.edge), line(3, 0.62, look.accent)]),
               ],
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
+          const SizedBox(width: 7),
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(5)),
+            child: Icon(Icons.play_arrow_rounded, size: 16, color: look.onAccent),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A Style's tile: its backdrop with a heading in its type and a now-playing
+/// card, over its name, all in its own colours.
+class _StyleTile extends StatelessWidget {
+  final String name;
+  final String detail;
+  final String description;
+  final String sample;
+
+  /// The heading face, or null for the platform's own (the Absorb tile).
+  final ForkType? type;
+  final _Look look;
+  final Decoration backdrop;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _StyleTile({
+    required this.name,
+    required this.detail,
+    required this.description,
+    required this.sample,
+    required this.type,
+    required this.look,
+    required this.backdrop,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final dark = look.card.computeLuminance() < 0.2;
+    final platformFont = Typography.material2021(platform: Theme.of(context).platform).black.titleMedium?.fontFamily;
+    return _Pick(
+      selected: selected,
+      semantics: '$name style, $description',
+      onTap: onTap,
+      child: ColoredBox(
+        color: look.card,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 108,
+              child: DecoratedBox(
+                decoration: backdrop,
+                child: Padding(
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(4)),
-                  alignment: Alignment.bottomLeft,
-                  child: Container(
-                    height: 8,
-                    width: 18,
-                    decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(2)),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        'Absorb',
-                        style: tt.labelLarge?.copyWith(
-                          color: cs.onSurface,
-                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      Padding(
+                        padding: const EdgeInsets.only(left: 2, top: 2),
+                        // A picture of the style, so it keeps its size.
+                        child: Text(
+                          sample,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textScaler: TextScaler.noScaling,
+                          style: TextStyle(
+                            fontFamily: type?.heading ?? platformFont,
+                            fontWeight: type?.weight ?? FontWeight.w600,
+                            fontStyle: type?.style,
+                            fontSize: 15,
+                            height: 1.25,
+                            // Accent headings only on dark grounds: the light
+                            // accents are too pale to read as text.
+                            color: type != null && dark ? look.accent : look.fg,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Absorb\'s own colours, glow and type',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                      ),
+                      const Spacer(),
+                      _MiniPlayer(look),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 8, 9),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.labelLarge?.copyWith(color: look.fg, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          detail,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.labelSmall?.copyWith(color: look.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (selected)
+                    Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(5)),
+                      child: Icon(Icons.check_rounded, size: 15, color: look.onAccent),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// The eight themes, the saved ones and Custom, three to a row.
+/// The Absorb theme first, then the Styles, two to a row, and Custom last.
+class _StyleGrid extends StatelessWidget {
+  final ForkThemeState state;
+
+  /// Whether Custom is worn, which marks its tile.
+  final bool custom;
+  const _StyleGrid({required this.state, required this.custom});
+
+  @override
+  Widget build(BuildContext context) {
+    final b = _brightness(context);
+    final flat = flatNotifier.value;
+    final worn = state.style;
+    final upstream = ForkTheme.upstreamScheme(b) ?? Theme.of(context).colorScheme;
+    return _rows(cols: 2, [
+      // Upstream's own look: its app colour fading down into the ground.
+      _StyleTile(
+        name: 'Absorb',
+        detail: 'Default',
+        description: 'Absorb\'s own look',
+        sample: 'Good evening',
+        type: null,
+        look: _Look.scheme(upstream),
+        backdrop: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color.alphaBlend(
+                upstream.primary.withValues(alpha: b == Brightness.dark ? 0.32 : 0.22),
+                upstream.surface,
+              ),
+              upstream.surface,
+            ],
+          ),
+        ),
+        selected: state.absorbLook,
+        onTap: ForkTheme.useAbsorbLook,
+      ),
+      for (final st in forkStyles)
+        Builder(
+          builder: (context) {
+            final prefs = st.template.applyTo(state.prefs);
+            final pal = BoPalette.resolve(prefs, b, flat: flat, coverAccent: st.tint);
+            final type = forkTypeById[st.type] ?? forkTypes.first;
+            final pattern = st.absorbBackground ?? st.template.background;
+            return _StyleTile(
+              name: st.name,
+              detail: type.label,
+              description: st.description,
+              sample: st.sample,
+              type: type,
+              look: _Look.of(pal),
+              // Drawn stronger, so faint patterns still read at tile size.
+              backdrop: ForkBackdropDecoration(palette: pal, prefs: prefs, pattern: pattern, strength: 2),
+              selected: identical(worn, st),
+              onTap: () => ForkTheme.applyStyle(st),
+            );
+          },
+        ),
+      _CustomTile(selected: custom),
+    ]);
+  }
+}
+
+/// The colour themes and the saved ones, four to a row: a swatch of each
+/// theme's ground and accent over its name.
 class _ThemeGrid extends StatelessWidget {
   final ForkThemeState state;
   final List<ForkSavedTheme> saved;
@@ -590,102 +850,250 @@ class _ThemeGrid extends StatelessWidget {
     final b = _brightness(context);
     final flat = flatNotifier.value;
     final current = state.template;
-    final custom = ForkTheme.paletteFor(b);
+    final tt = Theme.of(context).textTheme;
     Widget tile(
       String name,
-      Widget preview, {
+      BoThemePrefs prefs, {
+      String? pattern,
+      Color? tint,
       required bool selected,
       required VoidCallback onTap,
       VoidCallback? onLongPress,
-    }) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _Pick(
-          selected: selected,
-          semantics: '$name theme',
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: SizedBox(height: 84, child: preview),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(
-            context,
-          ).textTheme.labelLarge?.copyWith(fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
-        ),
-      ],
-    );
-    // The tile is the 84 px preview in its 4 px ring, a gap and one label line,
-    // sized from the text scale so large text never clips it.
-    final label = MediaQuery.textScalerOf(context).scale(20);
-    return GridView(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 10,
-        mainAxisExtent: 84 + 8 + 6 + label + 2,
-      ),
-      children: [
-        for (final t in boThemeTemplates)
-          Builder(
-            builder: (context) {
-              final prefs = t.applyTo(state.prefs);
-              return tile(
-                t.name,
-                _MiniScreen(
-                  palette: BoPalette.resolve(prefs, b, flat: flat),
-                  prefs: prefs,
+    }) {
+      final pal = BoPalette.resolve(prefs, b, coverAccent: tint, flat: flat);
+      return _Pick(
+        selected: selected,
+        semantics: '$name theme',
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: ColoredBox(
+          color: pal.card,
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 40,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: DecoratedBox(
+                      decoration: ForkBackdropDecoration(palette: pal, prefs: prefs, pattern: pattern),
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: Container(
+                          margin: const EdgeInsets.all(5),
+                          width: 22,
+                          height: 6,
+                          decoration: BoxDecoration(color: pal.primary, borderRadius: BorderRadius.circular(1)),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-                selected: current == t,
-                onTap: () => ForkTheme.applyTemplate(t),
-              );
-            },
-          ),
-        for (final t in saved)
-          Builder(
-            builder: (context) {
-              final worn = t.stateWith(state.prefs);
-              return tile(
-                t.name,
-                _MiniScreen(
-                  palette: BoPalette.resolve(worn.prefs, b, flat: flat),
-                  prefs: worn.prefs,
-                  pattern: worn.background,
+                const SizedBox(height: 5),
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.labelSmall?.copyWith(
+                    color: pal.foreground,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
-                selected: identical(t, this.worn),
-                onTap: () => ForkTheme.applySaved(t),
-                onLongPress: () => _savedActions(context, t),
-              );
-            },
+              ],
+            ),
           ),
-        tile(
-          'Custom',
-          Stack(
-            fit: StackFit.expand,
-            children: [
-              _MiniScreen(palette: custom, prefs: state.prefs, pattern: state.background),
-              Align(
-                alignment: Alignment.topRight,
-                child: Container(
-                  margin: const EdgeInsets.all(6),
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(color: custom.primary, borderRadius: BorderRadius.circular(4)),
-                  child: Icon(Icons.tune_rounded, size: 14, color: custom.onPrimary),
+        ),
+      );
+    }
+
+    // Three to a row once large text would cut the names short.
+    final cols = MediaQuery.textScalerOf(context).scale(1) > 1.15 ? 3 : 4;
+    return _rows(cols: cols, gap: 8, [
+      for (final t in boThemeTemplates)
+        tile(t.name, t.applyTo(state.prefs), selected: current == t, onTap: () => ForkTheme.applyTemplate(t)),
+      for (final t in saved)
+        Builder(
+          builder: (context) {
+            final worn = t.stateWith(state.prefs);
+            return tile(
+              t.name,
+              worn.prefs,
+              pattern: worn.background,
+              tint: worn.tint,
+              selected: identical(t, this.worn),
+              onTap: () => ForkTheme.applySaved(t),
+              onLongPress: () => _savedActions(context, t),
+            );
+          },
+        ),
+    ]);
+  }
+}
+
+/// Opens Custom, as the Styles grid's last cell: a dashed outline round a
+/// paint wheel, so it reads as "make your own" and not as one more style.
+class _CustomTile extends StatelessWidget {
+  final bool selected;
+  const _CustomTile({required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final r = _controlRadius();
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 108,
+          child: Center(
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(r),
+                gradient: const SweepGradient(
+                  colors: [
+                    Color(0xFFE8C27A),
+                    Color(0xFFFF8A65),
+                    Color(0xFFF06292),
+                    Color(0xFF7986CB),
+                    Color(0xFF4DD0E1),
+                    Color(0xFF9CCC65),
+                    Color(0xFFE8C27A),
+                  ],
                 ),
               ),
+              child: const Icon(Icons.brush_rounded, size: 24, color: Color(0xDD000000)),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 8, 9),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Custom',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Make your own',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected)
+                Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(5)),
+                  child: Icon(Icons.check_rounded, size: 15, color: cs.onPrimary),
+                )
+              else
+                Icon(Icons.chevron_right_rounded, size: 20, color: cs.primary),
             ],
           ),
-          selected: current == null && worn == null && !state.absorbLook,
-          onTap: () => ForkCustomThemeScreen.show(context),
         ),
       ],
     );
+    return _Pick(
+      selected: selected,
+      semantics: 'Custom theme',
+      hint: 'opens the custom theme editor',
+      onTap: () => ForkCustomThemeScreen.show(context),
+      // Worn, the ring takes the dashed outline's place.
+      child: selected
+          ? body
+          : CustomPaint(
+              painter: _DashedOutline(color: cs.outline, radius: r),
+              child: body,
+            ),
+    );
+  }
+}
+
+class _DashedOutline extends CustomPainter {
+  final Color color;
+  final double radius;
+  const _DashedOutline({required this.color, required this.radius});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final outline = Path()
+      ..addRRect(RRect.fromRectAndRadius((Offset.zero & size).deflate(0.75), Radius.circular(radius)));
+    for (final m in outline.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 10) {
+        canvas.drawPath(m.extractPath(d, math.min(d + 6, m.length)), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedOutline old) => old.color != color || old.radius != radius;
+}
+
+/// The Custom sheet's heading fonts: the style's own, then each pairing.
+class _Types extends StatelessWidget {
+  final ForkThemeState state;
+  const _Types({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    // Nostalgia's own is the phone's font, not the app's Inter.
+    final phoneFont = Typography.material2021(platform: Theme.of(context).platform).black.titleMedium?.fontFamily;
+    Widget tile(String? id, String label, ForkType? face) => _Pick(
+      selected: state.type == id,
+      semantics: '$label type',
+      onTap: () => ForkTheme.setType(id),
+      child: Container(
+        color: cs.surfaceContainerHigh,
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        child: Column(
+          children: [
+            Text(
+              'Aa',
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
+                fontFamily: face?.heading ?? phoneFont,
+                fontWeight: face?.weight ?? FontWeight.w600,
+                fontStyle: face?.style,
+                fontSize: 22,
+                color: cs.onSurface,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+    return _rows(cols: 4, gap: 8, [
+      tile(null, 'Style\'s own', forkOwnType(state.prefs)),
+      for (final t in forkTypes) tile(t.id, t.label, t),
+    ]);
   }
 }
 
@@ -798,9 +1206,12 @@ class _SaveTheme extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final template = state.template;
+    final style = state.style;
     final saved = ForkTheme.wornSaved;
     final String? already = state.absorbLook
         ? 'Pick a colour or style above first.'
+        : style != null
+        ? 'This is the ${style.name} style.'
         : template != null
         ? 'This is the ${template.name} theme.'
         : saved != null
@@ -825,76 +1236,6 @@ class _SaveTheme extends StatelessWidget {
                   );
                   if (name != null) ForkTheme.saveCurrent(name);
                 },
-        ),
-      ),
-    );
-  }
-}
-
-/// A small window in a theme: its background, a card and the accent.
-class _MiniScreen extends StatelessWidget {
-  final BoPalette palette;
-  final BoThemePrefs prefs;
-  final String? pattern;
-  const _MiniScreen({required this.palette, required this.prefs, this.pattern});
-
-  @override
-  Widget build(BuildContext context) {
-    // The card sits low so the background pattern and glow show above it.
-    return DecoratedBox(
-      decoration: ForkBackdropDecoration(palette: palette, prefs: prefs, pattern: pattern),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              height: 6,
-              width: 34,
-              decoration: BoxDecoration(color: palette.foreground, borderRadius: BorderRadius.circular(1)),
-            ),
-            const Spacer(),
-            SizedBox(
-              height: 40,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: palette.card,
-                  border: Border(
-                    top: BorderSide(color: palette.edge),
-                    left: BorderSide(color: palette.edge),
-                    right: BorderSide(color: palette.edge),
-                  ),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                ),
-                padding: const EdgeInsets.all(7),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(color: palette.raised, borderRadius: BorderRadius.circular(2)),
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(height: 4, width: 44, color: palette.mutedForeground.withValues(alpha: 0.6)),
-                          const SizedBox(height: 7),
-                          Container(
-                            height: 9,
-                            width: 30,
-                            decoration: BoxDecoration(color: palette.primary, borderRadius: BorderRadius.circular(2)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -935,7 +1276,7 @@ class _Accents extends StatelessWidget {
             return _Fold(
               total: boAccentPickerOrder.length,
               folded: cols * 5, // the 31 vivid colours, then the first pastels
-              selected: state.fromCover ? 0 : boAccentPickerOrder.indexWhere((a) => a.id == state.prefs.accent),
+              selected: state.fromCover || state.tint != null ? 0 : boAccentPickerOrder.indexWhere((a) => a.id == state.prefs.accent),
               builder: (shown) => Wrap(
                 children: [
                   for (final a in boAccentPickerOrder.take(shown))
@@ -943,7 +1284,7 @@ class _Accents extends StatelessWidget {
                       dimension: cell,
                       child: Builder(
                         builder: (context) {
-                          final picked = !state.fromCover && state.prefs.accent == a.id;
+                          final picked = !state.fromCover && state.tint == null && state.prefs.accent == a.id;
                           return _Pick(
                             selected: picked,
                             hitPadding: gap / 2,
