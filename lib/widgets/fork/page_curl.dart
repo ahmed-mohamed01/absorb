@@ -8,6 +8,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:fork_assets/fork_assets.dart';
 
+export 'reader_long_press.dart';
+
 /// Page turns drawn over pictures of the page.
 const kDrawnTurnStyles = ['curl', 'flip', 'ripple'];
 
@@ -318,7 +320,8 @@ class _PageCurlLayerState extends State<PageCurlLayer> with TickerProviderStateM
     final (corner, pulled) = _pose(finger);
     final roll = _Shaders.curl;
     if (roll != null) {
-      return _RollPainter(_roll ??= roll.fragmentShader(), page, top, _under, _blank.value, corner, pulled);
+      return _RollPainter(_roll ??= roll.fragmentShader(), page, top, _under, _blank.value, corner, pulled,
+          rightToLeft: widget.rightToLeft);
     }
     return _CurlPainter(
       page: page,
@@ -556,8 +559,16 @@ class _CurlPainter extends CustomPainter {
 
 /// Curl: a shader rolls the page over a cylinder, its [corner] drawn to
 /// [pulled].
+/// The roll's [axis] and [normal], worked out as if the book bound on the
+/// left, for a page [width] wide. A book bound on the right mirrors them
+/// across the page; the shader then reads each picture at its real place, so
+/// the print keeps its orientation and shows reversed only on the page's back.
+(Offset, Offset) forkFoldFacing(Offset axis, Offset normal, double width, {required bool rightToLeft}) =>
+    rightToLeft ? (Offset(width - axis.dx, axis.dy), Offset(-normal.dx, normal.dy)) : (axis, normal);
+
 class _RollPainter extends CustomPainter {
-  _RollPainter(this.shader, this.page, this.top, this.under, this.blank, this.corner, this.pulled);
+  _RollPainter(this.shader, this.page, this.top, this.under, this.blank, this.corner, this.pulled,
+      {this.rightToLeft = false});
 
   final ui.FragmentShader shader;
   final _Page page;
@@ -566,6 +577,10 @@ class _RollPainter extends CustomPainter {
   final double blank;
   final Offset corner;
   final Offset pulled;
+
+  /// The book binds on the right: the fold is mirrored across the page,
+  /// while the pictures keep their own orientation.
+  final bool rightToLeft;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -587,7 +602,7 @@ class _RollPainter extends CustomPainter {
     // size as the corner comes away. The axis sits where the corner, carried
     // round the roll and laid back flat, comes to rest under the finger.
     final radius = min(size.width * 0.1, length / pi);
-    final axis = corner - n * ((length + pi * radius) / 2);
+    final (axis, normal) = forkFoldFacing(corner - n * ((length + pi * radius) / 2), n, size.width, rightToLeft: rightToLeft);
     final rect = page.pictureRect(area);
     final c = page.color;
     final dark = c.computeLuminance() < 0.25;
@@ -596,7 +611,7 @@ class _RollPainter extends CustomPainter {
       rect.left, rect.top, rect.right, rect.bottom,
       c.r, c.g, c.b, 1.0,
       axis.dx, axis.dy,
-      n.dx, n.dy,
+      normal.dx, normal.dy,
       radius,
       under != null ? 1.0 : 0.0,
       dark ? 1.0 : 0.0,

@@ -4,7 +4,9 @@
 import 'unattended_policy.dart';
 import '../player_settings.dart';
 import '../scoped_prefs.dart';
+import 'haptics.dart';
 import 'home_prefs.dart';
+import 'sheet_opening.dart';
 import 'theme/theme_store.dart';
 
 class ForkSettings {
@@ -38,6 +40,9 @@ class ForkSettings {
   /// How long without a touch or a player control counts as away.
   static int unattendedMinutes = forkUnattendedDefaultMinutes;
 
+  /// How stackable sheets open (sheet_opening.dart).
+  static ForkSheetOpening sheetOpening = ForkSheetOpening.slide;
+
   /// Reads the cached values for the signed-in server.
   static Future<void> load() async {
     ownCoverShapes = await ScopedPrefs.getBool(_ownCoverShapesKey) ?? true;
@@ -52,8 +57,13 @@ class ForkSettings {
     unattendedMinutes = forkUnattendedMinuteChoices.reduce(
       (a, b) => (saved - a).abs() <= (saved - b).abs() ? a : b,
     );
+    sheetOpening = parseForkSheetOpening(
+      await ScopedPrefs.getString(forkSheetOpenKey),
+    );
     await ForkTheme.load();
+    await ForkCorners.load();
     await ForkHomePrefs.load();
+    await ForkHaptics.load();
   }
 
   static Future<void> setStillListeningCheck(bool value) async {
@@ -69,6 +79,11 @@ class ForkSettings {
   static Future<void> setUnattendedMinutes(int value) async {
     unattendedMinutes = value;
     await ScopedPrefs.setInt(_unattendedMinutesKey, value);
+  }
+
+  static Future<void> setSheetOpening(ForkSheetOpening value) async {
+    sheetOpening = value;
+    await ScopedPrefs.setString(forkSheetOpenKey, value.name);
   }
 
   static Future<void> setOwnCoverShapes(bool value) async {

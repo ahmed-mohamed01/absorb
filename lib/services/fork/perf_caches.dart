@@ -26,6 +26,10 @@ class InFlightJoin<K> {
     }).ignore();
     return future;
   }
+
+  /// Stops joining requests already in flight, so one started for a signed-out
+  /// account is never handed to the next account asking the same URL.
+  void clear() => _inFlight.clear();
 }
 
 /// A map that forgets its oldest entries past [capacity]; a read moves the
@@ -52,7 +56,11 @@ class BoundedMap<K, V> {
     }
   }
 
+  /// Oldest first; reading through it does not move anything.
+  Iterable<V> get values => _map.values;
+
   void remove(K key) => _map.remove(key);
+  void removeWhere(bool Function(K key, V value) test) => _map.removeWhere(test);
   void clear() => _map.clear();
 }
 

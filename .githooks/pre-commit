@@ -21,6 +21,14 @@ hooks_dir=$(dirname "$0")
 # --- 3. drift table still resolves -------------------------------------------
 if git diff --cached --name-only | grep -qx 'FORK_NOTES.md'; then
   if base=$(git merge-base HEAD upstream/main 2>/dev/null); then
+    # In a merge the staged table describes the merged result, so check it
+    # against the newer upstream base of the two sides (a branch merging in a
+    # synced fork carries rows for upstream code its own HEAD predates).
+    if merge_head=$(git rev-parse -q --verify MERGE_HEAD 2>/dev/null) &&
+       their=$(git merge-base "$merge_head" upstream/main 2>/dev/null) &&
+       git merge-base --is-ancestor "$base" "$their"; then
+      base=$their
+    fi
     if ! python3 "$tools/drift.py" --check --target "$base" >/tmp/fork-drift-check.$$ 2>&1; then
       echo "FORK_NOTES.md 'Copies and bypasses' table has rows that do not resolve:"
       cat /tmp/fork-drift-check.$$; rm -f /tmp/fork-drift-check.$$
@@ -34,7 +42,15 @@ fi
 [ "${FORK_NOTES_SKIP:-}" = "1" ] && exit 0
 
 staged=$(git diff --cached --name-only --diff-filter=ACMRD)
-changed=$(printf '%s\n' "$staged" \
+candidates=$staged
+if merge_head=$(git rev-parse -q --verify MERGE_HEAD 2>/dev/null); then
+  # A file staged exactly as the merged-in side has it was recorded (or
+  # skipped, for upstream) where that side was committed. Only files that
+  # differ from both sides are this commit's own changes.
+  theirs=$(git diff --cached --name-only "$merge_head")
+  candidates=$(grep -xF -f <(printf '%s\n' "$theirs") <<< "$staged")
+fi
+changed=$(printf '%s\n' "$candidates" \
   | grep -E '^(lib/|android/|ios/|packages/|pubspec\.yaml$|\.githooks/|scripts/fork/)' \
   | grep -vE '^lib/l10n/app_localizations')
 [ -z "$changed" ] && exit 0

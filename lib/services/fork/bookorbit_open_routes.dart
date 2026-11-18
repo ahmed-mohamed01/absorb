@@ -17,8 +17,11 @@ extension ForkOpenRoutes on BookOrbitApiService {
   static Future<void> _storeWrite = Future<void>.value();
   static final Map<String, ({String book, DateTime from, DateTime to})> _bookWindows = {};
 
-  Future<void> _forkUpdateStatsStore(void Function(Map<String, dynamic>) update) {
+  /// Skipped when [generation] is given and the caches were cleared since
+  /// (sign-out, account switch), so one account's weeks never land in another's.
+  Future<void> _forkUpdateStatsStore(void Function(Map<String, dynamic>) update, {int? generation}) {
     final next = _storeWrite.then((_) async {
+      if (generation != null && generation != _forkCacheGeneration) return;
       final store = await _forkReadStatsStore();
       update(store);
       await ScopedPrefs.setString(_forkStatsStoreKey, jsonEncode(store));
@@ -32,29 +35,6 @@ extension ForkOpenRoutes on BookOrbitApiService {
   /// A book or route that isn't there, or isn't this account's, will stay that
   /// way, unlike a rate limit or an outage.
   static bool _forkStaysRefused(Object e) => e is _BoHttpError && (e.status == 403 || e.status == 404);
-
-  /// Only a server known to lack `reading-progress` takes the older route, which
-  /// a 3.7 server refuses. Empty features mean `/app-info` couldn't be read.
-  Future<bool> _forkHasReadingProgress() async {
-    final features = await _features();
-    return features.isEmpty || features.contains('reading-progress');
-  }
-
-  /// Saves one file's place. [body] is in the shape of the older route.
-  /// [editedAt] is when a place saved late was made; the older route can't take it.
-  Future<void> _forkSaveFileProgress(String fileId, Map<String, dynamic> body, {DateTime? editedAt}) async {
-    if (!await _forkHasReadingProgress()) {
-      await _boPost('/books/files/$fileId/progress', body);
-      return;
-    }
-    await _boPut('/reading-progress', {
-      'writes': [forkProgressWrite(int.parse(fileId), body, editedAt: editedAt)],
-    });
-  }
-
-  Future<void> _forkClearFileProgress(String fileId) async {
-    await _boDelete(await _forkHasReadingProgress() ? '/reading-progress/$fileId' : '/books/files/$fileId/progress');
-  }
 
   /// A read of a book that follows a merge: BookOrbit answers an id merged away
   /// with a 404 naming the book it went into, and that book has its files.
@@ -200,6 +180,18 @@ extension ForkOpenRoutes on BookOrbitApiService {
 
   /// Only changed weeks need rereading; their old totals remain visible meanwhile.
   Future<void> _forkStatsSessionsChanged(Iterable<DateTime> times, {bool allWeeks = false}) async {
+    try {
+      await _forkStatsSessionsMarked(times, allWeeks: allWeeks);
+    } catch (e) {
+      // The session itself is saved; a caller must not report it failed (and
+      // invite a duplicate) over the local stats store. Every kept day is
+      // read again instead.
+      debugPrint('[BookOrbit] Stats: marking changed weeks failed: $e');
+      BookOrbitApiService._recent.removeWhere((k, _) => k.startsWith(_key('activity-day-')));
+    }
+  }
+
+  Future<void> _forkStatsSessionsMarked(Iterable<DateTime> times, {bool allWeeks = false}) async {
     if (allWeeks) {
       // Every day moved: every kept week is out of date.
       BookOrbitApiService._recent.removeWhere((k, _) => k.startsWith(_key('activity-day-')));
@@ -257,6 +249,7 @@ extension ForkOpenRoutes on BookOrbitApiService {
     Duration offset,
     String? zone,
   ) async {
+    final cacheGeneration = _forkCacheGeneration;
     final store = await _forkReadStatsStore();
     final storeZone = 'v$_forkStatsStoreVersion:$zone@${offset.inMinutes}';
     final sameZone = store['zone'] == storeZone;
@@ -301,7 +294,7 @@ extension ForkOpenRoutes on BookOrbitApiService {
     await _forkUpdateStatsStore((latest) {
       latest['zone'] = storeZone;
       latest['weeks'] = kept;
-    });
+    }, generation: cacheGeneration);
     final merged = forkMergeWeeks([
       for (final week in active)
         if (fresh[forkWeekKey(week)] case final split?)

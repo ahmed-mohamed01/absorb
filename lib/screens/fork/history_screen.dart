@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../widgets/fork/mini_player.dart' show ForkOverCard, forkCardRoom;
@@ -12,6 +11,9 @@ import '../../services/fork/history_model.dart';
 import '../../services/fork/open_routes_model.dart';
 import '../../widgets/absorb_page_header.dart';
 import '../../widgets/book_detail_sheet.dart';
+import '../../widgets/fork/load_failed.dart';
+import '../../widgets/fork/segmented.dart';
+import '../../widgets/fork/small_cover.dart';
 import '../../widgets/fork/stats_media_pill.dart';
 import '../reading_log_screen.dart';
 import '../stats_screen.dart';
@@ -26,13 +28,6 @@ BookOrbitApiService? _bookOrbit(BuildContext context) {
   return api is BookOrbitApiService ? api : null;
 }
 
-/// The same provider everywhere, so a cover readied before the screen shows is
-/// the one it draws. No fade: a cover is there or its frame is.
-ImageProvider _coverImage(BookOrbitApiService api, String bookId, double width, {String? slot}) => ResizeImage(
-  CachedNetworkImageProvider(api.getCoverUrl(bookId, width: 200, coverSlot: slot), headers: api.mediaHeaders),
-  width: (width * 3).round(),
-);
-
 /// Waits briefly for the covers a screen opens on. Slow ones keep their frame.
 /// [ebookIds] are drawn with the ebook's own cover.
 Future<void> _readyCovers(
@@ -45,58 +40,29 @@ Future<void> _readyCovers(
 }) async {
   final waits = [
     for (final id in bookIds.toSet().take(limit))
-      if (context.mounted) precacheImage(_coverImage(api, id, width), context, onError: (_, _) {}),
+      if (context.mounted) precacheImage(forkSmallCoverImage(api, id, width), context, onError: (_, _) {}),
     for (final id in ebookIds.toSet().take(10))
-      if (context.mounted) precacheImage(_coverImage(api, id, width, slot: 'ebook'), context, onError: (_, _) {}),
+      if (context.mounted) precacheImage(forkSmallCoverImage(api, id, _kEbookRowWidth, slot: 'ebook'), context, onError: (_, _) {}),
   ];
   await Future.wait(waits).timeout(const Duration(milliseconds: 1500), onTimeout: () => const []);
 }
 
-class _Cover extends StatelessWidget {
-  const _Cover({required this.api, required this.bookId, required this.width, required this.height, this.slot});
-
-  final BookOrbitApiService api;
-  final String? bookId;
-  final double width;
-  final double height;
-
-  /// 'ebook' for the ebook's own cover.
-  final String? slot;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final id = bookId;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        width: width,
-        height: height,
-        color: cs.surfaceContainerHighest,
-        child: id == null
-            ? Icon(Icons.book_rounded, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.4))
-            : Image(
-                image: _coverImage(api, id, width, slot: slot),
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) =>
-                    Icon(Icons.book_rounded, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.4)),
-              ),
-      ),
-    );
-  }
-}
+/// A session row's ebook cover width. `_readyCovers` warms the same size, as
+/// the decoded size is part of the image cache key.
+const _kEbookRowWidth = 31.0;
 
 /// A session row's cover: an ebook's own cover, portrait, centred where a
 /// square audiobook cover goes, so rows keep one height.
 Widget _sessionCover(BookOrbitApiService api, String bookId, bool listening) => listening
-    ? _Cover(api: api, bookId: bookId, width: 44, height: 44)
+    ? ForkSmallCover(api: api, bookId: bookId, width: 44, height: 44)
     : SizedBox(
         width: 44,
         child: Center(
-          child: _Cover(api: api, bookId: bookId, width: 31, height: 44, slot: 'ebook'),
+          child: ForkSmallCover(api: api, bookId: bookId, width: _kEbookRowWidth, height: 44, slot: 'ebook'),
         ),
       );
+
+const _kLoadFailed = "Couldn't load your history.";
 
 String? _bookIdOf(ForkHistoryRead read) => read.bookId == null ? null : '${read.bookId}';
 
@@ -125,68 +91,21 @@ class ForkStatsTabs extends StatelessWidget {
   final VoidCallback? onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    Widget tab(ForkStatsPane pane, IconData icon, String label) {
-      final on = forkStatsPane.value == pane;
-      final color = on ? cs.onSurface : cs.onSurfaceVariant;
-      return Expanded(
-        child: Semantics(
-          selected: on,
-          button: true,
-          child: Material(
-            color: on ? cs.surfaceContainerHighest : Colors.transparent,
-            elevation: on ? 1 : 0,
-            borderRadius: BorderRadius.circular(6),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () {
-                if (on) return;
-                forkStatsPane.value = pane;
-                onChanged?.call();
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(icon, size: 16, color: color),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.labelLarge?.copyWith(color: color, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(color: cs.onSurface.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(8)),
-        child: Row(
-          children: [
-            tab(ForkStatsPane.stats, Icons.insights_rounded, 'Stats'),
-            const SizedBox(width: 3),
-            tab(ForkStatsPane.activity, Icons.calendar_month_rounded, 'Activity'),
-            const SizedBox(width: 3),
-            tab(ForkStatsPane.awards, Icons.emoji_events_rounded, 'Awards'),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: ForkSegmented<ForkStatsPane>(
+      segments: const [
+        ForkSegment(ForkStatsPane.stats, 'Stats', icon: Icons.insights_rounded),
+        ForkSegment(ForkStatsPane.activity, 'Activity', icon: Icons.calendar_month_rounded),
+        ForkSegment(ForkStatsPane.awards, 'Awards', icon: Icons.emoji_events_rounded),
+      ],
+      selected: forkStatsPane.value,
+      onChanged: (pane) {
+        forkStatsPane.value = pane;
+        onChanged?.call();
+      },
+    ),
+  );
 }
 
 /// What Activity shows: one day, a week, a month or a year.
@@ -582,7 +501,10 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
       // Activity is only offered on BookOrbit.
     } else if (_failed) {
       children.add(
-        SizedBox(height: 200, child: _Failed(onRetry: () => unawaited(_select(_day, _mode, refresh: true)))),
+        SizedBox(
+          height: 200,
+          child: ForkLoadFailed(message: _kLoadFailed, onRetry: () => unawaited(_select(_day, _mode, refresh: true))),
+        ),
       );
     } else if (!_has(_mode)) {
       // Everything below the tabs waits for what it shows.
@@ -680,7 +602,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
           for (final read in shown.finished)
             _FinishedRow(
               read: read,
-              cover: _Cover(api: api, bookId: _bookIdOf(read), width: 44, height: 44),
+              cover: ForkSmallCover(api: api, bookId: _bookIdOf(read), width: 44, height: 44),
               onTap: () => _openRead(read),
             ),
         ],
@@ -716,7 +638,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
         _FinishedRow(
           read: read,
           withDate: true,
-          cover: _Cover(api: api, bookId: _bookIdOf(read), width: 44, height: 44),
+          cover: ForkSmallCover(api: api, bookId: _bookIdOf(read), width: 44, height: 44),
           onTap: () => _openRead(read),
         ),
       ];
@@ -739,7 +661,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final read in reads) _Cover(api: api, bookId: _bookIdOf(read), width: 44, height: 44),
+                      for (final read in reads) ForkSmallCover(api: api, bookId: _bookIdOf(read), width: 44, height: 44),
                     ],
                   ),
                 ),
@@ -793,7 +715,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
                     _FinishedRow(
                       read: read,
                       withDate: true,
-                      cover: _Cover(api: api, bookId: _bookIdOf(read), width: 44, height: 44),
+                      cover: ForkSmallCover(api: api, bookId: _bookIdOf(read), width: 44, height: 44),
                       onTap: () => _openRead(
                         read,
                         fromPanel: (
@@ -912,7 +834,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
         for (final book in period.reading)
           _PeriodBookRow(
             book: book,
-            cover: _Cover(api: api, bookId: book.bookId, width: 44, height: 44),
+            cover: ForkSmallCover(api: api, bookId: book.bookId, width: 44, height: 44),
             onTap: () => showBookDetailSheet(context, book.bookId),
           ),
       ],
@@ -944,7 +866,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
       child: InkWell(
         onTap: () => _openRead(read),
         borderRadius: BorderRadius.circular(4),
-        child: _Cover(api: api, bookId: _bookIdOf(read), width: g.size, height: g.size),
+        child: ForkSmallCover(api: api, bookId: _bookIdOf(read), width: g.size, height: g.size),
       ),
     );
     // One list child per row of covers, so a long year builds only what's on screen.
@@ -1089,32 +1011,6 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(10))),
         builder: (sheet) => StatefulBuilder(
           builder: (sheet, setSheet) {
-            final cs = Theme.of(sheet).colorScheme;
-            final tt = Theme.of(sheet).textTheme;
-            Widget segment(int i, String label) => Expanded(
-              child: Semantics(
-                button: true,
-                selected: shown == i,
-                child: GestureDetector(
-                  onTap: () => setSheet(() => shown = i),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: shown == i ? cs.onSurface.withValues(alpha: 0.1) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: tt.labelLarge?.copyWith(
-                        color: shown == i ? cs.onSurface : cs.onSurfaceVariant,
-                        fontWeight: shown == i ? FontWeight.w700 : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
             void apply(VoidCallback change) {
               if (!mounted) return;
               setState(() {
@@ -1156,13 +1052,10 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: cs.onSurface.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(children: [segment(0, 'Year'), segment(1, 'Sort'), segment(2, 'Filter')]),
+                  ForkSegmented<int>(
+                    segments: const [ForkSegment(0, 'Year'), ForkSegment(1, 'Sort'), ForkSegment(2, 'Filter')],
+                    selected: shown,
+                    onChanged: (i) => setSheet(() => shown = i),
                   ),
                   const SizedBox(height: 16),
                   Wrap(spacing: 8, runSpacing: 8, children: chips),
@@ -1907,7 +1800,8 @@ class _DayPanelState extends State<_DayPanel> {
         ),
         Expanded(
           child: _failed
-              ? _Failed(
+              ? ForkLoadFailed(
+                  message: _kLoadFailed,
                   onRetry: () {
                     setState(() => _failed = false);
                     unawaited(_await(_day, _fetch(_day)));
@@ -1922,7 +1816,7 @@ class _DayPanelState extends State<_DayPanel> {
                     for (final read in shown.finished)
                       _FinishedRow(
                         read: read,
-                        cover: _Cover(api: widget.api, bookId: _bookIdOf(read), width: 44, height: 44),
+                        cover: ForkSmallCover(api: widget.api, bookId: _bookIdOf(read), width: 44, height: 44),
                         onTap: () => unawaited(_forkOpenRead(context, read, onRated: _rated)),
                       ),
                   ],
@@ -2233,7 +2127,7 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (api != null) _Cover(api: api, bookId: bookId, width: 72, height: 108),
+            if (api != null) ForkSmallCover(api: api, bookId: bookId, width: 72, height: 108),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -3084,24 +2978,6 @@ class _Nothing extends StatelessWidget {
         textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
-    ),
-  );
-}
-
-class _Failed extends StatelessWidget {
-  const _Failed({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text("Couldn't load your history."),
-        const SizedBox(height: 8),
-        TextButton(onPressed: onRetry, child: const Text('Try again')),
-      ],
     ),
   );
 }

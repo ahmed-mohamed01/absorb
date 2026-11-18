@@ -27,6 +27,21 @@ void main() {
       expect(loads, 2);
     });
 
+    test('after clear a new caller starts its own request', () async {
+      final join = InFlightJoin<String>();
+      final first = Completer<String>();
+      final a = join.run('me', () => first.future);
+      join.clear();
+      final second = Completer<String>();
+      final b = join.run('me', () => second.future);
+      first.complete('old account');
+      expect(await a, 'old account');
+      await Future<void>.delayed(Duration.zero);
+      expect(join.pending, 1, reason: 'the old request finishing must not drop the new one');
+      second.complete('new account');
+      expect(await b, 'new account');
+    });
+
     test('different keys do not join, and a failure reaches every joiner', () async {
       final join = InFlightJoin<String>();
       var loads = 0;
@@ -61,6 +76,18 @@ void main() {
       m['a'] = 10;
       expect(m['a'], 10);
       expect(m.length, 2);
+    });
+
+    test('lists values oldest first and removes by test', () {
+      final m = BoundedMap<String, int>(3)
+        ..['a'] = 1
+        ..['b'] = 2
+        ..['c'] = 3;
+      expect(m['a'], 1);
+      expect(m.values, [2, 3, 1]);
+      m.removeWhere((k, v) => v.isOdd);
+      expect(m.values, [2]);
+      expect(m.length, 1);
     });
   });
 

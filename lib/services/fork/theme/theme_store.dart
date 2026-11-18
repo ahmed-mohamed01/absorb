@@ -15,6 +15,11 @@ import '../../scoped_prefs.dart';
 import '../../user_account_service.dart';
 import 'bo_palette.dart';
 import 'bo_theme.dart';
+import '../corner_style.dart';
+import 'corners.dart';
+import 'fork_styles.dart';
+
+export 'corners.dart' show ForkCorners;
 
 /// The theme as the app wears it.
 @immutable
@@ -39,12 +44,24 @@ class ForkThemeState {
   /// brings it back.
   final bool absorbLook;
 
+  /// The heading type (forkTypes), kept on this device: BookOrbit has no font
+  /// setting. Null wears the style's own (Fraunces in BookOrbit, the phone's
+  /// font in Nostalgia).
+  final String? type;
+
+  /// An exact accent a Style brought (ForkStyle.tint), drawn in place of the
+  /// account's nearest one and kept on this device. Picking an accent, or a
+  /// different accent from BookOrbit, drops it; the sliders keep it.
+  final Color? tint;
+
   const ForkThemeState({
     required this.prefs,
     this.fromCover = false,
     this.followBookOrbit = true,
     this.absorbBackground,
     this.absorbLook = false,
+    this.type,
+    this.tint,
   });
 
   ForkThemeState copyWith({
@@ -53,12 +70,16 @@ class ForkThemeState {
     bool? followBookOrbit,
     String? Function()? absorbBackground,
     bool? absorbLook,
+    String? Function()? type,
+    Color? Function()? tint,
   }) => ForkThemeState(
     prefs: prefs ?? this.prefs,
     fromCover: fromCover ?? this.fromCover,
     followBookOrbit: followBookOrbit ?? this.followBookOrbit,
     absorbBackground: absorbBackground != null ? absorbBackground() : this.absorbBackground,
     absorbLook: absorbLook ?? this.absorbLook,
+    type: type != null ? type() : this.type,
+    tint: tint != null ? tint() : this.tint,
   );
 
   /// The background the app draws. Nostalgia draws none, as in BookOrbit.
@@ -69,9 +90,30 @@ class ForkThemeState {
 
   /// The template this theme is, or null when it is Custom or the Absorb
   /// theme. Absorb-only parts in use make it Custom.
-  BoThemeTemplate? get template => absorbLook || fromCover || (absorbBackground != null && !prefs.isNostalgia)
+  BoThemeTemplate? get template =>
+      absorbLook || fromCover || type != null || tint != null || (absorbBackground != null && !prefs.isNostalgia)
       ? null
       : boThemeTemplates.where((t) => t.matches(prefs)).firstOrNull;
+
+  /// The Style this theme is, or null.
+  ForkStyle? get style => absorbLook || fromCover
+      ? null
+      : forkStyles
+            .where(
+              (st) =>
+                  st.template.matches(prefs) &&
+                  st.absorbBackground == absorbBackground &&
+                  st.type == type &&
+                  st.tint == tint,
+            )
+            .firstOrNull;
+
+  /// The type pairing worn, or null for the phone's own font.
+  ForkType? get wornType => absorbLook
+      ? null
+      : type != null
+      ? forkTypeById[type]
+      : forkOwnType(prefs);
 
   @override
   bool operator ==(Object other) =>
@@ -80,10 +122,12 @@ class ForkThemeState {
       other.fromCover == fromCover &&
       other.followBookOrbit == followBookOrbit &&
       other.absorbBackground == absorbBackground &&
-      other.absorbLook == absorbLook;
+      other.absorbLook == absorbLook &&
+      other.type == type &&
+      other.tint == tint;
 
   @override
-  int get hashCode => Object.hash(prefs, fromCover, followBookOrbit, absorbBackground, absorbLook);
+  int get hashCode => Object.hash(prefs, fromCover, followBookOrbit, absorbBackground, absorbLook, type, tint);
 }
 
 /// A theme the user saved from the Custom sheet, kept on this device for the
@@ -94,17 +138,35 @@ class ForkSavedTheme {
   final BoThemePrefs prefs;
   final bool fromCover;
   final String? absorbBackground;
+  final String? type;
+  final Color? tint;
 
-  const ForkSavedTheme({required this.name, required this.prefs, this.fromCover = false, this.absorbBackground});
+  const ForkSavedTheme({
+    required this.name,
+    required this.prefs,
+    this.fromCover = false,
+    this.absorbBackground,
+    this.type,
+    this.tint,
+  });
 
   ForkSavedTheme.of(String name, ForkThemeState s)
-    : this(name: name, prefs: s.prefs, fromCover: s.fromCover, absorbBackground: s.absorbBackground);
+    : this(
+        name: name,
+        prefs: s.prefs,
+        fromCover: s.fromCover,
+        absorbBackground: s.absorbBackground,
+        type: s.type,
+        tint: s.tint,
+      );
 
   /// The theme as worn, with the mode of [p].
   ForkThemeState stateWith(BoThemePrefs p) => ForkThemeState(
     prefs: prefs.copyWith(theme: p.theme),
     fromCover: fromCover,
     absorbBackground: absorbBackground,
+    type: type,
+    tint: tint,
   );
 
   /// Whether [s] wears this theme, whatever its mode.
@@ -112,28 +174,42 @@ class ForkSavedTheme {
       !s.absorbLook &&
       s.fromCover == fromCover &&
       s.absorbBackground == absorbBackground &&
+      s.type == type &&
+      s.tint == tint &&
       s.prefs == prefs.copyWith(theme: s.prefs.theme);
 
-  ForkSavedTheme renamed(String to) =>
-      ForkSavedTheme(name: to, prefs: prefs, fromCover: fromCover, absorbBackground: absorbBackground);
+  ForkSavedTheme renamed(String to) => ForkSavedTheme(
+    name: to,
+    prefs: prefs,
+    fromCover: fromCover,
+    absorbBackground: absorbBackground,
+    type: type,
+    tint: tint,
+  );
 
   Map<String, Object?> toJson() => {
     'name': name,
     'prefs': prefs.toJson(),
     'fromCover': fromCover,
     if (absorbBackground != null) 'absorbBackground': absorbBackground,
+    if (type != null) 'type': type,
+    if (tint != null) 'tint': tint!.toARGB32(),
   };
 
   static ForkSavedTheme? fromJson(Object? raw) {
     if (raw is! Map || raw['name'] is! String) return null;
     final prefs = BoThemePrefs.fromJson(raw['prefs']);
     final own = raw['absorbBackground'];
+    final type = raw['type'];
+    final tint = raw['tint'];
     return ForkSavedTheme(
       name: raw['name'] as String,
       prefs: prefs,
       fromCover: raw['fromCover'] == true,
       // Only an Absorb-only background whose stand-in the prefs hold.
       absorbBackground: own is String && absorbOnlyBackgrounds[own] == prefs.background ? own : null,
+      type: forkKnownType(type),
+      tint: tint is int ? Color(tint) : null,
     );
   }
 }
@@ -165,6 +241,8 @@ class ForkTheme {
   static const _unsentKey = 'forkThemeUnsent';
   static const _absorbLookKey = 'forkThemeAbsorbLook';
   static const _savedKey = 'forkThemeSaved';
+  static const _typeKey = 'forkThemeType';
+  static const _tintKey = 'forkThemeTint';
 
   /// The themes saved from the Custom sheet, oldest first.
   static final ValueNotifier<List<ForkSavedTheme>> saved = ValueNotifier(const []);
@@ -225,6 +303,8 @@ class ForkTheme {
     final mode = _modeId(await PlayerSettings.getThemeMode());
     final p = BoThemePrefs.fromJson(json).copyWith(theme: mode);
     final own = await ScopedPrefs.getString(_absorbBackgroundKey);
+    final type = await ScopedPrefs.getString(_typeKey);
+    final tint = int.tryParse(await ScopedPrefs.getString(_tintKey) ?? '');
     saved.value = await _readSaved();
     notifier.value = ForkThemeState(
       prefs: p,
@@ -232,6 +312,8 @@ class ForkTheme {
       followBookOrbit: await ScopedPrefs.getBool(_followKey) ?? true,
       absorbBackground: absorbOnlyBackgrounds[own] == p.background ? own : null,
       absorbLook: await ScopedPrefs.getBool(_absorbLookKey) ?? true,
+      type: forkKnownType(type),
+      tint: tint == null ? null : Color(tint),
     );
   }
 
@@ -287,6 +369,8 @@ class ForkTheme {
     if (next.fromCover != now.fromCover) _save(_fromCoverKey, next.fromCover);
     if (next.absorbBackground != now.absorbBackground) _save(_absorbBackgroundKey, next.absorbBackground);
     if (next.absorbLook != now.absorbLook) _save(_absorbLookKey, next.absorbLook);
+    if (next.type != now.type) _save(_typeKey, next.type);
+    if (next.tint != now.tint) _save(_tintKey, next.tint?.toARGB32().toString());
     _applyMode(next.prefs.theme);
     if (!fromServer && next.prefs != now.prefs) ForkThemeSync.schedulePush();
   }
@@ -297,16 +381,37 @@ class ForkTheme {
   /// Absorb theme; a mode change keeps the theme that is worn.
   static void update(BoThemePrefs Function(BoThemePrefs p) change, {bool reveal = true, bool mode = false}) {
     final s = notifier.value;
+    final next = change(s.prefs);
     _wear(
-      s.copyWith(prefs: change(s.prefs), absorbLook: mode ? null : false),
+      // A new accent ends a Style's exact tint, which stood in for the old one.
+      s.copyWith(prefs: next, absorbLook: mode ? null : false, tint: next.accent == s.prefs.accent ? null : () => null),
       reveal: reveal,
     );
+  }
+
+  /// Theme > Corners: a BookOrbit radius id (sent like any pick) or
+  /// [forkAbsorbCornersId] for upstream's corners (kept on this device).
+  /// Unlike other picks it keeps the Absorb theme worn.
+  static void setCorners(String id) {
+    final s = notifier.value;
+    if (id == forkCornersShown(ForkCorners.style.value, s.prefs.radius)) return;
+    beforeChange?.call();
+    final absorb = id == forkAbsorbCornersId;
+    ForkCorners.set(absorb ? ForkCornerStyle.absorb : ForkCornerStyle.theme);
+    if (!absorb) _wear(s.copyWith(prefs: s.prefs.copyWith(radius: id)), reveal: false);
   }
 
   /// Picks accent [id], which ends From cover.
   static void setAccent(String id) {
     final s = notifier.value;
-    _wear(s.copyWith(prefs: s.prefs.copyWith(accent: id), fromCover: false, absorbLook: false));
+    _wear(
+      s.copyWith(
+        prefs: s.prefs.copyWith(accent: id),
+        fromCover: false,
+        absorbLook: false,
+        tint: () => null,
+      ),
+    );
   }
 
   static void setFromCover(bool value) => _wear(notifier.value.copyWith(fromCover: value, absorbLook: false));
@@ -324,24 +429,43 @@ class ForkTheme {
     );
   }
 
+  /// Wears a whole look: [prefs] go to the account, the rest stays here.
+  static void _wearLook(
+    BoThemePrefs prefs, {
+    bool fromCover = false,
+    String? absorbBackground,
+    String? type,
+    Color? tint,
+  }) => _wear(
+    notifier.value.copyWith(
+      prefs: prefs,
+      fromCover: fromCover,
+      absorbBackground: () => absorbBackground,
+      absorbLook: false,
+      type: () => type,
+      tint: () => tint,
+    ),
+  );
+
   /// Wears template [t], dropping the Absorb-only parts it doesn't have.
-  static void applyTemplate(BoThemeTemplate t) {
-    final s = notifier.value;
-    _wear(s.copyWith(prefs: t.applyTo(s.prefs), fromCover: false, absorbBackground: () => null, absorbLook: false));
-  }
+  static void applyTemplate(BoThemeTemplate t) => _wearLook(t.applyTo(prefs));
+
+  /// Wears Style [st]: its BookOrbit parts go to the account, its type, tint
+  /// and any Absorb-only background stay here.
+  static void applyStyle(ForkStyle st) =>
+      _wearLook(st.template.applyTo(prefs), absorbBackground: st.absorbBackground, type: st.type, tint: st.tint);
+
+  /// Picks the heading type [id] (forkTypes), or null for the style's own.
+  static void setType(String? id) => _wear(notifier.value.copyWith(type: () => id, absorbLook: false));
 
   /// Wears saved theme [t]; its BookOrbit parts go to the account.
-  static void applySaved(ForkSavedTheme t) {
-    final s = notifier.value;
-    _wear(
-      s.copyWith(
-        prefs: t.prefs.copyWith(theme: s.prefs.theme),
-        fromCover: t.fromCover,
-        absorbBackground: () => t.absorbBackground,
-        absorbLook: false,
-      ),
-    );
-  }
+  static void applySaved(ForkSavedTheme t) => _wearLook(
+    t.prefs.copyWith(theme: prefs.theme),
+    fromCover: t.fromCover,
+    absorbBackground: t.absorbBackground,
+    type: t.type,
+    tint: t.tint,
+  );
 
   /// Wears the Absorb theme: upstream's own look, BookOrbit's set aside.
   static void useAbsorbLook() => _wear(notifier.value.copyWith(absorbLook: true));
@@ -431,7 +555,12 @@ class ForkTheme {
     // A new background from BookOrbit replaces the Absorb-only one.
     final own = s.absorbBackground;
     final keepOwn = own == null || absorbOnlyBackgrounds[own] == next.background;
-    _wear(s.copyWith(prefs: next, absorbBackground: keepOwn ? null : () => null), fromServer: true);
+    // So does a different accent the exact tint stood in for.
+    final keepTint = next.accent == s.prefs.accent;
+    _wear(
+      s.copyWith(prefs: next, absorbBackground: keepOwn ? null : () => null, tint: keepTint ? null : () => null),
+      fromServer: true,
+    );
   }
 
   static void _applyMode(String id) {
@@ -453,6 +582,7 @@ class ForkTheme {
     _palettes.clear();
     _upstream = null;
     beforeChange = null;
+    ForkCorners.style.value = forkCornerStyleDefault;
     saved.value = const [];
     status.value = ForkThemeSyncStatus.offServer;
     notifier.value = const ForkThemeState(prefs: BoThemePrefs.defaults, absorbLook: true);
@@ -469,7 +599,7 @@ class ForkTheme {
     _upstream = (light: light, dark: dark);
     final s = notifier.value;
     if (s.absorbLook) return _upstream!;
-    final cover = s.fromCover ? coverPrimary : null;
+    final cover = s.fromCover ? coverPrimary : s.tint;
     final lp = BoPalette.resolve(s.prefs, Brightness.light, coverAccent: cover, flat: flat);
     final dp = BoPalette.resolve(s.prefs, Brightness.dark, coverAccent: cover, flat: flat);
     _palettes[Brightness.light] = lp;
@@ -478,61 +608,56 @@ class ForkTheme {
   }
 
   /// Dresses a ThemeData main.dart built in the theme's corners and type.
+  /// The Absorb look keeps upstream's theme but for its corners (corners.dart).
   static ThemeData dress(ThemeData t, {bool isEink = false}) {
-    if (absorbLook) return t;
+    if (absorbLook) return ForkCorners.dressAbsorb(t);
     final cs = t.colorScheme;
-    final p = prefs;
-    final r = BoPalette.radiusFor(p.radius);
-    final bookOrbitType = !p.isNostalgia;
-    final radius = BorderRadius.circular(r);
+    final type = notifier.value.wornType;
     final cardSide = isEink ? const BorderSide(color: Colors.black38) : BorderSide(color: cs.outlineVariant);
-    return t.copyWith(
+    final dressed = t.copyWith(
       scaffoldBackgroundColor: cs.surface,
-      textTheme: bookOrbitType ? _bookOrbitType(t.textTheme) : t.textTheme,
-      primaryTextTheme: bookOrbitType ? _bookOrbitType(t.primaryTextTheme) : t.primaryTextTheme,
-      cardTheme: t.cardTheme.copyWith(
-        color: cs.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(borderRadius: radius, side: cardSide),
-      ),
+      textTheme: type != null ? _styleType(t.textTheme, type) : t.textTheme,
+      primaryTextTheme: type != null ? _styleType(t.primaryTextTheme, type) : t.primaryTextTheme,
+      cardTheme: t.cardTheme.copyWith(color: cs.surfaceContainerHigh),
       navigationBarTheme: t.navigationBarTheme.copyWith(
         backgroundColor: cs.surface,
         indicatorColor: isEink
             ? Colors.black
             : cs.primary.withValues(alpha: cs.brightness == Brightness.dark ? 0.2 : 0.16),
-        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r)),
       ),
       appBarTheme: t.appBarTheme.copyWith(backgroundColor: cs.surface),
-      searchBarTheme: t.searchBarTheme.copyWith(
-        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
-      ),
-      bottomSheetTheme: t.bottomSheetTheme.copyWith(
-        backgroundColor: cs.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(r + 6))),
-      ),
-      dialogTheme: t.dialogTheme.copyWith(
-        backgroundColor: cs.surfaceContainer,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r + 4)),
-      ),
-      snackBarTheme: t.snackBarTheme.copyWith(shape: RoundedRectangleBorder(borderRadius: radius)),
+      bottomSheetTheme: t.bottomSheetTheme.copyWith(backgroundColor: cs.surfaceContainerLow),
+      dialogTheme: t.dialogTheme.copyWith(backgroundColor: cs.surfaceContainer),
     );
+    final r = ForkCorners.base;
+    if (r != null) return ForkCorners.shape(dressed, r, cardSide: cardSide);
+    // Absorb corners: upstream's shapes, the cards still bordered.
+    final card = dressed.cardTheme.shape;
+    return card is RoundedRectangleBorder
+        ? dressed.copyWith(cardTheme: dressed.cardTheme.copyWith(shape: card.copyWith(side: cardSide)))
+        : dressed;
   }
 
-  /// BookOrbit's type: Inter for text, Fraunces for titles and headings.
-  static TextTheme _bookOrbitType(TextTheme base) {
+  /// What main.dart rebuilds the theme on: the theme and the corner choice.
+  static final Listenable looks = Listenable.merge([notifier, ForkCorners.style]);
+
+  /// A style's type: Inter for text, [type]'s face for titles and headings.
+  static TextTheme _styleType(TextTheme base, ForkType type) {
     final t = base.apply(fontFamily: forkInterFont);
-    TextStyle? serif(TextStyle? s) => s?.copyWith(fontFamily: forkFrauncesFont, fontWeight: FontWeight.w600);
+    TextStyle? heading(TextStyle? s) =>
+        s?.copyWith(fontFamily: type.heading, fontWeight: type.weight, fontStyle: type.style);
     return t.copyWith(
-      displayLarge: serif(t.displayLarge),
-      displayMedium: serif(t.displayMedium),
-      displaySmall: serif(t.displaySmall),
-      headlineLarge: serif(t.headlineLarge),
-      headlineMedium: serif(t.headlineMedium),
-      headlineSmall: serif(t.headlineSmall),
+      displayLarge: heading(t.displayLarge),
+      displayMedium: heading(t.displayMedium),
+      displaySmall: heading(t.displaySmall),
+      headlineLarge: heading(t.headlineLarge),
+      headlineMedium: heading(t.headlineMedium),
+      headlineSmall: heading(t.headlineSmall),
     );
   }
 
   /// The heading face of the active style, for screens that set it by hand.
-  static String? get headingFont => absorbLook || prefs.isNostalgia ? null : forkFrauncesFont;
+  static String? get headingFont => notifier.value.wornType?.heading;
 
   /// The book sheet's serif heading face when the style sets none.
   static const serifFont = forkSourceSerifFont;
@@ -625,6 +750,9 @@ class ForkThemeSync {
       }
     } finally {
       _busy = false;
+      // Another account signed in while this read was out, and its own read
+      // gave way to this one: read it now.
+      if (_api != null && _account != account) unawaited(pull(fresh: true));
     }
     await _send();
   }

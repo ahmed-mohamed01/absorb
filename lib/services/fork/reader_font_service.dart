@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -134,6 +135,30 @@ final kDownloadableReaderFonts = [
   _online('atkinson-hyperlegible', 'Atkinson Hyperlegible', 'https://fonts.gstatic.com/s/atkinsonhyperlegible/v12/9Bt23C1KxNDXMspQ1lPyU89-1h6ONRlW45G04pIt.ttf'),
   _online('opendyslexic', 'OpenDyslexic', 'https://raw.githubusercontent.com/antijingoist/opendyslexic/77bda89f3f2069c78d81d33de43b461c2de6c48e/compiled/OpenDyslexic-Regular.otf', format: 'otf'),
 ];
+
+/// [value] as a CSS string. Quotes, backslashes, angle brackets and control
+/// characters become hex escapes, so a server-set family name can neither
+/// end the string nor close a style element.
+String cssString(String value) {
+  final out = StringBuffer('"');
+  for (final c in value.runes) {
+    if (c == 0x22 || c == 0x5c || c == 0x3c || c == 0x3e || c < 0x20 || c == 0x7f) {
+      out.write('\\${c.toRadixString(16)} ');
+    } else {
+      out.writeCharCode(c);
+    }
+  }
+  out.write('"');
+  return out.toString();
+}
+
+/// [font]'s CSS font-family value: a built-in's stack as is (app constants),
+/// a downloaded family as one quoted name, or [empty] for the book's own
+/// font. Unquoted, a name like "Source Sans 3" is invalid and falls back.
+String readerFontCssFamily(ReaderFont font, {String empty = ''}) {
+  if (font.family.isEmpty) return empty;
+  return font.downloadable ? cssString(font.family) : font.family;
+}
 
 ReaderFont? readerFontById(String id) {
   for (final f in kBuiltinReaderFonts) {
@@ -421,6 +446,7 @@ class ReaderFontService extends ChangeNotifier {
   Future<bool> _install(ReaderFont font) async {
     try {
       await _fetch(font);
+      _css.drop(font.id);
       _installed.add(font.id);
       await _persist();
       final directory = await _dir();
@@ -450,13 +476,32 @@ class ReaderFontService extends ChangeNotifier {
     final legacy = File('${d.path}/$id.woff2');
     if (await legacy.exists()) await legacy.delete();
     _installed.remove(id);
+    _css.drop(id);
     await _persist();
     notifyListeners();
   }
 
+  /// Built rules by font id. A family's files run to megabytes as base64 and
+  /// the reader asks on every mount, settings close and picker row.
+  final _css = FontFaceCssCache();
+
+  /// Notifications also fire for download progress and catalogue rereads
+  /// that change nothing, so only fonts no longer on this device are dropped.
+  @override
+  void notifyListeners() {
+    _css.retainOnly({for (final f in installedFonts) f.id});
+    super.notifyListeners();
+  }
+
   /// The @font-face rules for [font] as data URIs, or '' when it isn't on
   /// this device.
-  Future<String> fontFaceCss(ReaderFont font) async {
+  Future<String> fontFaceCss(ReaderFont font) => _css.get(
+    font.id,
+    fontFaceCssSignature(font, installed: _installed.contains(font.id)),
+    () => _buildFontFaceCss(font),
+  );
+
+  Future<String> _buildFontFaceCss(ReaderFont font) async {
     await load();
     if (!font.downloadable || !_installed.contains(font.id)) return '';
     final d = await _dir();
@@ -470,16 +515,53 @@ class ReaderFontService extends ChangeNotifier {
         if (font.source != ReaderFontSource.online || !await file.exists()) continue;
         face = ReaderFontFace(fileKey: font.id, format: 'woff2');
       }
-      final b64 = base64Encode(await file.readAsBytes());
+      // Read and encoded off the UI thread.
+      final path = file.path;
+      final b64 = await Isolate.run(() => base64Encode(File(path).readAsBytesSync()));
       final weight = face.weightMin != null && face.weightMax != null
           ? '${face.weightMin} ${face.weightMax}'
           : '${face.weight}';
       rules.write(
-        '@font-face{font-family:"${font.family}";'
+        '@font-face{font-family:${cssString(font.family)};'
         'src:url(data:${face._mime};base64,$b64) format("${face._cssFormat}");'
         'font-weight:$weight;font-style:${face.style};font-display:swap;}',
       );
     }
     return rules.toString();
   }
+}
+
+/// What a font's built rules depend on: its family name, whether it is on
+/// this device, and its files. A change to any of them rebuilds the rules.
+String fontFaceCssSignature(ReaderFont font, {required bool installed}) => [
+  font.family,
+  installed,
+  for (final x in font.faces) '${x.fileName}:${x.weight}:${x.weightMin}:${x.weightMax}:${x.style}',
+].join('|');
+
+/// Built @font-face rules, one entry per font id, kept until the font's
+/// signature changes or the font leaves the device.
+class FontFaceCssCache {
+  final Map<String, ({String signature, Future<String> css})> _byId = {};
+
+  int get length => _byId.length;
+
+  /// The rules for [id] built for [signature], building them once with
+  /// [build]. A failed build is asked again next time.
+  Future<String> get(String id, String signature, Future<String> Function() build) {
+    final hit = _byId[id];
+    if (hit != null && hit.signature == signature) return hit.css;
+    final css = build();
+    final entry = (signature: signature, css: css);
+    _byId[id] = entry;
+    css.then<void>((_) {}, onError: (Object _) {
+      if (identical(_byId[id], entry)) _byId.remove(id);
+    });
+    return css;
+  }
+
+  void drop(String id) => _byId.remove(id);
+
+  /// Drops the rules of every font not in [ids].
+  void retainOnly(Set<String> ids) => _byId.removeWhere((id, _) => !ids.contains(id));
 }

@@ -3,112 +3,20 @@ part of '../author_books_sheet.dart';
 const bool kForkAuthorBooks = true;
 
 extension _ForkAuthorBooks on _AuthorBooksSheetState {
-  Widget _forkBuild(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final l = AppLocalizations.of(context)!;
-    final lib = context.read<LibraryProvider>();
-    final auth = context.watch<AuthProvider>();
-    final headers = lib.mediaHeaders;
-    final canEdit =
-        (auth.canUpdateMetadata || isWatchlistAuthorId(widget.authorId)) &&
-        !lib.isOffline;
-
-    if (_isLoading) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeader(cs, tt, headers, l, canEdit: canEdit),
-          const Expanded(child: Center(child: CircularProgressIndicator())),
-        ],
-      );
+  /// Adds [section] to the collapsed [items] as its books when it is the
+  /// standalone section or a one-book series that shows as a book, through
+  /// [forkAddSectionBooks] (a book listed twice shows once). False leaves the
+  /// section to upstream.
+  bool _forkAddedAsBooks(List<dynamic> items, _BookSection section) {
+    if (!section.isStandalone && !forkSeriesShowsAsBook(section.books.length)) {
+      return false;
     }
-
-    final bottomPad = 24 + MediaQuery.of(context).viewPadding.bottom;
-    final hasDesc = _description != null && _description!.isNotEmpty;
-    final sections = _buildSections(l);
-
-    // Header + description are always at the top
-    final headerWidgets = <Widget>[
-      _buildHeader(cs, tt, headers, l, canEdit: canEdit),
-      if (hasDesc) _buildDescription(cs, tt, l),
-      if (_books.isNotEmpty) _buildViewModeBar(cs, l),
-    ];
-
-    if (_books.isEmpty) {
-      return sheetEmptyBooksList(
-        context,
-        controller: widget.scrollController,
-        headerWidgets: headerWidgets,
-        bottomPad: bottomPad,
-      );
-    }
-
-    if (!_gridView) {
-      return _buildListView(cs, tt, lib, sections, headerWidgets, bottomPad, l);
-    }
-    return _buildGridView(cs, tt, lib, sections, headerWidgets, bottomPad, l);
-  }
-
-  List<dynamic> _forkBuildCollapsedItems(List<_BookSection> sections) {
-    final items = <dynamic>[];
-    for (final section in sections) {
-      if (section.isStandalone || forkSeriesShowsAsBook(section.books.length)) {
-        // Fork: one-book series as books
-        forkAddSectionBooks(
-          items,
-          section.books,
-          section.isStandalone ? null : section.label,
-        );
-      } else {
-        items.add(section); // collapsed series
-      }
-    }
-    return items;
-  }
-
-  Widget _forkBuildListView(
-    ColorScheme cs,
-    TextTheme tt,
-    LibraryProvider lib,
-    List<_BookSection> sections,
-    List<Widget> headerWidgets,
-    double bottomPad,
-    AppLocalizations l,
-  ) {
-    final items = <Widget>[...headerWidgets];
-    if (_groupBySeries) {
-      // Collapsed: series as tappable rows, standalones as book tiles
-      final collapsed = _buildCollapsedItems(sections);
-      for (final item in collapsed) {
-        if (item is _BookSection) {
-          items.add(_collapsedSeriesTile(cs, tt, lib, item, l));
-        } else if (item is Map<String, dynamic>) {
-          items.add(
-            _dismissibleBookTile(
-              lib,
-              cs,
-              item,
-              forkSeriesBookLabel(item) ?? l.standalone,
-              l,
-            ),
-          ); // Fork: keeps its #N
-        }
-      }
-    } else {
-      for (final section in sections) {
-        items.add(_sectionDivider(cs, tt, section.label));
-        for (final book in section.books) {
-          items.add(_dismissibleBookTile(lib, cs, book, section.label, l));
-        }
-      }
-    }
-    return ListView.builder(
-      controller: widget.scrollController,
-      padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPad),
-      itemCount: items.length,
-      itemBuilder: (context, index) => items[index],
+    forkAddSectionBooks(
+      items,
+      section.books,
+      section.isStandalone ? null : section.label,
     );
+    return true;
   }
 
   Widget _forkBuildGridView(
@@ -353,6 +261,9 @@ extension _ForkAuthorBooks on _AuthorBooksSheetState {
     String sectionLabel,
     AppLocalizations l,
   ) {
+    // A one-book series shown as a book in the collapsed list keeps its #N.
+    if (_groupBySeries)
+      sectionLabel = forkSeriesBookLabel(book) ?? sectionLabel;
     final bookId = book['id'] as String? ?? '';
     final bookTitle =
         (book['media'] as Map<String, dynamic>?)?['metadata']?['title']
@@ -400,6 +311,11 @@ extension _ForkAuthorBooks on _AuthorBooksSheetState {
     AppLocalizations l, {
     bool canEdit = false,
   }) {
+    // Watchlist authors are edited in their Watchlist settings sheet.
+    canEdit =
+        canEdit ||
+        (isWatchlistAuthorId(widget.authorId) &&
+            !context.read<LibraryProvider>().isOffline);
     return sheetPersonHeader(
       context,
       avatar: Container(

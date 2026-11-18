@@ -395,9 +395,14 @@ class _PlayerSpeedPillState extends State<PlayerSpeedPill> {
     super.dispose();
   }
 
+  int _speedLoads = 0;
+
   Future<void> _loadSavedSpeed() async {
+    // Only the newest load counts: an older one, for the book shown before,
+    // can land after it.
+    final load = ++_speedLoads;
     final speed = await PlayerSettings.getBookSpeed(widget.itemId) ?? await PlayerSettings.defaultSpeedFor(libraryId: widget.libraryId);
-    if (mounted && speed != _savedSpeed) setState(() => _savedSpeed = speed);
+    if (mounted && load == _speedLoads && speed != _savedSpeed) setState(() => _savedSpeed = speed);
   }
 
   /// 1.0 -> "1x", 1.75 -> "1.75x", 1.5 -> "1.5x".

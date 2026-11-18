@@ -46,12 +46,15 @@ import 'services/wording.dart';
 import 'utils/app_platform.dart';
 import 'screens/login_screen.dart';
 import 'screens/app_shell.dart';
-import 'widgets/auth_loading_screen.dart';
+import 'widgets/auth_loading_screen.dart';
+import 'widgets/expressive.dart';
 import 'widgets/beta_logging_notice.dart';
 import 'widgets/setup_link_login.dart';
 import 'services/fork/fork_settings.dart';
 import 'services/fork/unattended_listening.dart';
 import 'services/fork/cover_memory.dart';
+import 'widgets/fork/scroll_haptics.dart';
+import 'services/fork/haptics.dart';
 import 'services/fork/cover_cache.dart';
 import 'services/fork/connection_warmer.dart';
 import 'widgets/fork/back_gesture.dart';
@@ -195,6 +198,8 @@ Future<void> applyAppearanceFromPrefs() async {
   applyThemeMode(await PlayerSettings.getThemeMode());
   applyFlatBackground(await PlayerSettings.getFlatBackground());
   applyEinkModeTheme(await PlayerSettings.getEinkMode());
+  expressiveNotifier.value =
+      AppPlatform.isAndroid && await PlayerSettings.getMaterialExpressive();
   applyColorSource(await PlayerSettings.getColorSource());
   applyManualSeed(await PlayerSettings.getManualSeedColor());
   applyGradientIntensity(await PlayerSettings.getGradientIntensity());
@@ -220,7 +225,7 @@ Future<void> applyOrientationLock() async {
 
 void main() async {
   if (!AppPlatform.isWeb) HttpOverrides.global = _CertOverrides();
-  final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  final widgetsBinding = ForkHapticsBinding.ensureInitialized(); // Fork: haptics settings reach every vibration
   ReadListenSync.instance.start();
   ForkAttention.instance.start(); // Fork
   ForkConnectionWarmer.start(); // Fork
@@ -260,6 +265,8 @@ void main() async {
     applyThemeMode(savedTheme);
     flatNotifier.value = await PlayerSettings.getFlatBackground();
     applyEinkModeTheme(await PlayerSettings.getEinkMode());
+    expressiveNotifier.value =
+        AppPlatform.isAndroid && await PlayerSettings.getMaterialExpressive();
     colorSourceNotifier.value = await PlayerSettings.getColorSource();
     manualSeedNotifier.value = Color(await PlayerSettings.getManualSeedColor());
     gradientIntensityNotifier.value = await PlayerSettings.getGradientIntensity();
@@ -345,7 +352,7 @@ class AbsorbApp extends StatelessWidget {
         gradientIntensityNotifier,
         useColorEverywhereNotifier,
         einkModeNotifier,
-        ForkTheme.notifier, // Fork
+        ForkTheme.looks, // Fork: the theme and its corners
       ]),
       builder: (context, _) {
         final isEink = einkModeNotifier.value;
@@ -483,7 +490,7 @@ class AbsorbApp extends StatelessWidget {
 
             return MaterialApp(
               navigatorKey: rootNavigatorKey,
-              builder: (c, child) => forkThemeRevealBuilder(c, forkAttentionBuilder(c, child)), // Fork
+              builder: (c, child) => forkScrollHapticsBuilder(c, forkThemeRevealBuilder(c, forkAttentionBuilder(c, child))), // Fork
               title: 'Absorb',
               debugShowCheckedModeBanner: false,
               scrollBehavior:
@@ -763,6 +770,8 @@ class _AuthGateState extends State<AuthGate> {
     applyThemeMode(scopedTheme);
     flatNotifier.value = await PlayerSettings.getFlatBackground();
     applyEinkModeTheme(await PlayerSettings.getEinkMode());
+    expressiveNotifier.value =
+        AppPlatform.isAndroid && await PlayerSettings.getMaterialExpressive();
     colorSourceNotifier.value = await PlayerSettings.getColorSource();
     manualSeedNotifier.value = Color(await PlayerSettings.getManualSeedColor());
     gradientIntensityNotifier.value = await PlayerSettings.getGradientIntensity();

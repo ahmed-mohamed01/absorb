@@ -55,4 +55,23 @@ void main() {
       'new page',
     );
   });
+
+  test('keeps the passage through a relayout that shows it', () {
+    final styling = PublisherStyling('book');
+    const passage = 'epubcfi(/6/8!/4/2/10/1:40)';
+    styling.anchorForReload(passage, waitingForProgress: false);
+    styling.relocated('epubcfi(/6/8!/4/2/8/1:0)', 'epubcfi(/6/8!/4/2/12/1:15)');
+    expect(styling.anchor, passage);
+  });
+
+  test('drops the passage after a jump that skips the reader path', () {
+    final styling = PublisherStyling('book');
+    styling.anchorForReload(
+      'epubcfi(/6/8!/4/2/10/1:40)',
+      waitingForProgress: false,
+    );
+    // A search hit or sync spot in a later chapter.
+    styling.relocated('epubcfi(/6/14!/4/2/1:0)', 'epubcfi(/6/14!/4/6/1:80)');
+    expect(styling.anchor, isNull);
+  });
 }

@@ -1,4 +1,5 @@
 import '../utils/app_platform.dart';
+import 'expressive.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -12,6 +13,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart'
         InAppWebViewInitialData, InAppWebViewSettings, ScreenshotConfiguration;
 import 'package:url_launcher/url_launcher.dart';
 import 'absorb_slider.dart'; // Fork
+import 'fork/swipe_turn.dart'; // Fork
 import 'dictionary_sheet.dart';
 import '../services/dictionary_service.dart';
 import 'package:provider/provider.dart';
@@ -273,7 +275,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   double? _readAlongLineStart;
   double _readAlongLineLastWord = 0;
   int? _bookHighlightColor;
-  String? _bookReadAlongMode;
   Brightness? _lastReaderBrightness;
   int _readAlongColor = PlayerSettings.defaultReadAlongColor;
   String _readAlongMode = 'word';
@@ -373,7 +374,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// audiobook beside a read along EPUB does that only with Sync reading and
   /// listening on, as any book with both does.
   Future<bool> _narrationMovesSpots() async {
-    if (_forkReader) return _forkNarrationMovesSpots(); // Fork
     await _audioMetaLookup;
     if (!_hasAudio || _audioIsNarration) return true;
     return PlayerSettings.getSyncReadingListening();
@@ -953,7 +953,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
               bg: page.bgColor,
               fg: page.fgColor,
               accent: Theme.of(context).colorScheme.primary,
-              family: _font.family.isEmpty ? 'inherit' : _font.family,
+              family: readerFontCssFamily(_font, empty: 'inherit'),
               fontSize: _fontSize.toDouble())));
       return;
     }
@@ -978,6 +978,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       'dim': css(fgDim),
       if (picture != null) 'image': picture,
     };
+    opts['family'] = readerFontCssFamily(_font, empty: 'inherit'); // Fork
     unawaited(wc.evaluateJavascript(
         source: 'window.absorbSentenceView && absorbSentenceView.set('
             '${jsonEncode(text)}, ${jsonEncode(key)}, $_sentenceDir, ${jsonEncode(opts)})'));
@@ -1039,7 +1040,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                           SizedBox(
                               width: 28,
                               height: 28,
-                              child: CircularProgressIndicator(strokeWidth: 2.5, color: accent)),
+                              child: AdaptiveSpinner(strokeWidth: 2.5, color: accent)),
                           const SizedBox(height: 14),
                           Text(l.readerSentencePreparing, style: TextStyle(color: fgDim)),
                         ]),
@@ -1058,7 +1059,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                     const Spacer(),
                     if (_word.on)
                       ..._word.wpmControls(fg, fgDim, (v) => _word.setWpm(v).then((_) {
-                            if (mounted) setState(() {});
+                            if (!mounted) return;
+                            setState(() {});
                             _armSentenceAuto();
                           })),
                     IconButton(
@@ -1595,8 +1597,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     );
   }
 
-  void _changeReaderSettings(VoidCallback change) => setState(change);
-
   Future<void> _applySettings() async {
     _lastReaderBrightness = _readerBrightness(context);
     _epubController?.setFontSize(fontSize: _fontSize.toDouble());
@@ -1769,6 +1769,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       return;
     }
     _lastReaderTap = now;
+    if (readerTurnsMirrored(rtl: _readerRtl, scroll: _scroll, focusView: _focusView)) frac = 1 - frac; // Fork
     // In scroll mode the finger moves the page, so a tap only shows or hides
     // the controls. Edge taps turn pages during read along too; the page then
     // stops following the narration until you go back to it.
@@ -1836,8 +1837,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       final origin = _turnOrigin(forward);
       if (forward || _revealsUnder) {
         _curl.show(shot, origin: origin, grabY: origin.dy);
-        // A curl lifts the page where it was touched.
-        if (_turnNow == 'curl') _curl.follow(Offset(max(origin.dx, _curl.size.width * 0.75), origin.dy));
         await WidgetsBinding.instance.endOfFrame;
         if (run != _curlRun) return;
         forward ? c.next() : c.prev();
@@ -1892,7 +1891,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   /// Turns the real page while a picture covers it, and waits for it to land.
   Future<bool> _turnUnderCover(EpubController c, bool forward, int run) async {
-    if (_forkReader) return _forkTurnUnderCover(c, forward, run); // Fork
     final landed = _curlLanded = Completer<bool>();
     forward ? c.next() : c.prev();
     final moved = await landed.future.timeout(const Duration(milliseconds: 700), onTimeout: () => false);
@@ -1972,6 +1970,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     _curlDragForward = null;
     _curlDragDecision = null;
     _curlDragTrack.clear();
+    _forkSwipeDown(e); // Fork
   }
 
   void _curlDragMove(PointerMoveEvent e) {
@@ -2052,6 +2051,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   /// True when the finger was curling the page, so it isn't also a tap.
   bool _curlDragUp(PointerEvent e, {bool cancelled = false}) {
+    if (_forkReader) return _forkCurlDragUp(e, cancelled: cancelled); // Fork
     if (e.pointer == _curlPointer) _curlPointer = null;
     final forward = _curlDragForward;
     final down = _curlDownAt;
@@ -2513,7 +2513,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   void _restoreHighlights() {
-    if (_forkReader) return _forkRestoreHighlights(); // Fork
     _epubController?.webViewController?.addJavaScriptHandler(
       handlerName: 'absorbCfiText',
       callback: (args) {
@@ -2547,6 +2546,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         () { if (mounted) _repaintHighlightMarks(); });
     Future.delayed(const Duration(milliseconds: 2600),
         () { if (mounted) _repaintHighlightMarks(); });
+    if (_forkReader) _forkRetakeShotsAfterRepaint(); // Fork
   }
 
   /// Highlight boxes are computed once when the mark is drawn; a reflow after
@@ -3740,7 +3740,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     _showSettingsTab((_settingsTab + dir).clamp(0, 3), setSheetState);
   }
 
-  // ignore: unused_element
   void _showSettingsTab(int tab, void Function(void Function()) setSheetState) {
     if (tab == _settingsTab) return;
     setSheetState(() {
@@ -3750,7 +3749,6 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   /// The chosen tab's settings sliding in from the side the swipe came from.
-  // ignore: unused_element
   Widget _settingsTabSwitcher(Widget child) {
     if (PlayerSettings.einkMode) return child;
     final dir = _settingsTabDir.toDouble();
@@ -3962,7 +3960,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 trailing: downloading
                     ? const SizedBox(
                         width: 20, height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2))
+                        child: AdaptiveSpinner(strokeWidth: 2))
                     : (f.downloadable
                         ? (installed
                             ? IconButton(
@@ -5884,7 +5882,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     if (!mounted || !_readAlongOn) return;
     LyricsService.instance.readerOwns = true;
     _readAlongColor = _readerHighlightColor;
-    _readAlongMode = _readerReadAlongMode;
+    _readAlongMode = LyricsService.instance.readAlongMode;
     _readAlongLastPos = player.position.inMilliseconds / 1000.0;
     final wc = _epubController?.webViewController;
     await wc?.evaluateJavascript(source: _readAlongBootstrapSource());
@@ -5909,7 +5907,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   // one is a flash, so there read along follows by sentence whatever the
   // setting says.
   bool get _readAlongWordMode =>
-      !PlayerSettings.einkMode && _readerReadAlongMode == 'word';
+      !PlayerSettings.einkMode && LyricsService.instance.readAlongMode == 'word';
 
   String _readAlongBootstrapSource() {
     final p = _resolvePalette(context);
@@ -6301,8 +6299,8 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
           source: 'window.__absorbRA && '
               '__absorbRA.setColor("${cssHex(_readAlongColor)}")');
     }
-    if (_readerReadAlongMode != _readAlongMode) {
-      _readAlongMode = _readerReadAlongMode;
+    if (svc.readAlongMode != _readAlongMode) {
+      _readAlongMode = svc.readAlongMode;
       _readAlongLineStart = null;
     }
     // Same runway gate as the live transcript: painting before it is banked
@@ -6988,7 +6986,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       future: EbookHistory.instance.spots(widget.itemId),
       builder: (ctx, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+          return const Center(child: AdaptiveSpinner(strokeWidth: 2));
         }
         final spots = snap.data ?? const <EbookSpot>[];
         if (spots.isEmpty) {
@@ -7512,6 +7510,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   _ptrDownY = null;
                   if (_curlDragUp(e)) return;
                   if (dx > 16 || dy > 16 || w <= 0) return;
+                  if (_forkHeldUp(e.localPosition, Size(w, cons.maxHeight))) return; // Fork
                   final h = cons.maxHeight;
                   _readerTapAt(e.localPosition.dx / w, h > 0 ? e.localPosition.dy / h : 0.5, 'flutterPtr');
                 },
@@ -8237,7 +8236,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     // mid-transition (e.g. for an already-cached book) stutters the slide-in.
     if (_loading || !_entered) {
       return _wrap(
-        const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        const Center(child: AdaptiveSpinner(strokeWidth: 2)),
         bg,
         appBar: AppBar(
           title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -8479,6 +8478,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 final dy = _touchDownY != null ? (y - _touchDownY!).abs() : 0.0;
                 _touchDownX = null;
                 _touchDownY = null;
+                final downAt = _touchDownAt; // Fork
                 _touchDownAt = null;
                 if (dx > 0.05 || dy > 0.05) {
                   // A swipe turns the page on Android, and a drag scrolls it
@@ -8493,6 +8493,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   }
                   return;
                 }
+                if (forkIsLongPress(downAt, DateTime.now())) return _forkTapUnlessSelected(() => _readerTapAt(x, y, 'touch')); // Fork
                 _readerTapAt(x, y, 'touch');
               },
           ))),
@@ -8686,7 +8687,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       onKeyEvent: (node, event) {
         if (!node.hasPrimaryFocus || event is KeyUpEvent) return KeyEventResult.ignored;
         final key = event.logicalKey;
-        final rtl = _readerRtl && !_scroll && !_sentenceMode;
+        final rtl = readerTurnsMirrored(rtl: _readerRtl, scroll: _scroll, focusView: _focusView);
         final forward = key == (rtl ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowRight) ||
             (!_scroll && (key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.space));
         final back = key == (rtl ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowLeft) ||
@@ -8824,7 +8825,7 @@ class _EbookSearchScreenState extends State<_EbookSearchScreen> {
           if (_searching)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              child: Center(child: AdaptiveSpinner(strokeWidth: 2)),
             )
           else if (_results.isNotEmpty)
             Padding(

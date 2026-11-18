@@ -1,3 +1,4 @@
+import 'package:absorb/services/api_service.dart' show forkPerfTestReset;
 import 'package:absorb/services/fork/connection_warmer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -48,6 +49,15 @@ void main() {
 
   test('nothing is sent before the app has talked to a BookOrbit server', () async {
     ForkConnectionWarmer.noteRequest(Uri.parse('https://abs.example/api/items/1'));
+    now = now.add(const Duration(seconds: 10));
+    ForkConnectionWarmer.warm();
+    await Future<void>.delayed(Duration.zero);
+    expect(sent, isEmpty);
+  });
+
+  test('after sign-out or an account switch the old server is not warmed', () async {
+    ForkConnectionWarmer.noteRequest(Uri.parse('https://bo.example/api/v1/books/1'));
+    forkPerfTestReset();
     now = now.add(const Duration(seconds: 10));
     ForkConnectionWarmer.warm();
     await Future<void>.delayed(Duration.zero);

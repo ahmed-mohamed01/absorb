@@ -14,6 +14,7 @@ import '../../screens/chapter_editor_screen.dart';
 import '../../services/api_service.dart';
 import '../../services/bookorbit_match.dart';
 import '../../services/fork/metadata_edit_form.dart';
+import 'load_failed.dart';
 import 'match_compare_view.dart';
 import '../overlay_toast.dart';
 
@@ -87,7 +88,6 @@ const _kEmpty = 'Empty';
 const _kCommunityRatings = 'Community ratings';
 const _kNoCovers = 'No covers found';
 const _kLoadFailed = 'Could not load this book';
-const _kRetry = 'Retry';
 const _kCannotEdit = 'You can see this book, but your access to its library does not let you edit it.';
 const _kDescriptionHint = 'Bold, lists and links in the description are kept until you change its text.';
 String _kFilled(int n, int locked) {
@@ -234,7 +234,14 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
         _originalText = {for (final e in _textFields.entries) e.key: e.value.$1()};
       });
     } catch (e) {
-      if (mounted) setState(() => _loadError = e);
+      if (!mounted) return;
+      // A reload after a save that fails keeps the form it has: the save
+      // went through, and blanking the page would hide covers left to retry.
+      if (_detail != null) {
+        showOverlayToast(context, _kLoadFailed, icon: Icons.error_outline_rounded);
+      } else {
+        setState(() => _loadError = e);
+      }
     }
   }
 
@@ -369,6 +376,17 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
         HapticFeedback.mediumImpact();
         showOverlayToast(context, _kSaved, icon: Icons.check_circle_outline_rounded);
       }
+      // What was saved is the new baseline, so a failed reload below still
+      // shows no pending changes and a second save sends only what failed.
+      setState(() {
+        _original = _form.copy();
+        // Locks not put back stay a change, so saving again retries them.
+        if (lockError != null) _original.locks = _form.locks.difference(lifted);
+        _originalText = {for (final e in _textFields.entries) e.key: e.value.$1()};
+        _staged
+          ..clear()
+          ..addAll(failed);
+      });
       await _load();
       if (mounted && failed.isNotEmpty) setState(() => _staged.addAll(failed));
     } catch (e) {
@@ -564,21 +582,13 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
         ),
         bottomNavigationBar: ready && _canEdit ? _saveBar(cs, tt) : null,
         body: _loadError != null
-            ? _failed(cs, tt)
+            ? ForkLoadFailed(message: _kLoadFailed, onRetry: _load)
             : !ready
                 ? const Center(child: CircularProgressIndicator())
                 : _body(cs, tt),
       ),
     );
   }
-
-  Widget _failed(ColorScheme cs, TextTheme tt) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(_kLoadFailed, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-          const SizedBox(height: 12),
-          OutlinedButton(onPressed: _load, child: const Text(_kRetry)),
-        ]),
-      );
 
   Widget _moreMenu() {
     final allLocked = _allLocks.every(_locked);

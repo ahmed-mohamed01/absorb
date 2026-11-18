@@ -50,6 +50,7 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
                     final active = _currentTab == i && (when == null || when == WatchlistReleaseFilter.when);
                     return GestureDetector(
                       onTap: () {
+                        ForkHaptics.tap();
                         if (active) {
                           _showSortFilterSheet(
                             context,
@@ -65,7 +66,9 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
                           if (reload) _applyWatchlistSort();
                         }
                       },
-                      child: AnimatedContainer(
+                      // Pops like upstream's pills when Material
+                      // Expressive is on; otherwise just the container.
+                      child: ExpressivePop(active: active, child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         curve: Curves.easeInOut,
                         padding: EdgeInsets.symmetric(
@@ -105,7 +108,7 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
                             ],
                           ],
                         ),
-                      ),
+                      )),
                     );
                   }),
                 ),

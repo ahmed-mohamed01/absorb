@@ -26,7 +26,9 @@ http.Client _forkWatchedClient() {
 /// The shared client, telling [ForkConnectionWarmer] where requests go and
 /// dropping the warm responses on every write (before it, and again once it
 /// has answered, in case a read started meanwhile), since they are shared
-/// by every read until they expire.
+/// by every read until they expire. The joins on reads in flight stop too,
+/// so a read after a write never takes an answer from before it; the reads
+/// already running still answer their own callers.
 class _ForkWatchingClient extends http.BaseClient {
   _ForkWatchingClient(this._inner);
   final http.Client _inner;
@@ -35,16 +37,22 @@ class _ForkWatchingClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     ForkConnectionWarmer.noteRequest(request.url);
     if (request.method == 'GET' || request.method == 'HEAD') return _inner.send(request);
-    _forkWarm.clear();
+    _forkForgetReads();
     try {
       return await _inner.send(request);
     } finally {
-      _forkWarm.clear();
+      _forkForgetReads();
     }
   }
 
   @override
   void close() => _inner.close();
+}
+
+void _forkForgetReads() {
+  _forkWarm.clear();
+  _forkInFlight.clear();
+  _forkJobPolls.clear();
 }
 
 /// Logs every BookOrbit GET with its time (`[BookOrbit] GET /path -> status
@@ -141,6 +149,8 @@ int _forkCacheGeneration = 0;
 
 void _forkPerfClearCaches() {
   _forkCacheGeneration++;
+  _forkInFlight.clear();
+  ForkConnectionWarmer.forget();
   _forkDashboardClearCaches();
   _forkNoManifest.clear();
   _forkItems.clear();
@@ -158,6 +168,11 @@ final ValueNotifier<({Map<String, Map<String, dynamic>> ebook, bool cardsChanged
     ValueNotifier(null);
 
 extension _ForkBookOrbitPerf on BookOrbitApiService {
+  /// `/auth/me` for the permission check, shared with `_mySettings`'s read:
+  /// a read up to 10 minutes old will do, as permissions are read once.
+  Future<Map<String, dynamic>> _forkAccountMe() => _cached('auth-me', const Duration(minutes: 10),
+      () async => await _boGet('/auth/me') as Map<String, dynamic>);
+
   /// `_addEbookPercents` behind `_allProgress`'s answer; it fills the same
   /// maps in, then [forkLateEbookProgress] gets the books whose ebook
   /// position it changed. Dropped when the caches were cleared meanwhile
@@ -297,19 +312,6 @@ extension _ForkBookOrbitPerf on BookOrbitApiService {
       return null;
     }
   }
-
-  /// The permissions the sync button needs, from one `/auth/me` per ten
-  /// minutes instead of one per sheet (each sheet gets a fresh service).
-  Future<void> _forkLoadPermissions() async {
-    if (_permissions != null) return;
-    try {
-      _readPermissions(await _cached('fork-auth-me', const Duration(minutes: 10),
-          () async => await _boGet('/auth/me') as Map<String, dynamic>));
-    } catch (e) {
-      // `_can` reads /auth/me itself and answers false when that fails too.
-      debugPrint('[BookOrbit] Could not read permissions: $e');
-    }
-  }
 }
 
 /// Whether [forkCachedBookOrbitItem] answers with the book's full detail, not
@@ -359,4 +361,11 @@ void forkPerfTestSeedDetail(String id, Map<String, dynamic>? detail) {
 void forkPerfTestReset() {
   _forkPerfClearCaches();
   BookOrbitApiService.clearCaches();
+}
+
+/// Makes the cached answer for [key] [by] older, as if that time had passed.
+@visibleForTesting
+void forkPerfTestAge(String key, Duration by) {
+  final hit = BookOrbitApiService._recent[key];
+  if (hit != null) BookOrbitApiService._recent[key] = (at: hit.at.subtract(by), value: hit.value);
 }

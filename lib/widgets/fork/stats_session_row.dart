@@ -1,7 +1,7 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/api_service.dart';
+import 'small_cover.dart';
 
 // Fork-owned: a Recent sessions row on the Stats screen, drawn like Activity's
 // session rows: the book's cover (an ebook's own, portrait), the title, and a
@@ -44,7 +44,16 @@ class ForkStatsSessionRow extends StatelessWidget {
         child: Row(children: [
           SizedBox(
             width: 44,
-            child: Center(child: _cover(cs, id, reading)),
+            child: Center(
+              child: ForkSmallCover(
+                api: api,
+                bookId: id,
+                width: reading ? 31 : 44,
+                height: 44,
+                slot: reading ? 'ebook' : null,
+                fallbackIcon: reading ? Icons.menu_book_rounded : Icons.book_rounded,
+              ),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -74,34 +83,6 @@ class ForkStatsSessionRow extends StatelessWidget {
           ),
           Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurfaceVariant),
         ]),
-      ),
-    );
-  }
-
-  Widget _cover(ColorScheme cs, String? id, bool reading) {
-    final fallback = Icon(reading ? Icons.menu_book_rounded : Icons.book_rounded,
-        size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.4));
-    final api = this.api;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        width: reading ? 31 : 44,
-        height: 44,
-        color: cs.surfaceContainerHighest,
-        child: api == null || id == null || id.isEmpty
-            ? fallback
-            : Image(
-                image: ResizeImage(
-                  CachedNetworkImageProvider(
-                    api.getCoverUrl(id, width: 200, coverSlot: reading ? 'ebook' : null),
-                    headers: api.mediaHeaders,
-                  ),
-                  width: reading ? 93 : 132,
-                ),
-                gaplessPlayback: true,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => fallback,
-              ),
       ),
     );
   }

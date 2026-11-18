@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:absorb/services/api_service.dart';
 import 'package:absorb/services/fork/open_routes_model.dart';
+import 'package:absorb/services/scoped_prefs.dart';
+import 'package:absorb/services/user_account_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -45,11 +47,15 @@ class _Server {
   /// By call: answer with this status and body instead.
   final Map<String, (int, Object)> errors = {};
 
+  /// By call: run this before answering.
+  final Map<String, Future<void> Function()> before = {};
+
   http.Client get client => MockClient((req) async {
         final path = req.url.path.replaceFirst('/api/v1', '');
         final call = '${req.method} $path';
         calls.add(call);
         urls.add(req.url);
+        await before[call]?.call();
         if (req.body.isNotEmpty) bodies.add(jsonDecode(req.body));
         if (path == '/app-info') {
           return appInfoFails ? _ok({'message': 'down'}, 500) : _ok({'version': '3.7.0', 'features': features});
@@ -116,14 +122,25 @@ void main() {
       expect(write['text'], {'cfi': 'epubcfi(/6/4)'});
     });
 
-    test('a server without the feature keeps the older route', () async {
+    test('a server without the open route falls back to the older one, and remembers', () async {
       final s = _Server(features: const ['other'], guarded: false)
+        ..answers['GET /books/1'] = epubBook
+        ..answers['POST /books/files/39/progress'] = const {};
+      final api = _api(s);
+      final ok = await api.updateEbookProgress('1', ebookLocation: 'epubcfi(/6/4)', ebookProgress: 0.5);
+      expect(ok, isTrue, reason: s.calls.join('\n'));
+      expect(s.calls, contains('POST /books/files/39/progress'));
+      await api.updateEbookProgress('1', ebookLocation: 'epubcfi(/6/8)', ebookProgress: 0.6);
+      expect(s.count('PUT /reading-progress'), 1, reason: 'the second save goes straight to the older route');
+    });
+
+    test('a server whose features could not be read and has no open route still saves', () async {
+      final s = _Server(appInfoFails: true, guarded: false)
         ..answers['GET /books/1'] = epubBook
         ..answers['POST /books/files/39/progress'] = const {};
       final ok = await _api(s).updateEbookProgress('1', ebookLocation: 'epubcfi(/6/4)', ebookProgress: 0.5);
       expect(ok, isTrue, reason: s.calls.join('\n'));
       expect(s.calls, contains('POST /books/files/39/progress'));
-      expect(s.calls, isNot(contains('PUT /reading-progress')));
     });
 
     test('a server whose features could not be read still gets the open route', () async {
@@ -332,6 +349,137 @@ void main() {
       expect(s.count('GET /monitored/authors/a1'), reads + 1);
     });
 
+    test('a failed summary read keeps the Watchlist in the library list', () async {
+      var now = DateTime(2026, 11, 15, 12);
+      forkWatchNow = () => now;
+      addTearDown(() => forkWatchNow = DateTime.now);
+      final s = _Server()
+        ..answers['GET /libraries'] = const []
+        ..answers['GET /monitored'] = {'authors': 3}
+        ..answers['GET /monitored/releases'] = {'total': 0};
+      final api = _api(s);
+      final first = await api.getLibraries();
+      expect(first.where((l) => (l as Map)['id'] == ApiService.watchlistLibraryId), hasLength(1),
+          reason: s.calls.join('\n'));
+      now = now.add(const Duration(minutes: 6));
+      s.statuses['GET /monitored'] = 503;
+      final second = await api.getLibraries();
+      expect(second.where((l) => (l as Map)['id'] == ApiService.watchlistLibraryId), hasLength(1),
+          reason: 'a blip must not drop the library');
+    });
+
+    group('a request held by two authors', () {
+      Map<String, Object> author(String id, String workId) => {
+            'author': {'id': id, 'authorName': 'Author $id'},
+            'works': [
+              {
+                'id': workId,
+                'title': 'Work $workId',
+                'ownedFormats': const <String>[],
+                'requestIds': {'audiobook': 77},
+                'requestStatuses': {'audiobook': 'importing'},
+              },
+            ],
+          };
+
+      Future<(BookOrbitApiService, _Server)> seeded() async {
+        final s = _Server()
+          ..answers['GET /monitored/authors/a1'] = author('a1', 'w1')
+          ..answers['GET /monitored/authors/a2'] = author('a2', 'w2')
+          ..answers['GET /book-requests/77'] = {'status': 'available', 'matchedBookId': 5};
+        final api = _api(s);
+        await api.getAuthorById('watch-author-a1');
+        await api.getAuthorById('watch-author-a2');
+        return (api, s);
+      }
+
+      test('one failing author re-read does not stop the other', () async {
+        final (api, s) = await seeded();
+        final reads = s.count('GET /monitored/authors/a2');
+        s.statuses['GET /monitored/authors/a1'] = 500;
+        final res = await api.watchlistRequestStatus(77);
+        expect(res?['refreshed'], isTrue, reason: s.calls.join('\n'));
+        expect(s.count('GET /monitored/authors/a2'), reads + 1);
+      });
+
+      test('an account switch forgets when the authors were re-read', () async {
+        final (api, s) = await seeded();
+        expect((await api.watchlistRequestStatus(77))?['refreshed'], isTrue);
+        BookOrbitApiService.clearCaches();
+        await api.getAuthorById('watch-author-a1');
+        expect((await api.watchlistRequestStatus(77))?['refreshed'], isTrue, reason: s.calls.join('\n'));
+      });
+    });
+
+    group('an account switch while the Watchlist loads', () {
+      test('the old account\'s summary is not kept for the new one', () async {
+        var switched = false;
+        final s = _Server()
+          ..answers['GET /libraries'] = const []
+          ..answers['GET /monitored'] = {'authors': 3}
+          ..answers['GET /monitored/releases'] = {'total': 0};
+        s.before['GET /monitored'] = () async {
+          if (switched) return;
+          switched = true;
+          BookOrbitApiService.clearCaches();
+        };
+        final api = _api(s);
+        await api.getLibraries();
+        await api.getLibraries();
+        expect(s.count('GET /monitored'), 2, reason: s.calls.join('\n'));
+      });
+
+      test('the old account\'s shelf items are not kept for the new one', () async {
+        var switched = false;
+        final s = _Server()
+          ..answers['GET /monitored'] = {'authors': 1}
+          ..answers['GET /monitored/releases'] = {
+            'total': 1,
+            'items': [
+              {
+                'workId': 'w1',
+                'format': 'audiobook',
+                'status': 'needs_attention',
+                'work': {'id': 'w1', 'title': 'Old account work'},
+              },
+            ],
+          };
+        s.before['GET /monitored/releases'] = () async {
+          // The shelf's own page, not the library badge's count.
+          if (switched || s.urls.last.queryParameters['size'] != '20') return;
+          switched = true;
+          BookOrbitApiService.clearCaches();
+        };
+        final api = _api(s);
+        await api.getPersonalizedView(ApiService.watchlistLibraryId, shelves: ['watch-needs-you'], limit: 20);
+        expect(await api.getLibraryItem('watch-w1'), isNull, reason: s.calls.join('\n'));
+      });
+
+      test('the old account\'s Dashboard settings are not kept for the new one', () async {
+        var switched = false;
+        final s = _Server()..answers['GET /auth/me'] = {'settings': <String, Object>{}};
+        s.before['GET /auth/me'] = () async {
+          if (switched) return;
+          switched = true;
+          BookOrbitApiService.clearCaches();
+        };
+        final api = _api(s);
+        await api.getPersonalizedView(BookOrbitApiService.dashboardLibraryId, shelves: ['continue-listening'], limit: 5);
+        expect(api.forkDashboardConfigured, isNull, reason: s.calls.join('\n'));
+      });
+    });
+
+    test('the library list keeps the server libraries before the Watchlist', () async {
+      final s = _Server()
+        ..answers['GET /libraries'] = [
+          {'id': 3, 'name': 'Books', 'folders': <Object>[]},
+        ]
+        ..answers['GET /monitored'] = {'authors': 1}
+        ..answers['GET /monitored/releases'] = {'total': 0};
+      final libs = await _api(s).getLibraries();
+      expect([for (final l in libs) (l as Map)['id']], ['3', ApiService.watchlistLibraryId], reason: s.calls.join('\n'));
+    });
+
     test('a request not matched to a book yet reads no author', () async {
       final s = _Server()..answers['GET /book-requests/88'] = {'status': 'available', 'matchedBookId': null};
       final res = await _api(s).watchlistRequestStatus(88);
@@ -441,6 +589,27 @@ void main() {
       final s = statsServer();
       await _api(s).getListeningStats();
       expect(s.calls.length, lessThan(30), reason: s.calls.join('\n'));
+    });
+
+    test('a new reading goal shows on the next Stats load', () async {
+      var goal = 12;
+      final s = statsServer()
+        ..answers['POST /dashboard/widgets/batch'] = ((Map<String, String> _) => {
+              'items': [
+                {
+                  'type': 'reading-goal',
+                  'data': {'goalBooks': goal},
+                },
+              ],
+            })
+        ..answers['PATCH /users/me/settings'] = const {};
+      final api = _api(s);
+      final before = await api.getListeningStats();
+      expect((before!['bookOrbit'] as Map)['goalBooks'], 12, reason: s.calls.join('\n'));
+      goal = 20;
+      expect(await api.forkSetReadingGoal(20), isTrue);
+      final after = await api.getListeningStats();
+      expect((after!['bookOrbit'] as Map)['goalBooks'], 20);
     });
 
     test('with no day totals there are no stats, not zeros', () async {
@@ -618,6 +787,32 @@ void main() {
         s.statuses.clear();
         final again = await api.getListeningStats();
         expect(listened(again!), greaterThan(0), reason: 'read again, not five minutes of nothing');
+      });
+
+      test('weeks read for one account are not kept for the account switched to meanwhile', () async {
+        Future<void> signInAs(String scope) async {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('active_account_scope', scope);
+          await UserAccountService().init();
+        }
+
+        addTearDown(() async {
+          await (await SharedPreferences.getInstance()).remove('active_account_scope');
+          await UserAccountService().init();
+        });
+        await signInAs('a@one');
+        final s = history(3);
+        var switched = false;
+        s.before['GET /user-statistics/session-timeline'] = () async {
+          if (switched) return;
+          switched = true;
+          // As AuthProvider.switchToAccount does: caches first, then the scope.
+          BookOrbitApiService.clearCaches();
+          await signInAs('b@one');
+        };
+        await _api(s).getListeningStats();
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString(ScopedPrefs.keyForScope('b@one', 'fork_stats_weeks')), isNull);
       });
 
       test('a changed session sends kept weeks back to be read, counting until then', () async {

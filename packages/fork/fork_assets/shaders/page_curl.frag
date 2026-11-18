@@ -28,8 +28,18 @@ out vec4 fragColor;
 
 const float PI = 3.14159265;
 
-bool onPage(vec2 p) {
-  return p.x >= 0.0 && p.y >= 0.0 && p.x <= uSize.x && p.y <= uSize.y;
+// How far outside the page a point is; negative inside. Taken from
+// upstream's shader: one distance gives both the soft shadow beside the
+// turned page and smooth edges, where the fork once tested 16 points.
+float outside(vec2 q) {
+  vec2 d = max(-q, q - uSize);
+  return max(d.x, d.y);
+}
+
+// How much of a pixel at [q] the page covers: 1 inside, 0 outside, a
+// smooth step across its edge.
+float cover(vec2 q) {
+  return clamp(0.5 - outside(q), 0.0, 1.0);
 }
 
 bool onPicture(vec2 p) {
@@ -71,27 +81,12 @@ vec4 shade(vec4 c, float a) {
   return vec4(c.rgb * (1.0 - a), c.a * (1.0 - a) + a);
 }
 
-// True where the back of the page, rolled or lying flat, is over [q].
-bool covered(vec2 q) {
-  float r = max(uRadius, 0.5);
-  float d = dot(q - uAxis, uNormal);
-  if (d > r) return false;
-  if (d >= 0.0) {
-    float t = asin(clamp(d / r, 0.0, 1.0));
-    return onPage(q + uNormal * (r * (PI - t) - d));
-  }
-  return onPage(q + uNormal * (PI * r - 2.0 * d));
-}
-
-// The soft shadow the turned-over page throws on what lies beside it.
-float flapShadow(vec2 p) {
-  float near = 0.0;
-  for (int i = 0; i < 8; i++) {
-    float ang = float(i) * PI * 0.25;
-    if (covered(p + vec2(cos(ang), sin(ang)) * 7.0)) near += 1.0;
-    if (covered(p + vec2(cos(ang + PI * 0.125), sin(ang + PI * 0.125)) * 16.0)) near += 1.0;
-  }
-  return 0.28 * near / 16.0;
+// The soft shadow the turned-over page throws beside it. [back] is where
+// this point would lie on the page if the back of the page reached it; the
+// further outside the page that is, the further the point is from the
+// page's edge.
+float flapShadow(vec2 back) {
+  return 0.28 * (1.0 - smoothstep(0.0, 16.0, outside(back)));
 }
 
 // Both shadows together.
@@ -106,51 +101,42 @@ void main() {
   float d = dot(p - uAxis, n);
 
   if (d > r) {
-    // Clear of the roll: the next page, in the roll's shadow near it. That
-    // includes where the fold meets the edge and the page's own edge has
-    // curled away: the roll still hangs over it there.
-    vec4 c = underAt(p);
+    // Clear of the roll: the next page, in the roll's shadow near it, but
+    // only where the roll is: past the page's lifted corner nothing hangs
+    // over it.
+    vec2 crest = p + n * (r * PI * 0.5 - d);
+    float there = 1.0 - smoothstep(-2.0, 28.0, outside(crest));
     float a = 0.36 * exp(-(d - r) / (r * 0.6 + 4.0));
-    fragColor = shade(c, both(a, flapShadow(p)));
+    fragColor = shade(underAt(p), a * there);
     return;
   }
 
   if (d >= 0.0) {
-    // Under the roll: its upper, back side if the page reaches round that
-    // far, otherwise its lower, front side.
+    // Under the roll: the next page, then its lower, front side, then its
+    // upper, back side, each drawn where the page reaches that far.
     float t = asin(clamp(d / r, 0.0, 1.0));
+    float edge = clamp(r - d, 0.0, 1.0);
     vec2 back = p + n * (r * (PI - t) - d);
-    if (onPage(back)) {
-      // Brightest at the crest, a little shadowed where it meets the flap.
-      float s = d / r;
-      fragColor = backAt(back, 0.9 + 0.16 * s - 0.08 * (1.0 - s) * (1.0 - s));
-      return;
-    }
     vec2 front = p + n * (r * t - d);
-    if (onPage(front)) {
-      // The print bends away from the light and falls into shade toward
-      // the crest, under the shadow of the page turned over beside it.
-      float k = t / (PI * 0.5);
-      vec4 c = topAt(front);
-      fragColor = shade(c, both(0.12 + 0.45 * pow(k, 1.2), flapShadow(p)));
-      return;
-    }
-    vec4 c = underAt(p);
-    fragColor = shade(c, both(0.36 + 0.1 * (1.0 - d / r), flapShadow(p)));
+    vec4 c = shade(underAt(p), both(0.36 + 0.1 * (1.0 - d / r), flapShadow(back)));
+    // The print bends away from the light and falls into shade toward the
+    // crest, under the shadow of the page turned over beside it.
+    float k = t / (PI * 0.5);
+    vec4 f = shade(topAt(front), both(0.12 + 0.45 * pow(k, 1.2), flapShadow(back)));
+    c = mix(c, f, cover(front) * edge);
+    // Brightest at the crest, a little shadowed where it meets the flap.
+    float s = d / r;
+    vec4 b = backAt(back, 0.9 + 0.16 * s - 0.08 * (1.0 - s) * (1.0 - s));
+    fragColor = mix(c, b, cover(back) * edge);
     return;
   }
 
-  // Behind the axis: the flap lying back over the page, or the page itself.
+  // Behind the axis: the flat page, darkening a little where it starts to
+  // lift, with the soft shadow the flap throws beside it, and the flap
+  // lying back over it, lit evenly and darkening toward the fold.
   vec2 flap = p + n * (PI * r - 2.0 * d);
-  if (onPage(flap)) {
-    // Lit evenly, darkening toward the fold.
-    float k = clamp(-d / (r * 2.0), 0.0, 1.0);
-    fragColor = backAt(flap, 0.86 + 0.08 * k);
-    return;
-  }
-  // The flat page, darkening a little where it starts to lift, with the
-  // soft shadow the flap throws beside it.
-  vec4 c = topAt(p);
   float lifting = 0.12 * clamp(1.0 + d / (r * 0.6), 0.0, 1.0);
-  fragColor = shade(c, both(lifting, flapShadow(p)));
+  vec4 c = shade(topAt(p), both(lifting, flapShadow(flap)));
+  float k = clamp(-d / (r * 2.0), 0.0, 1.0);
+  fragColor = mix(c, backAt(flap, 0.86 + 0.08 * k), cover(flap));
 }

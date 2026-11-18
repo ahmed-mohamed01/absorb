@@ -15,6 +15,7 @@ import '../../services/fork/dashboard_widgets_model.dart';
 import '../../services/fork/dashboard_layout_model.dart';
 import '../../services/fork/home_prefs.dart';
 import 'home_edit.dart';
+import 'scroll_haptics.dart';
 import '../wavy_progress_indicator.dart';
 
 // Fork-owned: the widget strip at the top of the Dashboard Home (Currently
@@ -40,7 +41,7 @@ class ForkDashboardWidgetStrip extends StatefulWidget {
   /// Bumped by Home's pull to refresh; any change refetches fresh.
   final int refreshTick;
 
-  /// Opens a book's detail sheet.
+  /// Continues a book: the reader or the player.
   final void Function(String bookId) onOpenBook;
 
   /// Opens the player, for the row of the book that is playing.
@@ -469,7 +470,10 @@ class ForkDashboardWidgetRow extends StatelessWidget {
       padding: const EdgeInsets.only(top: 12, bottom: 4),
       child: SizedBox(
         height: height,
-        child: ListView.separated(
+        child: NotificationListener<ScrollNotification>(
+          // A tick per card's width the strip moves.
+          onNotification: (n) => forkScrollTick(n, spacing: 160),
+          child: ListView.separated(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: _kSide),
           physics: const BouncingScrollPhysics(),
@@ -479,6 +483,7 @@ class ForkDashboardWidgetRow extends StatelessWidget {
             width: math.min(_cardWidth(shown[i]), maxWidth),
             child: decorate == null ? _card(context, shown[i]) : decorate!(shown[i], _card(context, shown[i])),
           ),
+        ),
         ),
       ),
     );
@@ -671,7 +676,10 @@ class _CurrentlyReadingBody extends StatelessWidget {
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
       );
     }
-    return ListView.builder(
+    return NotificationListener<ScrollNotification>(
+      // A tick per book row the list moves.
+      onNotification: (n) => forkScrollTick(n, spacing: 60),
+      child: ListView.builder(
       padding: EdgeInsets.zero,
       physics: const BouncingScrollPhysics(),
       itemCount: books.length,
@@ -692,7 +700,7 @@ class _CurrentlyReadingBody extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               key: ValueKey('fork-widget-book-${b.bookId}'),
-              // The playing book's row goes to the player; any other opens the book.
+              // The playing book's row goes to the player; any other continues the book.
               onTap: () => wavy ? onOpenPlayer() : onOpenBook(b.bookId),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
@@ -774,6 +782,7 @@ class _CurrentlyReadingBody extends StatelessWidget {
           ),
         );
       },
+    ),
     );
   }
 }

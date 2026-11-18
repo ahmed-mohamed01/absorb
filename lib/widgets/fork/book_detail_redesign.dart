@@ -525,7 +525,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
               ? null
               : () => saved ? _removeEbookOffline(context) : _downloadEbookOffline(context, auth, ebookFile, title),
           icon: _ebookOfflineDownloading
-              ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: accent))
+              ? SizedBox(width: 22, height: 22, child: AdaptiveSpinner(strokeWidth: 2, color: accent))
               : Icon(saved ? Icons.download_done_rounded : Icons.download_rounded, color: saved ? dlGreen : null),
         );
       });
@@ -1100,7 +1100,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
       ),
       child: Row(children: [
         SizedBox(width: 22, height: 22, child: loading
-            ? Padding(padding: const EdgeInsets.all(2), child: CircularProgressIndicator(strokeWidth: 2, color: accent))
+            ? Padding(padding: const EdgeInsets.all(2), child: AdaptiveSpinner(strokeWidth: 2, color: accent))
             : Icon(Icons.graphic_eq_rounded, size: 22, color: accent)),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1153,7 +1153,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(children: [
-            SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: accent)),
+            SizedBox(width: 14, height: 14, child: AdaptiveSpinner(strokeWidth: 2, color: accent)),
             const SizedBox(width: 10),
             Expanded(child: Text(to == SyncTarget.audio ? l.syncFindingAudio : l.syncFindingEbook,
                 overflow: TextOverflow.ellipsis, style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant))),

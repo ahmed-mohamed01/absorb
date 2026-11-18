@@ -8,6 +8,7 @@ import '../../services/api_service.dart';
 import '../../services/bookorbit_match.dart';
 import '../../services/fork/metadata_edit_form.dart';
 import '../overlay_toast.dart';
+import 'segmented.dart';
 
 /// The picks to save. [covers] holds the cover picked for each of
 /// `coverSlots`, by slot; [coverUrl] is the cover without `coverSlots`.
@@ -316,15 +317,14 @@ class _ForkMatchViewState extends State<ForkMatchView> with AutomaticKeepAliveCl
       ],
       const SizedBox(height: 10),
       if (_results.isNotEmpty) ...[
-        _segmented<_ResultFilter>(
-          context,
-          [
-            (value: _ResultFilter.all, label: _kAllResults, count: _results.length, icon: null),
-            (value: _ResultFilter.edition, label: _kEdition, count: strong.length, icon: Icons.menu_book_rounded),
-            (value: _ResultFilter.other, label: _kOther, count: possible.length + other.length, icon: Icons.layers_outlined),
+        ForkSegmented<_ResultFilter>(
+          segments: [
+            ForkSegment(_ResultFilter.all, _kAllResults, count: _results.length),
+            ForkSegment(_ResultFilter.edition, _kEdition, count: strong.length, icon: Icons.menu_book_rounded),
+            ForkSegment(_ResultFilter.other, _kOther, count: possible.length + other.length, icon: Icons.layers_outlined),
           ],
-          _resultFilter,
-          (v) => setState(() => _resultFilter = v),
+          selected: _resultFilter,
+          onChanged: (v) => setState(() => _resultFilter = v),
         ),
         const SizedBox(height: 12),
       ],
@@ -665,15 +665,14 @@ class _ForkMatchViewState extends State<ForkMatchView> with AutomaticKeepAliveCl
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), children: [
           _compareHeader(context, active, actionable, empties),
           const SizedBox(height: 12),
-          _segmented<_MatchFilter>(
-            context,
-            [
-              (value: _MatchFilter.differences, label: 'Differences', count: actionable.length, icon: null),
-              (value: _MatchFilter.all, label: 'All fields', count: allFields.length, icon: null),
-              (value: _MatchFilter.empty, label: 'Empty only', count: empties.length, icon: null),
+          ForkSegmented<_MatchFilter>(
+            segments: [
+              ForkSegment(_MatchFilter.differences, 'Differences', count: actionable.length),
+              ForkSegment(_MatchFilter.all, 'All fields', count: allFields.length),
+              ForkSegment(_MatchFilter.empty, 'Empty only', count: empties.length),
             ],
-            _filter,
-            (v) => setState(() => _filter = v),
+            selected: _filter,
+            onChanged: (v) => setState(() => _filter = v),
           ),
           const SizedBox(height: 12),
           if (widget.coverSlots != null)
@@ -780,64 +779,6 @@ class _ForkMatchViewState extends State<ForkMatchView> with AutomaticKeepAliveCl
           ]),
         ),
       ),
-    );
-  }
-
-  /// A grey track with a raised, neutral selected segment.
-  Widget _segmented<T>(
-    BuildContext context,
-    List<({T value, String label, int? count, IconData? icon})> items,
-    T selected,
-    ValueChanged<T> onSelect,
-  ) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(_kCardRadius)),
-      child: Row(children: [
-        for (final item in items)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: item.value == selected,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onSelect(item.value),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  decoration: BoxDecoration(
-                    color: item.value == selected ? cs.surfaceContainerHighest : Colors.transparent,
-                    borderRadius: BorderRadius.circular(_kControlRadius),
-                    border: Border.all(color: item.value == selected ? cs.outlineVariant : Colors.transparent),
-                  ),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    if (item.icon != null) ...[
-                      Icon(item.icon, size: 15, color: item.value == selected ? cs.onSurface : cs.onSurfaceVariant),
-                      const SizedBox(width: 4),
-                    ],
-                    Flexible(
-                      child: Text.rich(
-                        TextSpan(children: [
-                          TextSpan(text: item.label),
-                          if (item.count != null)
-                            TextSpan(text: '  ${item.count}', style: const TextStyle(fontWeight: FontWeight.w400)),
-                        ]),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: item.value == selected ? cs.onSurface : cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-      ]),
     );
   }
 

@@ -115,7 +115,10 @@ extension _ForkHomeShelf on HomeScreenState {
                     itemBuilder: (context, i) =>
                         card(items[i] as Map<String, dynamic>),
                   )
-                : ListView.separated(
+                : NotificationListener<ScrollNotification>(
+                    // A tick per card the shelf moves past.
+                    onNotification: (n) => forkScrollTick(n, spacing: (covers?.heroCardWidth ?? 150) + 10),
+                    child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     physics: const BouncingScrollPhysics(),
@@ -123,6 +126,7 @@ extension _ForkHomeShelf on HomeScreenState {
                     separatorBuilder: (_, __) => const SizedBox(width: 10),
                     itemBuilder: (context, i) =>
                         card(items[i] as Map<String, dynamic>),
+                  ),
                   ),
           ),
         ),

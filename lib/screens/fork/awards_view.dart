@@ -13,6 +13,8 @@ import '../../services/achievements.dart';
 import '../../services/api_service.dart';
 import '../../widgets/absorb_page_header.dart';
 import '../../widgets/book_detail_sheet.dart' show showBookDetailSheet;
+import '../../widgets/fork/load_failed.dart';
+import '../../widgets/fork/segmented.dart';
 import '../../widgets/overlay_toast.dart';
 import '../achievements_screen.dart'
     show
@@ -265,10 +267,10 @@ class _ForkAwardsViewState extends State<ForkAwardsView> {
             child: _off == true
                 ? _Message(icon: Icons.emoji_events_outlined, text: l.achievementsTurnedOff)
                 : _failed
-                ? _Message(
+                ? ForkLoadFailed(
                     icon: Icons.cloud_off_rounded,
-                    text: l.achievementsLoadFailed,
-                    action: TextButton(onPressed: () => unawaited(_reload(fresh: true)), child: Text(l.retry)),
+                    message: l.achievementsLoadFailed,
+                    onRetry: () => unawaited(_reload(fresh: true)),
                   )
                 : CircularProgressIndicator(strokeWidth: 2, color: cs.onSurface.withValues(alpha: 0.24)),
           ),
@@ -356,11 +358,10 @@ class _ForkAwardsViewState extends State<ForkAwardsView> {
 }
 
 class _Message extends StatelessWidget {
-  const _Message({required this.icon, required this.text, this.action});
+  const _Message({required this.icon, required this.text});
 
   final IconData icon;
   final String text;
-  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -376,7 +377,6 @@ class _Message extends StatelessWidget {
           textAlign: TextAlign.center,
           style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant.withValues(alpha: 0.7)),
         ),
-        if (action != null) action!,
       ],
     );
   }
@@ -851,63 +851,21 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
-    Widget segment(AchievementBucket? bucket, String label, int count) {
-      final on = selected == bucket;
-      return Expanded(
-        child: Semantics(
-          selected: on,
-          button: true,
-          child: Material(
-            color: on ? cs.surfaceContainerHighest : Colors.transparent,
-            elevation: on ? 1 : 0,
-            borderRadius: BorderRadius.circular(6),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: on ? null : () => onChanged(bucket),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                child: Column(
-                  children: [
-                    Text(
-                      '$count',
-                      style: tt.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: on ? cs.onSurface : cs.onSurface.withValues(alpha: 0.8),
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.bodySmall?.copyWith(color: on ? cs.onSurface : cs.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+    return ForkSegmented<AchievementBucket?>(
+      countAbove: true,
+      segments: [
+        ForkSegment(null, l.achievementsFilterAll, count: all),
+        ForkSegment(AchievementBucket.earned, l.achievementsFilterEarned, count: counts[AchievementBucket.earned]!),
+        ForkSegment(
+          AchievementBucket.inProgress,
+          l.achievementsFilterInProgress,
+          count: counts[AchievementBucket.inProgress]!,
         ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: cs.onSurface.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(8)),
-      child: Row(
-        children: [
-          segment(null, l.achievementsFilterAll, all),
-          const SizedBox(width: 3),
-          segment(AchievementBucket.earned, l.achievementsFilterEarned, counts[AchievementBucket.earned]!),
-          const SizedBox(width: 3),
-          segment(AchievementBucket.inProgress, l.achievementsFilterInProgress, counts[AchievementBucket.inProgress]!),
-          const SizedBox(width: 3),
-          segment(AchievementBucket.locked, l.achievementsFilterLocked, counts[AchievementBucket.locked]!),
-        ],
-      ),
+        ForkSegment(AchievementBucket.locked, l.achievementsFilterLocked, count: counts[AchievementBucket.locked]!),
+      ],
+      selected: selected,
+      onChanged: onChanged,
     );
   }
 }

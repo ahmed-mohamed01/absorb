@@ -201,24 +201,6 @@ class ForkWordMode {
         const SizedBox(width: 4),
       ];
 
-  /// The Reading tab's Standard / Sentence / Word picker. [mode] is 'none',
-  /// 'sentence' or 'word'.
-  static Widget modePicker(String mode, ValueChanged<String> onPick) => SizedBox(
-        width: double.infinity,
-        child: SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(
-                value: 'none', icon: Icon(Icons.auto_stories_outlined, size: 18), label: Text(ForkWordText.standard)),
-            ButtonSegment(
-                value: 'sentence', icon: Icon(Icons.short_text_rounded, size: 18), label: Text(ForkWordText.sentence)),
-            ButtonSegment(value: 'word', icon: Icon(Icons.bolt_rounded, size: 18), label: Text(ForkWordText.word)),
-          ],
-          selected: {mode},
-          showSelectedIcon: false,
-          onSelectionChanged: (sel) => onPick(sel.first),
-        ),
-      );
-
   /// Word mode's settings: a live preview on top, then its pace, the page
   /// theme (the same setting as the Page tab's, here so its look with the
   /// focus letter can be seen), focus letter, marks, alignment and position.
@@ -403,9 +385,6 @@ class ForkWordMode {
 
 /// Word mode's text. Plain constants until upstream takes the feature.
 abstract final class ForkWordText {
-  static const standard = 'Standard';
-  static const sentence = 'Sentence';
-  static const word = 'Word';
   static const hint = 'One word at a time, at a steady pace.';
   static const preview = 'Preview';
   static const wpmLabel = 'Words per minute';

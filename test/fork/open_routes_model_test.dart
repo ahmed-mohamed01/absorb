@@ -4,40 +4,6 @@ import 'package:absorb/services/fork/open_routes_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('forkProgressWrite', () {
-    test('groups an ebook save, without inventing narration fields', () {
-      final write = forkProgressWrite(7, {'percentage': 42.0, 'cfi': 'epubcfi(/6/4)'});
-      expect(write, {
-        'fileId': 7,
-        'percentage': 42.0,
-        'text': {'cfi': 'epubcfi(/6/4)'},
-      });
-    });
-
-    test('keeps a narration save and its explicit nulls', () {
-      final write = forkProgressWrite(7, {
-        'percentage': 10,
-        'positionSeconds': 90.5,
-        'mediaOverlayFragment': null,
-        'mediaOverlaySectionIndex': 2,
-        'source': 'narration',
-      });
-      expect(write['kind'], 'narration');
-      expect(write['narration'], {'seconds': 90.5, 'fragment': null, 'sectionIndex': 2});
-      expect(write.containsKey('text'), isFalse);
-    });
-
-    test('says when a late save was made, in UTC, and only then', () {
-      final at = DateTime.utc(2026, 11, 8, 10);
-      expect(forkProgressWrite(1, {'percentage': 5}, editedAt: at)['editedAt'], '2026-11-08T10:00:00.000Z');
-      expect(forkProgressWrite(1, {'percentage': 5}).containsKey('editedAt'), isFalse);
-    });
-
-    test('sends a page number as text', () {
-      expect(forkProgressWrite(1, {'percentage': 5, 'pageNumber': 12})['text'], {'page': 12});
-    });
-  });
-
   group('forkIsListeningFormat', () {
     test('audio formats and sessions with no file are listening', () {
       for (final f in ['M4B', 'mp3', 'flac', 'UNKNOWN', '', null]) {
@@ -69,6 +35,16 @@ void main() {
     expect(forkMergedInto('{"message":"Book 1 not found"}'), isNull);
     expect(forkMergedInto('{"errorCode":"OTHER","errorMeta":{"targetBookId":2}}'), isNull);
     expect(forkMergedInto('not json'), isNull);
+  });
+
+  test('forkMergedInto follows only a book id, never a path or query', () {
+    String body(Object id) => jsonEncode({'errorCode': 'BOOK_MERGED', 'errorMeta': {'targetBookId': id}});
+    expect(forkMergedInto(body('7')), '7');
+    expect(forkMergedInto(body('1/../../users/me')), isNull);
+    expect(forkMergedInto(body('1?x=')), isNull);
+    expect(forkMergedInto(body(0)), isNull);
+    expect(forkMergedInto(body(-3)), isNull);
+    expect(forkMergedInto(body(2.5)), isNull);
   });
 
   test('forkWidgetStatsUsable needs both reads', () {

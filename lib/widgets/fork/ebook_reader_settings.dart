@@ -4,7 +4,22 @@ part of '../ebook_reader_view.dart';
 bool get _forkReaderSettings => true;
 
 const _bookHighlightKey = 'read_along_highlight';
-const _bookReadAlongModeKey = 'read_along_mode';
+
+/// Keeps a settings preview paragraph short. The first of two keeps its end,
+/// so it leads into the second; the second keeps its start. Either way an
+/// ellipsis marks the side that was cut.
+String readerPreviewClip(String text, {required bool fromEnd}) {
+  const limit = 70;
+  if (text.length <= limit) return text;
+  if (fromEnd) {
+    final cut = text.substring(text.length - limit);
+    final space = cut.indexOf(' ');
+    return '…${space < 0 ? cut : cut.substring(space + 1)}';
+  }
+  final cut = text.substring(0, limit);
+  final space = cut.lastIndexOf(' ');
+  return '${space < 0 ? cut : cut.substring(0, space)}…';
+}
 
 typedef _ReaderAppearance = ({
   int fontSize,
@@ -22,7 +37,6 @@ typedef _ReaderAppearance = ({
   String readerDirection,
   String readerAppearance,
   int? bookHighlightColor,
-  String? bookReadAlongMode,
   int spread,
   bool scroll,
   String turnStyle,
@@ -359,7 +373,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
             rightToLeft: _readerRtl,
             highlight: Color(_readerHighlightColor),
             wordHighlight:
-                _readerReadAlongMode == 'word' &&
+                LyricsService.instance.readAlongMode == 'word' &&
                 !PlayerSettings.einkMode &&
                 !_useNarration,
           );
@@ -398,11 +412,11 @@ extension _EbookReaderSettings on EbookReaderViewState {
                 (l.readerAppearance, Icons.palette_outlined),
                 (l.readerReadingMode, Icons.auto_stories_outlined),
                 (l.readerSectionScreen, Icons.smartphone),
-              ], (tab) => _forkShowSettingsTab(tab, setSheetState)),
+              ], (tab) => _showSettingsTab(tab, setSheetState)),
               const SizedBox(height: 4),
             ],
           );
-          final tabContent = _forkSettingsTabSwitcher(
+          final tabContent = _settingsTabSwitcher(
             Column(
               key: ValueKey(_settingsTab),
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1233,43 +1247,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
         ? (v < 0 ? 1 : -1)
         : 0;
     if (dir == 0) return;
-    _forkShowSettingsTab((_settingsTab + dir).clamp(0, 2), setSheetState);
-  }
-
-  void _forkShowSettingsTab(
-    int tab,
-    void Function(void Function()) setSheetState,
-  ) {
-    if (tab == _settingsTab) return;
-    setSheetState(() {
-      _settingsTabDir = tab > _settingsTab ? 1 : -1;
-      _settingsTab = tab;
-    });
-  }
-
-  /// The chosen tab's settings sliding in from the side the swipe came from.
-  Widget _forkSettingsTabSwitcher(Widget child) {
-    if (PlayerSettings.einkMode) return child;
-    final dir = _settingsTabDir.toDouble();
-    final current = child.key;
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 220),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeIn,
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        alignment: Alignment.topCenter,
-        children: [...previousChildren, if (currentChild != null) currentChild],
-      ),
-      transitionBuilder: (w, animation) {
-        final incoming = w.key == current;
-        final from = Offset((incoming ? 0.12 : -0.12) * dir, 0);
-        return SlideTransition(
-          position: Tween(begin: from, end: Offset.zero).animate(animation),
-          child: FadeTransition(opacity: animation, child: w),
-        );
-      },
-      child: child,
-    );
+    _showSettingsTab((_settingsTab + dir).clamp(0, 2), setSheetState);
   }
 
   Brightness _readerBrightness(BuildContext context) =>
@@ -1281,9 +1259,6 @@ extension _EbookReaderSettings on EbookReaderViewState {
 
   int get _readerHighlightColor =>
       _bookHighlightColor ?? LyricsService.instance.readAlongColor;
-
-  String get _readerReadAlongMode =>
-      _bookReadAlongMode ?? LyricsService.instance.readAlongMode;
 
   void _syncReaderBrightness() {
     final brightness = _readerBrightness(context);
@@ -1452,7 +1427,6 @@ extension _EbookReaderSettings on EbookReaderViewState {
         );
     final prefs = await SharedPreferences.getInstance();
     final highlight = overrides[_bookHighlightKey];
-    final readAlong = overrides[_bookReadAlongModeKey];
     final savedTurn =
         overrides[EbookReaderViewState._kTurnStyle] ??
         prefs.getString(EbookReaderViewState._kTurnStyle);
@@ -1496,9 +1470,6 @@ extension _EbookReaderSettings on EbookReaderViewState {
       sentenceTransition: const ['fade', 'slide', 'burst'].contains(transition)
           ? transition
           : 'none',
-      bookReadAlongMode: readAlong == 'word' || readAlong == 'sentence'
-          ? readAlong as String
-          : null,
       fontSize: fontSize,
       fontId: fontId,
       themeId: themeId,
@@ -1540,7 +1511,6 @@ extension _EbookReaderSettings on EbookReaderViewState {
     _readerDirection = values.readerDirection;
     _readerAppearance = values.readerAppearance;
     _bookHighlightColor = values.bookHighlightColor;
-    _bookReadAlongMode = values.bookReadAlongMode;
     _spread = EbookReaderViewState._spreadModes[values.spread];
     _scroll = values.scroll;
     _turnStyle = values.turnStyle;
@@ -1706,25 +1676,10 @@ extension _EbookReaderSettings on EbookReaderViewState {
           ? [l.readerPreviewFirst, l.readerPreviewSecond]
           : [
               for (final (i, text) in sentences.indexed)
-                _previewClip(text, fromEnd: i == 0 && sentences.length > 1),
+                readerPreviewClip(text, fromEnd: i == 0 && sentences.length > 1),
             ],
       language: language,
     );
-  }
-
-  /// Keeps the preview to two short paragraphs. The first one already opens
-  /// with an ellipsis, so it keeps its end; the second keeps its start.
-  static String _previewClip(String text, {required bool fromEnd}) {
-    const limit = 70;
-    if (text.length <= limit) return text;
-    if (fromEnd) {
-      final cut = text.substring(text.length - limit);
-      final space = cut.indexOf(' ');
-      return space < 0 ? cut : cut.substring(space + 1);
-    }
-    final cut = text.substring(0, limit);
-    final space = cut.lastIndexOf(' ');
-    return '${space < 0 ? cut : cut.substring(0, space)}…';
   }
 
   Future<({String family, String css})?> _readPublisherPreviewFont() async {
@@ -1750,7 +1705,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
 
   // State mutations live on the reader. This bridge keeps the controls in a
   // separate part without exposing settings state to unrelated widgets.
-  void _refreshReader(VoidCallback change) => _changeReaderSettings(change);
+  void _refreshReader(VoidCallback change) => _forkSetState(change);
 }
 
 class _ReaderSettingsSlider extends StatelessWidget {
@@ -2185,7 +2140,7 @@ extension _ReaderSettingsControls on EbookReaderViewState {
             arguments: {
               'options': {
                 'css': css,
-                'family': font.family,
+                'family': readerFontCssFamily(font),
                 'text': text,
                 'size': style.fontSize ?? 16,
                 'weight': (style.fontWeight?.index ?? 3) * 100 + 100,
@@ -2641,7 +2596,7 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
       return (family: 'serif', css: '');
     }
     return (
-      family: font.downloadable ? '"${font.family}"' : font.family,
+      family: readerFontCssFamily(font),
       css: await ReaderFontService().fontFaceCss(font),
     );
   }

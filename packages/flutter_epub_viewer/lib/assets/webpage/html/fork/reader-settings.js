@@ -56,10 +56,11 @@ async function readerPreviewSentences() {
 }
 
 // Draw installed web fonts through the same browser that renders the book.
+// [family] arrives as the quoted CSS string the @font-face rules declare.
 async function readerFontLabel({ css, family, text, size, weight, color }) {
   const style = document.createElement("style");
   const alias = "absorb-settings-" + crypto.getRandomValues(new Uint32Array(1))[0];
-  style.textContent = css.replaceAll(`font-family:"${family}"`, `font-family:"${alias}"`);
+  style.textContent = css.replaceAll(`font-family:${family}`, `font-family:"${alias}"`);
   document.head.append(style);
   try {
     const font = `${weight} ${size}px "${alias}"`;

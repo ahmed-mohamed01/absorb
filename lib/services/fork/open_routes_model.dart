@@ -19,37 +19,15 @@ const forkBookLookupsPerWeek = 4;
 typedef ForkIsoWeek = ({int year, int week});
 typedef ForkMediaSplit = ({num listening, num reading});
 
-/// One write for `PUT /reading-progress` from the older route's [body].
-/// Narration fields stay out when [body] leaves them out, which keeps the
-/// marker the server holds; only an explicit null clears it.
-/// [editedAt] is when the move was made, for one saved late: a position saved
-/// on the server since then stays.
-Map<String, dynamic> forkProgressWrite(int fileId, Map<String, dynamic> body, {DateTime? editedAt}) => {
-      'fileId': fileId,
-      'percentage': body['percentage'],
-      if (editedAt != null) 'editedAt': editedAt.toUtc().toIso8601String(),
-      if (body['source'] != null) 'kind': body['source'],
-      if (body.containsKey('cfi') || body.containsKey('pageNumber'))
-        'text': {
-          if (body.containsKey('cfi')) 'cfi': body['cfi'],
-          if (body.containsKey('pageNumber')) 'page': body['pageNumber'],
-        },
-      if (body.containsKey('positionSeconds') ||
-          body.containsKey('mediaOverlayFragment') ||
-          body.containsKey('mediaOverlaySectionIndex'))
-        'narration': {
-          if (body.containsKey('positionSeconds')) 'seconds': body['positionSeconds'],
-          if (body.containsKey('mediaOverlayFragment')) 'fragment': body['mediaOverlayFragment'],
-          if (body.containsKey('mediaOverlaySectionIndex')) 'sectionIndex': body['mediaOverlaySectionIndex'],
-        },
-    };
-
 /// The book a 404 [body] says this one was merged into, if it says so.
+/// Only a whole positive id is followed: the body is the server's, and the
+/// id goes into a request path.
 String? forkMergedInto(String body) {
   try {
     final decoded = jsonDecode(body);
     if (decoded is! Map || decoded['errorCode'] != 'BOOK_MERGED') return null;
-    return (decoded['errorMeta'] as Map?)?['targetBookId']?.toString();
+    final id = int.tryParse('${(decoded['errorMeta'] as Map?)?['targetBookId']}');
+    return id != null && id > 0 ? '$id' : null;
   } catch (_) {
     return null;
   }

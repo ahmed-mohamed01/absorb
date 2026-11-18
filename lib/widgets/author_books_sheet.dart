@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'expressive.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
     show ImageRenderMethodForWeb;
@@ -150,7 +151,6 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   @override
   Widget build(BuildContext context) {
-    if (kForkAuthorBooks) return _forkBuild(context); // Fork
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
@@ -164,7 +164,7 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildHeader(cs, tt, headers, l, canEdit: canEdit),
-          const Expanded(child: Center(child: CircularProgressIndicator())),
+          const Expanded(child: Center(child: AdaptiveSpinner())),
         ],
       );
     }
@@ -366,9 +366,9 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   /// Build a flat list of items mixing collapsed series tiles and standalone books.
   List<dynamic> _buildCollapsedItems(List<_BookSection> sections) {
-    if (kForkAuthorBooks) return _forkBuildCollapsedItems(sections); // Fork
     final items = <dynamic>[];
     for (final section in sections) {
+      if (kForkAuthorBooks && _forkAddedAsBooks(items, section)) continue; // Fork
       if (section.isStandalone) {
         items.addAll(section.books);
       } else {
@@ -380,7 +380,6 @@ class _AuthorBooksSheetState extends State<AuthorBooksSheet> {
 
   Widget _buildListView(ColorScheme cs, TextTheme tt, LibraryProvider lib,
       List<_BookSection> sections, List<Widget> headerWidgets, double bottomPad, AppLocalizations l) {
-    if (kForkAuthorBooks) return _forkBuildListView(cs, tt, lib, sections, headerWidgets, bottomPad, l); // Fork
     final items = <Widget>[...headerWidgets];
     if (_groupBySeries) {
       // Collapsed: series as tappable rows, standalones as book tiles

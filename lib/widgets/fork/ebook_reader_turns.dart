@@ -4,6 +4,19 @@ part of '../ebook_reader_view.dart';
 /// of upstream's (each upstream method calls its fork copy on its first line).
 bool get _forkReader => true;
 
+/// Whether page turns run right to left, so taps, swipes and arrow keys
+/// mirror: the book (or the reader's choice) is right to left and pages turn
+/// sideways. Scroll mode moves down the page, and sentence and word modes
+/// step through text with their own unmirrored swipes, so neither mirrors.
+bool readerTurnsMirrored({
+  required bool rtl,
+  required bool scroll,
+  required bool focusView,
+}) => rtl && !scroll && !focusView;
+
+/// The finger turning the page, from the moment it lands.
+final _forkSwipes = Expando<ForkSwipeTurn>();
+
 /// Reader methods the fork adds, kept out of upstream's file so its merges
 /// stay small. Page turns, publisher styling, font faces and narration.
 extension _ForkReaderAdditions on EbookReaderViewState {
@@ -33,9 +46,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   }
 
   Map<String, Object?>? get _publisherStyleValues => _publisherStyling.values(
-    fontFamily: _font.family.isEmpty
-        ? null
-        : (_font.downloadable ? '"${_font.family}"' : _font.family),
+    fontFamily: _font.family.isEmpty ? null : readerFontCssFamily(_font),
     lineHeight: _lineHeight,
     paragraphSpacing: _paragraphSpacing,
     verticalMargin: _marginV,
@@ -77,6 +88,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   /// bookmark, highlights, and the saved spot.
   void _settleRelocation(EpubLocation value) {
     if (!mounted) return;
+    _publisherStyling.relocated(value.startCfi, value.endCfi);
     if (_autoScroll || _readAlongOn) _publisherStyling.clearAnchor();
     if (_focusView && _sentenceSection < 0 && !_sentencesLoading) {
       unawaited(_startSentenceMode());
@@ -111,6 +123,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   void _saveHeldRelocation() {
     final value = _relocatedInTurn;
     if (value == null || !mounted) return;
+    _publisherStyling.relocated(value.startCfi, value.endCfi);
     if (_pendingPercentJump != null && value.startCfi == _firstShownCfi) return;
     _syncProgress(
       _publisherStyling.anchor ?? value.startCfi,
@@ -156,12 +169,16 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     _curlTurning = _turnUnderCover(c, false, run);
   }
 
-  /// True when a picture of a page that isn't black came out all but black.
+  /// True when a picture of a page came out all but black. A dark page is
+  /// mostly black anyway, so there it must be black through and through: a
+  /// page with any text on it never is, and laid over the page, a blank
+  /// picture hid the text for a fifth of a second.
   Future<bool> _pictureIsBlank(Uint8List bytes) async {
-    if (!mounted || _resolvePalette(context).bgColor.computeLuminance() < 0.02)
-      return false;
+    if (!mounted) return false;
+    final darkPage = _resolvePalette(context).bgColor.computeLuminance() < 0.02;
     final codec = await ui.instantiateImageCodec(bytes, targetWidth: 24);
     final small = (await codec.getNextFrame()).image;
+    codec.dispose();
     final data = await small.toByteData(format: ui.ImageByteFormat.rawRgba);
     final total = small.width * small.height;
     small.dispose();
@@ -172,13 +189,19 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       if (data.getUint8(o) + data.getUint8(o + 1) + data.getUint8(o + 2) < 30)
         black++;
     }
-    return black > total * 0.9;
+    return black > total * (darkPage ? 0.99 : 0.9);
   }
 
   /// Pictures the page after this one without turning to it: with the page
   /// covered by [cover], a picture of itself, the next page is shown for a
   /// moment, pictured, and the page put back. Nothing changes on screen.
-  Future<void> _pictureNextPage(String cfi, ui.Image cover, int looks) async {
+  /// [back] pictures the page before instead, for a turn back.
+  Future<void> _pictureNextPage(
+    String cfi,
+    ui.Image cover,
+    int looks, {
+    bool back = false,
+  }) async {
     final wc = _epubController?.webViewController;
     if (wc == null) return;
     _curl.show(cover);
@@ -187,13 +210,20 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || _curling || _currentCfi != cfi) return;
       final moves = _relocations;
-      peeked = await wc.evaluateJavascript(source: 'absorbPeekNext()') == true;
+      peeked =
+          await wc.evaluateJavascript(
+            source: back ? 'absorbPeekPrev()' : 'absorbPeekNext()',
+          ) ==
+          true;
       if (!peeked || !mounted) return;
       // Let the next page paint before it is pictured.
       await WidgetsBinding.instance.endOfFrame;
       await Future.delayed(const Duration(milliseconds: 40));
       if (!mounted) return;
       final next = await _pictureOfPage();
+      // A turn has started: put the page back now rather than keep it
+      // waiting on the check below.
+      if (_curling) return;
       // Kept only if the page stayed a page ahead the whole time: a jump, a
       // resize or a look change meanwhile makes it a picture of something
       // else.
@@ -204,8 +234,16 @@ extension _ForkReaderAdditions on EbookReaderViewState {
           _currentCfi == cfi &&
           moves == _relocations &&
           looks == _shotLooks) {
-        _nextShot = next;
-        _nextShotCfi = cfi;
+        if (back) {
+          _shotBefore.remove(cfi);
+          _shotBefore[cfi] = next;
+          while (_shotBefore.length > 3) {
+            _shotBefore.remove(_shotBefore.keys.first);
+          }
+        } else {
+          _nextShot = next;
+          _nextShotCfi = cfi;
+        }
       }
     } catch (e) {
       debugPrint('[PageCurl] could not picture the next page: $e');
@@ -393,30 +431,13 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     }
   }
 
-  /// Turns the real page while a picture covers it, and waits for it to land.
-  Future<bool> _forkTurnUnderCover(
-    EpubController c,
-    bool forward,
-    int run,
-  ) async {
-    final landed = _curlLanded = Completer<bool>();
-    forward ? c.next() : c.prev();
-    final moved = await landed.future.timeout(
-      const Duration(milliseconds: 700),
-      onTimeout: () => false,
-    );
-    if (identical(_curlLanded, landed)) _curlLanded = null;
-    if (!moved || run != _curlRun) return false;
-    // Let the page paint before it is pictured.
-    await Future.delayed(const Duration(milliseconds: 40));
-    return run == _curlRun;
-  }
-
   /// Pictures the page once it has settled, so the next curl starts at once.
   void _forkQueueCurlShot() {
     if (!_curlOn) return;
     _curlShotTimer?.cancel();
     _curlShotTimer = Timer(const Duration(milliseconds: 300), () async {
+      // Closed: dispose cancelled the timer, so nothing may arm it again.
+      if (!mounted) return;
       // One picturing at a time: while the next page is pictured, the page
       // is a page ahead, and a picture taken then would be of that page.
       if (_shooting) {
@@ -439,6 +460,23 @@ extension _ForkReaderAdditions on EbookReaderViewState {
         _curlShotCfi = cfi;
         if (_picturesAhead && cfi != null && _nextShotCfi != cfi) {
           final peek = _peeking = _pictureNextPage(cfi, shot, looks);
+          await peek;
+          if (identical(_peeking, peek)) _peeking = null;
+        }
+        // A turn back shows the page before at once too, rather than
+        // turning to it and picturing it while the finger waits.
+        if (_picturesAhead &&
+            cfi != null &&
+            !_curling &&
+            _currentCfi == cfi &&
+            looks == _shotLooks &&
+            _shotBefore[cfi] == null) {
+          final peek = _peeking = _pictureNextPage(
+            cfi,
+            shot,
+            looks,
+            back: true,
+          );
           await peek;
           if (identical(_peeking, peek)) _peeking = null;
         }
@@ -513,6 +551,47 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     }
   }
 
+  /// A finger held long enough to select a word is not a tap, but one that
+  /// selected nothing still is. [at] is where it lifted in a page of [size].
+  bool _forkHeldUp(Offset at, Size size) {
+    if (!forkIsLongPress(_curlDownTime, DateTime.now())) return false;
+    final fy = size.height > 0 ? at.dy / size.height : 0.5;
+    _forkTapUnlessSelected(
+      () => _readerTapAt(at.dx / size.width, fy, 'flutterPtr'),
+    );
+    return true;
+  }
+
+  /// Runs [tap] for a held press once the page says nothing is selected.
+  /// The press's copies from the page's own touch events, and the other
+  /// listener's report of the same press, are dropped by the tap debounce
+  /// while the page is asked.
+  void _forkTapUnlessSelected(void Function() tap) {
+    final now = DateTime.now();
+    if (now.difference(_lastReaderTap).inMilliseconds < 350) return;
+    _lastReaderTap = now;
+    unawaited(() async {
+      Object? onPage;
+      if (_selectionText == null) {
+        try {
+          onPage = await _epubController?.webViewController?.evaluateJavascript(
+            source: 'absorbHasSelection()',
+          );
+        } catch (_) {}
+      }
+      debugPrint('[ReaderTap] held press: app selection=${_selectionText != null} page=$onPage');
+      if (!mounted) return;
+      final taps = forkHeldPressTaps(
+        flutterSelection: _selectionText != null,
+        pageSelection: onPage,
+      );
+      if (!taps) return;
+      // Let the tap past the debounce this press set.
+      _lastReaderTap = DateTime.fromMillisecondsSinceEpoch(0);
+      tap();
+    }());
+  }
+
   /// Pulling back, the fold follows the finger rather than the page's edge,
   /// so the page comes in from the left instead of half of it at once. The
   /// other drawn turns go by how far across the page the finger has come.
@@ -538,6 +617,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   void _forkCurlDragMove(PointerMoveEvent e) {
     final down = _curlDownAt;
     if (down == null || e.pointer != _curlPointer) return;
+    _forkSwipes[this]?.track(e.pointer, e.timeStamp, e.localPosition.dx);
     final d = e.localPosition - down;
     final at = e.localPosition + _curlInset.topLeft;
     if (_curlDragForward == null) {
@@ -568,65 +648,54 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       unawaited(_startCurlDrag(_curlDragForward!, down + _curlInset.topLeft));
     }
     _curlDragLast = at;
-    _curlDragTrack.add((e.timeStamp, at.dx));
-    if (_curlDragTrack.length > 6) _curlDragTrack.removeAt(0);
     if (_curlDragReady) _curl.follow(_curlDragPoint(_curlDragForward!, at));
   }
 
-  /// Whether the page and the audio may move each other. A book with its own
-  /// audiobook beside a read along EPUB does that only with Sync reading and
-  /// listening on, as any book with both does.
-  Future<bool> _forkNarrationMovesSpots() async {
-    await _audioMetaLookup;
-    if (!_hasAudio || _audioIsNarration) return true;
-    return PlayerSettings.getSyncReadingListening();
+  void _forkSwipeDown(PointerDownEvent e) {
+    if (e.pointer != _curlPointer) return;
+    _forkSwipes[this] = ForkSwipeTurn(
+      e.pointer,
+      e.timeStamp,
+      e.localPosition.dx,
+    );
   }
 
-  void _forkRestoreHighlights() {
-    _epubController?.webViewController?.addJavaScriptHandler(
-      handlerName: 'absorbCfiText',
-      callback: (args) {
-        final cfi = args.isNotEmpty ? '${args[0]}' : '';
-        final resolved = args.length > 1 ? '${args[1]}' : '';
-        String? stored;
-        for (final x in _annotations) {
-          if (x.cfi == cfi) {
-            stored = x.selectedText;
-            break;
-          }
-        }
-        String cut(String? s) {
-          final t = (s ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
-          return t.length <= 60 ? t : '${t.substring(0, 60)}...';
-        }
+  /// True when the finger was turning the page, so it isn't also a tap.
+  /// Upstream's copy judged speed from the last few moves after the drag
+  /// was recognised, so a short thumb flick, with few moves and slowing as
+  /// it lifts, read as a page let go of. [ForkSwipeTurn] reads the whole
+  /// stroke of the turning finger only.
+  bool _forkCurlDragUp(PointerEvent e, {required bool cancelled}) {
+    if (e.pointer == _curlPointer) _curlPointer = null;
+    final swipe = _forkSwipes[this];
+    _forkSwipes[this] = null;
+    final forward = _curlDragForward;
+    final down = _curlDownAt;
+    _curlDownAt = null;
+    if (forward == null || down == null) return false;
+    _curlDragForward = null;
+    final complete =
+        swipe?.turns(
+          at: e.timeStamp,
+          // The page turns as the finger moves left.
+          sign: forward != _readerRtl ? -1.0 : 1.0,
+          width: _curl.size.width,
+          cancelled: cancelled,
+        ) ??
+        false;
+    _curlDragDecision = complete;
+    if (_curlDragReady) unawaited(_endCurlDrag(forward, complete, _curlRun));
+    return true;
+  }
 
-        debugPrint(
-          '[Highlight] cfi check stored="${cut(stored)}" '
-          'resolves="${cut(resolved)}" cfi=$cfi',
-        );
-      },
-    );
-    for (final a in _annotations) {
-      if (a.type == AnnotationType.highlight && a.color != null) {
-        _paintHighlight(a.cfi, a.color!);
-        _probeHighlightCfi(a.cfi);
-      }
+  /// The pictures taken for page turns show the highlight boxes where they
+  /// were, so they are taken again just after upstream repaints the boxes.
+  void _forkRetakeShotsAfterRepaint() {
+    for (final ms in const [950, 2650]) {
+      Future.delayed(Duration(milliseconds: ms), () {
+        if (mounted) _refreshCurlShot();
+      });
     }
-    // The layout is still settling when these first draw (load-rescue and
-    // settle re-displays, font apply), and the boxes don't follow the text
-    // when it moves - repaint once things calm down.
-    // The pictures taken for page turns show the boxes where they were, so
-    // they are taken again too.
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (!mounted) return;
-      _repaintHighlightMarks();
-      _refreshCurlShot();
-    });
-    Future.delayed(const Duration(milliseconds: 2600), () {
-      if (!mounted) return;
-      _repaintHighlightMarks();
-      _refreshCurlShot();
-    });
   }
 
   Future<ui.Image?> _forkPictureOfPage() async {
@@ -658,6 +727,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
         }
         final codec = await ui.instantiateImageCodec(bytes);
         final image = (await codec.getNextFrame()).image;
+        codec.dispose();
         return image;
       }
       return null;
