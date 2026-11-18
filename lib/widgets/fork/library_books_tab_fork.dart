@@ -23,7 +23,7 @@ extension _ForkLibraryBooksTab on LibraryBooksTab {
           ...headers,
           const SliverFillRemaining(
             hasScrollBody: false,
-            child: Center(child: CircularProgressIndicator()),
+            child: Center(child: AdaptiveSpinner()),
           ),
         ],
       );
@@ -223,7 +223,7 @@ extension _ForkLibraryBooksTab on LibraryBooksTab {
                   return const Center(
                     child: Padding(
                       padding: EdgeInsets.all(16),
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: AdaptiveSpinner(strokeWidth: 2),
                     ),
                   );
                 }

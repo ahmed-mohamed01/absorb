@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../../main.dart' show flatNotifier;
 import '../../../services/fork/haptics.dart';
 import '../../../services/fork/theme/bo_palette.dart';
+import '../../../services/fork/corner_style.dart';
 import '../../../services/fork/theme/bo_theme.dart';
 import '../../../services/fork/theme/fork_styles.dart';
 import '../../../services/fork/theme/theme_store.dart';
@@ -130,7 +131,7 @@ class ForkCustomThemeScreen extends StatelessWidget {
         if (s.absorbLook)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: _Notice('The Absorb theme is in use. Pick anything below to switch to a BookOrbit theme.'),
+            child: _Notice('The Absorb theme is in use. Corners apply to it; anything else below switches to a BookOrbit theme.'),
           ),
         _Section(
           'Style',
@@ -193,11 +194,14 @@ class ForkCustomThemeScreen extends StatelessWidget {
         ),
         _Section(
           'Corners',
-          // BookOrbit's Round is a hair rounder than Rounded; it shows as Rounded.
-          child: _Segments<String>(
-            value: s.prefs.radius == 'pill' ? 'rounded' : s.prefs.radius,
-            options: const {'sharp': 'Sharp', 'default': 'Default', 'rounded': 'Rounded'},
-            onChanged: (v) => ForkTheme.update((p) => p.copyWith(radius: v)),
+          note: 'For every theme, Absorb included. Absorb is the app\'s original rounder corners and stays on this device.',
+          child: ValueListenableBuilder<ForkCornerStyle>(
+            valueListenable: ForkCorners.style,
+            builder: (context, style, _) => _Segments<String>(
+              value: forkCornersShown(style, s.prefs.radius),
+              options: const {'sharp': 'Sharp', 'default': 'Default', 'rounded': 'Rounded', forkAbsorbCornersId: 'Absorb'},
+              onChanged: ForkTheme.setCorners,
+            ),
           ),
         ),
         _SaveTheme(state: s),

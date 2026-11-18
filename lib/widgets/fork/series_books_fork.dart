@@ -81,7 +81,7 @@ extension _ForkSeriesBooks on _SeriesBooksSheetState {
         clipBehavior: Clip.antiAlias,
         child: busy
             ? Center(child: SizedBox(width: 18, height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: accent)))
+                child: AdaptiveSpinner(strokeWidth: 2, color: accent)))
             : InkWell(
                 onTap: () => _forkShowActionsMenu(accent),
                 child: Tooltip(

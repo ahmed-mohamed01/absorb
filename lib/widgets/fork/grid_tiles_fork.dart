@@ -1082,7 +1082,7 @@ extension _ForkGridAuthorTile on GridAuthorTile {
                           child: SizedBox(
                             width: 22,
                             height: 22,
-                            child: CircularProgressIndicator(
+                            child: AdaptiveSpinner(
                               strokeWidth: 2,
                               color: Colors.white,
                             ),

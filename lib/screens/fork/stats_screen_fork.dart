@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/expressive.dart';
 import '../../providers/library_provider.dart';
 import '../../services/audio_player_service.dart';
 import '../../services/api_service.dart'; // Fork: BookOrbit cache invalidation.
@@ -521,7 +522,7 @@ class ForkStatsScreenState extends State<StatsScreen>
         child: SafeArea(
           child: _isLoading
               ? Center(
-                  child: CircularProgressIndicator(
+                  child: AdaptiveSpinner(
                       strokeWidth: 2,
                       color: cs.onSurface.withValues(alpha: 0.24)))
               : _stats == null
@@ -821,7 +822,7 @@ class ForkStatsScreenState extends State<StatsScreen>
                 child: SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(
+                  child: AdaptiveSpinner(
                       strokeWidth: 2,
                       color: cs.onSurface.withValues(alpha: 0.24)),
                 ),
@@ -1069,7 +1070,7 @@ class ForkStatsScreenState extends State<StatsScreen>
           child: TextButton(
             onPressed: _zoneSaving ? null : () => _usePhoneZone(z.phone),
             child: _zoneSaving
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(width: 16, height: 16, child: AdaptiveSpinner(strokeWidth: 2))
                 : Text(l.statsZoneUse(z.phone)),
           ),
         ),
@@ -1367,7 +1368,7 @@ class ForkStatsScreenState extends State<StatsScreen>
     if (_yirLoading) {
       body.add(const Padding(
         padding: EdgeInsets.symmetric(vertical: 28),
-        child: Center(child: CircularProgressIndicator()),
+        child: Center(child: AdaptiveSpinner()),
       ));
     } else if (d == null || (totalSeconds <= 0 && sessions == 0 && finished == 0)) {
       body.add(Container(

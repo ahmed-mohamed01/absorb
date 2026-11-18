@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../services/player_settings.dart';
 import 'motion.dart';
+import 'sheet_opening.dart';
 
 /// A cover that flies from the tile tapped to the book sheet it opens, and
 /// back to the tile when the sheet closes.
@@ -25,8 +26,11 @@ abstract final class CoverFlight {
   /// [itemId]'s sheet. The flight starts from the [CoverFlightSource] in that
   /// tile, so a book shown twice flies from the one tapped.
   /// In e-ink mode nothing flies; the sheet's cover just shows in place.
+  /// Nor when the sheet grows out of the tapped cover (Settings > Appearance
+  /// > Sheet opening): the flight follows a slide, so it would cross the
+  /// growing sheet rather than land with it.
   static void launch(BuildContext context, String itemId) {
-    if (PlayerSettings.einkMode) {
+    if (PlayerSettings.einkMode || forkSheetGrowsNow) {
       _pending = null;
       return;
     }

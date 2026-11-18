@@ -1,3 +1,4 @@
+import 'package:absorb/services/fork/corner_style.dart';
 import 'package:absorb/services/fork/theme/bo_palette.dart';
 import 'package:absorb/services/fork/theme/bo_theme.dart';
 import 'package:absorb/services/fork/theme/fork_styles.dart';
@@ -227,6 +228,8 @@ void main() {
       final s = ForkTheme.schemes(light: upLight, dark: upDark, flat: false);
       expect(s.light, upLight);
       expect(s.dark, upDark);
+      // Absorb corners: upstream's theme exactly (corner_style_test covers the rest).
+      ForkCorners.style.value = ForkCornerStyle.absorb;
       final t = ThemeData(colorScheme: upDark);
       expect(ForkTheme.dress(t), same(t));
       expect(ForkTheme.headingFont, isNull);
