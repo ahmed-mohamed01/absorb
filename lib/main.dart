@@ -352,7 +352,7 @@ class AbsorbApp extends StatelessWidget {
         gradientIntensityNotifier,
         useColorEverywhereNotifier,
         einkModeNotifier,
-        ForkTheme.notifier, // Fork
+        ForkTheme.looks, // Fork: the theme and its corners
       ]),
       builder: (context, _) {
         final isEink = einkModeNotifier.value;

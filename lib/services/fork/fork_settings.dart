@@ -7,6 +7,7 @@ import '../scoped_prefs.dart';
 import 'haptics.dart';
 import 'home_prefs.dart';
 import 'sheet_opening.dart';
+import 'theme/corners.dart';
 import 'theme/theme_store.dart';
 
 class ForkSettings {
@@ -61,6 +62,7 @@ class ForkSettings {
       await ScopedPrefs.getString(forkSheetOpenKey),
     );
     await ForkTheme.load();
+    await ForkCorners.load();
     await ForkHomePrefs.load();
     await ForkHaptics.load();
   }

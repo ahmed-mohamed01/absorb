@@ -15,6 +15,8 @@ import '../../scoped_prefs.dart';
 import '../../user_account_service.dart';
 import 'bo_palette.dart';
 import 'bo_theme.dart';
+import '../corner_style.dart';
+import 'corners.dart';
 
 /// The theme as the app wears it.
 @immutable
@@ -303,6 +305,18 @@ class ForkTheme {
     );
   }
 
+  /// Theme > Corners: a BookOrbit radius id (sent like any pick) or
+  /// [forkAbsorbCornersId] for upstream's corners (kept on this device).
+  /// Unlike other picks it keeps the Absorb theme worn.
+  static void setCorners(String id) {
+    final s = notifier.value;
+    if (id == forkCornersShown(ForkCorners.style.value, s.prefs.radius)) return;
+    beforeChange?.call();
+    final absorb = id == forkAbsorbCornersId;
+    ForkCorners.set(absorb ? ForkCornerStyle.absorb : ForkCornerStyle.theme);
+    if (!absorb) _wear(s.copyWith(prefs: s.prefs.copyWith(radius: id)), reveal: false);
+  }
+
   /// Picks accent [id], which ends From cover.
   static void setAccent(String id) {
     final s = notifier.value;
@@ -453,6 +467,7 @@ class ForkTheme {
     _palettes.clear();
     _upstream = null;
     beforeChange = null;
+    ForkCorners.style.value = forkCornerStyleDefault;
     saved.value = const [];
     status.value = ForkThemeSyncStatus.offServer;
     notifier.value = const ForkThemeState(prefs: BoThemePrefs.defaults, absorbLook: true);
@@ -478,44 +493,39 @@ class ForkTheme {
   }
 
   /// Dresses a ThemeData main.dart built in the theme's corners and type.
+  /// The Absorb look keeps upstream's theme but for its corners (corners.dart).
   static ThemeData dress(ThemeData t, {bool isEink = false}) {
-    if (absorbLook) return t;
+    if (absorbLook) return ForkCorners.dressAbsorb(t);
     final cs = t.colorScheme;
     final p = prefs;
-    final r = BoPalette.radiusFor(p.radius);
     final bookOrbitType = !p.isNostalgia;
-    final radius = BorderRadius.circular(r);
     final cardSide = isEink ? const BorderSide(color: Colors.black38) : BorderSide(color: cs.outlineVariant);
-    return t.copyWith(
+    final dressed = t.copyWith(
       scaffoldBackgroundColor: cs.surface,
       textTheme: bookOrbitType ? _bookOrbitType(t.textTheme) : t.textTheme,
       primaryTextTheme: bookOrbitType ? _bookOrbitType(t.primaryTextTheme) : t.primaryTextTheme,
-      cardTheme: t.cardTheme.copyWith(
-        color: cs.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(borderRadius: radius, side: cardSide),
-      ),
+      cardTheme: t.cardTheme.copyWith(color: cs.surfaceContainerHigh),
       navigationBarTheme: t.navigationBarTheme.copyWith(
         backgroundColor: cs.surface,
         indicatorColor: isEink
             ? Colors.black
             : cs.primary.withValues(alpha: cs.brightness == Brightness.dark ? 0.2 : 0.16),
-        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r)),
       ),
       appBarTheme: t.appBarTheme.copyWith(backgroundColor: cs.surface),
-      searchBarTheme: t.searchBarTheme.copyWith(
-        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
-      ),
-      bottomSheetTheme: t.bottomSheetTheme.copyWith(
-        backgroundColor: cs.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(r + 6))),
-      ),
-      dialogTheme: t.dialogTheme.copyWith(
-        backgroundColor: cs.surfaceContainer,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r + 4)),
-      ),
-      snackBarTheme: t.snackBarTheme.copyWith(shape: RoundedRectangleBorder(borderRadius: radius)),
+      bottomSheetTheme: t.bottomSheetTheme.copyWith(backgroundColor: cs.surfaceContainerLow),
+      dialogTheme: t.dialogTheme.copyWith(backgroundColor: cs.surfaceContainer),
     );
+    final r = ForkCorners.base;
+    if (r != null) return ForkCorners.shape(dressed, r, cardSide: cardSide);
+    // Absorb corners: upstream's shapes, the cards still bordered.
+    final card = dressed.cardTheme.shape;
+    return card is RoundedRectangleBorder
+        ? dressed.copyWith(cardTheme: dressed.cardTheme.copyWith(shape: card.copyWith(side: cardSide)))
+        : dressed;
   }
+
+  /// What main.dart rebuilds the theme on: the theme and the corner choice.
+  static final Listenable looks = Listenable.merge([notifier, ForkCorners.style]);
 
   /// BookOrbit's type: Inter for text, Fraunces for titles and headings.
   static TextTheme _bookOrbitType(TextTheme base) {

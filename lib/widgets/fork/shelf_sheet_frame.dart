@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../main.dart' show flatNotifier, gradientIntensityNotifier;
 import '../stackable_sheet.dart';
+import '../../services/fork/theme/corners.dart';
 import 'theme/backdrop.dart';
 
 // Fork-owned: the background of a Home shelf's sheet (section_detail_sheet.dart),
@@ -48,7 +49,8 @@ class ForkShelfSheetFrame extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        // The corner setting's sheet corner; upstream's 28 under Absorb corners.
+        borderRadius: BorderRadius.vertical(top: Radius.circular(ForkCorners.sheet ?? 28)),
       ),
       child: DecoratedBox(
         decoration: forkBackdrop(context) ?? BoxDecoration(gradient: forkHomeGradient(context)),
