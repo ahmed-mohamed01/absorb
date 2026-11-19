@@ -149,11 +149,13 @@ void main() {
       final before = builds;
       // The card grows in over a few frames: the switcher rides on it each
       // frame, the page itself rebuilds once, for the whole card's room.
+      // Its own 12 dp margin goes into the rise, so it sits on the card's
+      // room, the card's own gap away.
       for (final h in [20.0, 50.0, 76.0]) {
         cardHeight.value = h;
         await tester.pump();
         await tester.pump();
-        expect(pillGap(tester), 12 + h);
+        expect(pillGap(tester), h);
       }
       expect(builds - before, 1);
       expect(rooms.last, 76);

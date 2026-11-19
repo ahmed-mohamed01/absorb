@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../widgets/fork/mini_player.dart' show ForkOverCard, forkCardRoom;
+import '../../widgets/fork/mini_player.dart' show ForkOverCard, forkCardRoom, forkSwitcherInset;
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
@@ -530,8 +530,9 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
           Positioned(
             left: 0,
             right: 0,
-            bottom: 12,
+            bottom: forkSwitcherInset,
             child: ForkOverCard(
+              inset: forkSwitcherInset,
               child: ForkStatsMediaPill(
                 // Another day in Day mode lights nothing, so Today still goes to today.
                 value: _mode == ForkActivityMode.day && _day != _today ? '' : _mode.name,

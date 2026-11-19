@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 
-import '../../widgets/fork/mini_player.dart' show ForkOverCard, forkCardRoom;
+import '../../widgets/fork/mini_player.dart' show ForkOverCard, forkCardRoom, forkSwitcherInset;
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -542,7 +542,7 @@ class ForkStatsScreenState extends State<StatsScreen>
                       child: _buildContent(cs, tt, l),
                     ),
                       if (_stats!['bookOrbit'] != null && forkStatsPane.value == ForkStatsPane.stats)
-                        Positioned(left: 0, right: 0, bottom: 12, child: ForkOverCard(child: _mediaPill(l))),
+                        Positioned(left: 0, right: 0, bottom: forkSwitcherInset, child: ForkOverCard(inset: forkSwitcherInset, child: _mediaPill(l))),
                     ]),
         ),
       ),

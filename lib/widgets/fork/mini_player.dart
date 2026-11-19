@@ -903,21 +903,30 @@ class _ForkCardRoom extends InheritedWidget {
 /// [child] with the mini player's rise ([forkMiniPlayerClearance]) added
 /// below it: a floating thing anchored to the page's bottom edge moves up
 /// with the card, frame by frame, rebuilding only this.
+///
+/// [inset] is the child's own margin from the page's bottom edge. The rise
+/// gives that much back, so the gap over the card is the card's own
+/// ([_kCardGap]), the same as the one between the card and the nav bar.
 class ForkOverCard extends StatelessWidget {
   final Widget child;
+  final double inset;
 
-  const ForkOverCard({super.key, required this.child});
+  const ForkOverCard({super.key, required this.child, this.inset = 0});
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<double>(
     valueListenable: forkMiniPlayerClearance,
     child: child,
     builder: (_, rise, child) => Padding(
-      padding: EdgeInsets.only(bottom: rise),
+      padding: EdgeInsets.only(bottom: rise > inset ? rise - inset : 0),
       child: child,
     ),
   );
 }
+
+/// The margin the floating switchers (Library's tabs, the Stats pills) keep
+/// from the page's bottom edge, for [ForkOverCard.inset].
+const forkSwitcherInset = 12.0;
 
 /// A [Stack] whose bottom-anchored [Positioned] children ride over the
 /// mini player ([ForkOverCard]); others are left alone. For a page's stack
@@ -939,7 +948,7 @@ class ForkStackOverCard extends StatelessWidget {
             bottom: c.bottom,
             width: c.width,
             height: c.height,
-            child: ForkOverCard(child: c.child),
+            child: ForkOverCard(inset: forkSwitcherInset, child: c.child),
           )
         else
           c,
