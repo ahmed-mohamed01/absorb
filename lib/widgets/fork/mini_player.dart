@@ -931,10 +931,19 @@ const forkSwitcherInset = 12.0;
 /// A [Stack] whose bottom-anchored [Positioned] children ride over the
 /// mini player ([ForkOverCard]); others are left alone. For a page's stack
 /// of content and floating switchers, swapped in with one line.
+///
+/// With [hide] they slide away under the page's bottom edge and take no
+/// touches (Library's switchers while its search box is open), and slide
+/// back when it clears.
 class ForkStackOverCard extends StatelessWidget {
   final List<Widget> children;
+  final bool hide;
 
-  const ForkStackOverCard({super.key, required this.children});
+  const ForkStackOverCard({
+    super.key,
+    required this.children,
+    this.hide = false,
+  });
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -948,7 +957,22 @@ class ForkStackOverCard extends StatelessWidget {
             bottom: c.bottom,
             width: c.width,
             height: c.height,
-            child: ForkOverCard(inset: forkSwitcherInset, child: c.child),
+            child: AnimatedSlide(
+              // In the child's own heights: enough to clear the edge.
+              offset: hide ? const Offset(0, 4) : Offset.zero,
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              child: IgnorePointer(
+                ignoring: hide,
+                child: ExcludeSemantics(
+                  excluding: hide,
+                  child: ForkOverCard(
+                    inset: forkSwitcherInset,
+                    child: c.child,
+                  ),
+                ),
+              ),
+            ),
           )
         else
           c,

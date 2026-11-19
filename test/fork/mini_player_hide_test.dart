@@ -166,6 +166,53 @@ void main() {
       expect(pillGap(tester), 12);
     });
 
+    testWidgets('hidden switchers slide off the page and take no taps', (
+      tester,
+    ) async {
+      var taps = 0;
+      Widget page(bool hide) => MaterialApp(
+        home: SizedBox(
+          height: 400,
+          child: ForkStackOverCard(
+            hide: hide,
+            children: [
+              const SizedBox.expand(),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 12,
+                child: GestureDetector(
+                  onTap: () => taps++,
+                  child: const ColoredBox(
+                    key: Key('pill'),
+                    color: Color(0xFF000000),
+                    child: SizedBox(height: 40),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpWidget(page(false));
+      final shownTop = tester.getTopLeft(find.byKey(const Key('pill'))).dy;
+      await tester.tap(find.byKey(const Key('pill')));
+      expect(taps, 1);
+
+      await tester.pumpWidget(page(true));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byKey(const Key('pill'))).dy,
+        greaterThan(shownTop + 52),
+      );
+      await tester.tap(find.byKey(const Key('pill')), warnIfMissed: false);
+      expect(taps, 1);
+
+      await tester.pumpWidget(page(false));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(const Key('pill'))).dy, shownTop);
+    });
+
     testWidgets('snack bars show above the card', (tester) async {
       cardHeight.value = 76;
       await tester.pumpWidget(shell());

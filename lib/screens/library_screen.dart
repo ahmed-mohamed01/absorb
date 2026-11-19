@@ -3204,7 +3204,7 @@ class LibraryScreenState extends State<LibraryScreen>
             // path, which makes scrolling noticeably smoother. The reveal
             // driver is fed by a single NotificationListener at this level so
             // the bottom nav stays in sync regardless of which tab is active.
-            child: ForkStackOverCard( // Fork: switchers over the mini player
+            child: ForkStackOverCard(hide: _forkSearchOpen, // Fork: switchers over the mini player, away while searching
               children: [
                 NotificationListener<ScrollNotification>(
                   onNotification: (n) {
