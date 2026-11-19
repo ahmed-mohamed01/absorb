@@ -60,6 +60,9 @@ android/key.properties
 
 # Build scripts (local only)
 *.sh
+# Fork hook scripts are shared, not local
+!/scripts/fork/*.sh
+!/.claude/hooks/*.sh
 
 # Tests (local only)
 /test/*
