@@ -17,6 +17,28 @@ bool readerTurnsMirrored({
 /// The finger turning the page, from the moment it lands.
 final _forkSwipes = Expando<ForkSwipeTurn>();
 
+/// Each reader's page pictures, freed once none of its fields hold them.
+final _forkPictures = Expando<ForkPagePictures<ui.Image>>();
+
+/// The last turn left the page at [from] with a picture of the page it
+/// landed on ([here]) in hand: the page before, kept or just pictured, for a
+/// turn back, or the next page pictured ahead, for a turn forward. A turn
+/// back also leaves [left], the page it left, which is now the next page.
+///
+/// The next turn and the next picturing use them instead of picturing the
+/// page again. Right after a turn the web view is still drawing, so a
+/// picture taken then often came back black, and the turn went without its
+/// animation; and turning back, three pictures in a row held up a quick
+/// fourth turn.
+typedef _ForkLanding = ({
+  ui.Image here,
+  ui.Image? left,
+  String from,
+  int looks,
+  int moves,
+});
+final _forkLandings = Expando<_ForkLanding>();
+
 /// Reader methods the fork adds, kept out of upstream's file so its merges
 /// stay small. Page turns, publisher styling, font faces and narration.
 extension _ForkReaderAdditions on EbookReaderViewState {
@@ -345,6 +367,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     if (!_curlOn || _curling) {
       // A turn in the middle of a drag stops it and turns at once.
       if (_curling) _stopCurl();
+      _forkLandings[this] = null;
       forward ? c.next() : c.prev();
       return;
     }
@@ -353,7 +376,10 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     try {
       await _peeking;
       if (run != _curlRun) return;
-      final shot = (fresh ? null : _readyCurlShot) ?? await _pictureOfPage();
+      final landed = _forkLandedShot;
+      _forkLandings[this] = null;
+      final shot =
+          (fresh ? null : _readyCurlShot ?? landed) ?? await _pictureOfPage();
       if (run != _curlRun) return;
       if (shot == null) {
         forward ? c.next() : c.prev();
@@ -369,6 +395,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
         _curl.show(shot, under: next, origin: origin, grabY: origin.dy);
         await WidgetsBinding.instance.endOfFrame;
         if (run != _curlRun) return;
+        _forkNoteTurn(next, _currentCfi);
         _curlTurning = _turnUnderLiveCurl(
           c,
           true,
@@ -405,6 +432,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
         if (run != _curlRun) return;
         await _settleCurl(away: true);
       } else {
+        final from = _currentCfi;
         final kept = _shotBefore[_currentCfi];
         if (kept == null) {
           // The page before has to be turned to and pictured first.
@@ -415,6 +443,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
             kept ??
             await _turnUnderCurl(c, forward: false, cover: shot, run: run);
         if (prev == null || run != _curlRun) return;
+        _forkNoteBackTurn(prev, shot, from);
         _curl.show(
           prev,
           under: shot,
@@ -436,7 +465,11 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   void _forkQueueCurlShot() {
     if (!_curlOn) return;
     _curlShotTimer?.cancel();
-    _curlShotTimer = Timer(const Duration(milliseconds: 300), () async {
+    // After a turn its picture of the page landed on is reused, so only the
+    // page ahead is left to picture: start it at once, as the next swipe is
+    // often under way before 300 ms are up, and then waits on it.
+    final soon = _forkLandings[this] != null;
+    _curlShotTimer = Timer(Duration(milliseconds: soon ? 60 : 300), () async {
       // Closed: dispose cancelled the timer, so nothing may arm it again.
       if (!mounted) return;
       // One picturing at a time: while the next page is pictured, the page
@@ -450,7 +483,10 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       try {
         final cfi = _currentCfi;
         final looks = _shotLooks;
-        final shot = await _pictureOfPage();
+        final landed = _forkLandedShot;
+        final left = landed == null ? null : _forkLandings[this]?.left;
+        _forkLandings[this] = null;
+        final shot = landed ?? await _pictureOfPage();
         if (shot == null ||
             !mounted ||
             _curling ||
@@ -459,6 +495,10 @@ extension _ForkReaderAdditions on EbookReaderViewState {
           return;
         _curlShot = shot;
         _curlShotCfi = cfi;
+        if (left != null) {
+          _nextShot = left;
+          _nextShotCfi = cfi;
+        }
         if (_picturesAhead && cfi != null && _nextShotCfi != cfi) {
           final peek = _peeking = _pictureNextPage(cfi, shot, looks);
           await peek;
@@ -495,7 +535,9 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     _curlDragReady = false;
     await _peeking;
     if (run != _curlRun) return;
-    final shot = _readyCurlShot ?? await _pictureOfPage();
+    final landed = _forkLandedShot;
+    _forkLandings[this] = null;
+    final shot = _readyCurlShot ?? landed ?? await _pictureOfPage();
     if (run != _curlRun) return;
     if (shot == null) {
       _endCurl();
@@ -515,6 +557,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       );
       await WidgetsBinding.instance.endOfFrame;
       if (run != _curlRun) return;
+      if (next != null) _forkNoteTurn(next, _currentCfi);
       _curlTurning = _turnUnderLiveCurl(
         c,
         forward,
@@ -523,6 +566,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
         leaving: shot,
       );
     } else {
+      final from = _currentCfi;
       final kept = _shotBefore[_currentCfi];
       if (kept == null) {
         // The page before has to be turned to and pictured first.
@@ -537,6 +581,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
         _endCurl();
         return;
       }
+      _forkNoteBackTurn(prev, shot, from);
       _curl.show(prev, under: shot, away: 1, grabY: start.dy, origin: start);
       if (kept != null) {
         await _turnBehindKept(c, run);
@@ -646,7 +691,14 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       _userMoved('swipe');
       _curlDragLast = at;
       _curlDragStart = down + _curlInset.topLeft;
-      unawaited(_startCurlDrag(_curlDragForward!, down + _curlInset.topLeft));
+      unawaited(
+        _curling
+            ? _forkStartCurlDragAfterTurn(
+                _curlDragForward!,
+                down + _curlInset.topLeft,
+              )
+            : _startCurlDrag(_curlDragForward!, down + _curlInset.topLeft),
+      );
     }
     _curlDragLast = at;
     if (_curlDragReady) _curl.follow(_curlDragPoint(_curlDragForward!, at));
@@ -659,6 +711,39 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       e.timeStamp,
       e.localPosition.dx,
     );
+    // A finger landing while the last turn is still settling: upstream drops
+    // it, and the swipe then changed the page with no turn drawn, every few
+    // pages when swiping quickly. Hurry the last turn instead; the drag
+    // starts once it has ended (see _forkCurlDragMove).
+    if (_curlDownAt == null &&
+        forkSwipeWaitsForTurn(
+          curlOn: _curlOn,
+          curling: _curling,
+          selecting: _selectionText != null,
+        )) {
+      _curlDownAt = e.localPosition;
+      _curl.hurry();
+    }
+  }
+
+  /// Starts the drag once the turn before it has ended, or drops it if that
+  /// takes too long or another turn starts first.
+  Future<void> _forkStartCurlDragAfterTurn(bool forward, Offset start) async {
+    final run = _curlRun;
+    final pointer = _curlPointer;
+    final until = DateTime.now().add(forkSwipeTurnWait);
+    // Another finger landing meanwhile takes over: this drag would start with
+    // no finger to follow and leave the page half turned.
+    bool dropped() =>
+        !mounted ||
+        run != _curlRun ||
+        (_curlPointer != null && _curlPointer != pointer);
+    while (_curling) {
+      if (dropped() || DateTime.now().isAfter(until)) return;
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (dropped()) return;
+    await _startCurlDrag(forward, start);
   }
 
   /// True when the finger was turning the page, so it isn't also a tap.
@@ -699,6 +784,59 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     }
   }
 
+  void _forkNoteBackTurn(ui.Image prev, ui.Image left, String? from) =>
+      _forkNoteTurn(prev, from, left: left);
+
+  /// A turn from the page at [from] is landing on the page [here] pictures.
+  void _forkNoteTurn(ui.Image here, String? from, {ui.Image? left}) {
+    if (from == null) return;
+    _forkLandings[this] = (
+      here: here,
+      left: left,
+      from: from,
+      looks: _shotLooks,
+      moves: _relocations,
+    );
+  }
+
+  /// The picture the last turn left of the page it landed on, while it still
+  /// shows the page as it is now.
+  ui.Image? get _forkLandedShot {
+    final landed = _forkLandings[this];
+    if (landed == null) return null;
+    return forkLandingPictureFits(
+          from: landed.from,
+          now: _currentCfi,
+          looksThen: landed.looks,
+          looksNow: _shotLooks,
+          movesSince: _relocations - landed.moves,
+        )
+        ? landed.here
+        : null;
+  }
+
+  bool _forkHoldsPicture(ui.Image image) =>
+      identical(image, _forkLandings[this]?.here) ||
+      identical(image, _forkLandings[this]?.left) ||
+      identical(image, _curlShot) ||
+      identical(image, _nextShot) ||
+      _shotBefore.values.any((shot) => identical(shot, image)) ||
+      _curl.holds(image);
+
+  /// The reader is closing: its page pictures go with it.
+  void _forkFreePictures() => _forkPictures[this]?.freeAll();
+
+  /// Makes the page draw afresh: a near-invisible opacity change for a
+  /// moment, which redraws its layer, alternated so each try changes it.
+  /// Leaves alone an opacity the page script set itself (sentence mode).
+  static const _forkRepaintPage =
+      '(function(){var v=document.getElementById("viewer");if(!v)return;'
+      'var o=v.style.opacity;if(o&&o!=="0.999"&&o!=="0.998")return;'
+      'v.style.opacity=o==="0.999"?"0.998":"0.999";'
+      'clearTimeout(window.absorbRepaintT);'
+      'window.absorbRepaintT=setTimeout(function(){var p=v.style.opacity;'
+      'if(p==="0.999"||p==="0.998")v.style.opacity="";},400);})()';
+
   Future<ui.Image?> _forkPictureOfPage() async {
     final wc = _epubController?.webViewController;
     if (wc == null) return null;
@@ -706,7 +844,8 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       // The web view sometimes hands back a black picture while it is still
       // drawing; turned over the page, that blacks the screen out. Try again
       // once it has drawn, and turn without the curl if it is still black.
-      for (var attempt = 0; attempt < 2; attempt++) {
+      final started = DateTime.now();
+      for (var attempt = 0; attempt < 3; attempt++) {
         if (attempt > 0) {
           await WidgetsBinding.instance.endOfFrame;
           await Future.delayed(const Duration(milliseconds: 60));
@@ -724,11 +863,29 @@ extension _ForkReaderAdditions on EbookReaderViewState {
           debugPrint(
             '[PageCurl] the picture of the page came back black (try ${attempt + 1})',
           );
+          // A black picture stays black until the page repaints: dropping a
+          // short chapter left of the page leaves the web view with nothing
+          // to hand over until something on the page changes. Change the
+          // page's layer so it draws afresh before the next try.
+          if (attempt < 2) {
+            await wc.evaluateJavascript(source: _forkRepaintPage);
+          }
           continue;
         }
         final codec = await ui.instantiateImageCodec(bytes);
         final image = (await codec.getNextFrame()).image;
         codec.dispose();
+        if (!mounted) {
+          image.dispose();
+          return null;
+        }
+        debugPrint(
+          '[PageCurl] pictured the page in '
+          '${DateTime.now().difference(started).inMilliseconds} ms',
+        );
+        (_forkPictures[this] ??= ForkPagePictures(
+          (p) => p.dispose(),
+        )).add(image, _forkHoldsPicture);
         return image;
       }
       return null;
