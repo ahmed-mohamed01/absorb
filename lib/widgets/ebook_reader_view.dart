@@ -35,6 +35,7 @@ import '../services/fork/timing_index_narration.dart';
 import '../services/highlight_sync.dart';
 import '../services/progress_sync_service.dart';
 import '../services/fork/reader_font_service.dart'; // Fork
+import '../services/fork/narration_words.dart'; // Fork
 import '../services/scoped_prefs.dart';
 import '../services/lyrics_service.dart';
 import '../services/read_along_script.dart';
@@ -72,6 +73,7 @@ import 'sleep_timer_sheet.dart';
 import 'fork/publisher_styling.dart';
 import 'fork/reader_font_picker.dart';
 import 'fork/word_reading_mode.dart';
+import 'fork/read_along_style_picker.dart'; // Fork
 import 'fork/menu_list.dart'; // Fork
 
 part 'fork/ebook_reader_settings.dart';
@@ -5661,13 +5663,14 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         await wc.evaluateJavascript(
             source: 'window.__absorbMO && __absorbMO.setColor("${cssHex(_readAlongColor)}")');
       }
+      final show = forkNarrationShow(n, clip, heard, _readAlongWordMode, player.isPlaying, player.speed); // Fork
       var where = await wc.evaluateJavascript(
-          source: 'window.__absorbMO ? __absorbMO.show(${jsonEncode(clip.textHref)}, ${jsonEncode(id)}) : ""');
+          source: show); // Fork
       if (where == '' || where == null) {
         // A layout change remounts the page and its script goes with it.
         await _narrationInstall();
         where = await wc.evaluateJavascript(
-            source: 'window.__absorbMO ? __absorbMO.show(${jsonEncode(clip.textHref)}, ${jsonEncode(id)}) : ""');
+            source: show); // Fork
       }
       if (where is String && where != _narrationWhere && mounted) {
         setState(() => _narrationWhere = where as String);

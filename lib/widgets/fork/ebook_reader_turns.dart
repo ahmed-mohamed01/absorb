@@ -302,6 +302,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     _tapZones = await ReaderTapZones.load();
     _pinTop = await ScopedPrefs.getBool(EbookReaderViewState._kPinTop) ?? false;
     await _word.load();
+    await ForkReadAlongStyle.load();
     final barProgress = await ScopedPrefs.getString(
       EbookReaderViewState._kTopBarProgress,
     );

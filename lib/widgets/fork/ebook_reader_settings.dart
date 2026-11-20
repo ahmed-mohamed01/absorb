@@ -353,6 +353,10 @@ extension _EbookReaderSettings on EbookReaderViewState {
             }
           }
 
+          final narrationStyle = _useNarration && !PlayerSettings.einkMode
+              ? ForkReadAlongStyle.current
+              : null;
+
           Widget buildPreview(double maxHeight) => _ReaderAppearancePreview(
             maxHeight: maxHeight,
             excerpt: excerpt.sentences,
@@ -372,10 +376,14 @@ extension _EbookReaderSettings on EbookReaderViewState {
             alignLeft: _alignLeft,
             rightToLeft: _readerRtl,
             highlight: Color(_readerHighlightColor),
-            wordHighlight:
-                LyricsService.instance.readAlongMode == 'word' &&
-                !PlayerSettings.einkMode &&
-                !_useNarration,
+            narrationStyle: narrationStyle,
+            wordHighlight: narrationStyle == null
+                ? LyricsService.instance.readAlongMode == 'word' &&
+                      !_useNarration
+                : ForkReadAlongStyle.followsWords(
+                    narrationStyle,
+                    LyricsService.instance.readAlongMode == 'word',
+                  ),
           );
 
           final header = Column(
@@ -485,7 +493,17 @@ extension _EbookReaderSettings on EbookReaderViewState {
                         },
                       ),
                   ]),
-                  section(l.readerHighlightColor),
+                  ForkReadAlongSettings(
+                    narrated: _useNarration,
+                    eink: PlayerSettings.einkMode,
+                    colors: cs,
+                    page: _forkResolvePalette(ctx).bgColor,
+                    ink: _forkResolvePalette(ctx).fgColor,
+                    accent: Color(_readerHighlightColor),
+                    section: section,
+                    onChanged: () => setSheetState(() {}),
+                  ),
+                  section(l.readAlongColor),
                   _readerPaletteGrid([
                     for (final (index, color)
                         in PlayerSettings.readAlongPalette.indexed)
@@ -514,35 +532,43 @@ extension _EbookReaderSettings on EbookReaderViewState {
                   ]),
                   if (!_focusView && !_scroll) ...[
                     section('Page turn animation'),
-                    _readerSettingChoices<String>(
+                    ForkCardChoices<String>(
                       colors: cs,
                       selected: _turnStyle,
-                      choices: [
-                        (
-                          'none',
-                          l.readerPageTurnNone,
-                          const Icon(Icons.bolt_outlined),
-                        ),
-                        (
-                          'slide',
-                          l.readerPageTurnSlide,
-                          const Icon(Icons.swap_horiz),
-                        ),
-                        (
-                          'curl',
-                          l.readerPageTurnCurl,
-                          const Icon(Icons.note_outlined),
-                        ),
-                        (
-                          'flip',
-                          'Flip',
-                          const Icon(Icons.auto_stories_outlined),
-                        ),
-                        (
-                          'ripple',
-                          l.readerPageTurnRipple,
-                          const Icon(Icons.waves),
-                        ),
+                      cards: [
+                        for (final (id, title, hint) in [
+                          (
+                            'none',
+                            l.readerPageTurnNone,
+                            'Shows the next page at once',
+                          ),
+                          (
+                            'slide',
+                            l.readerPageTurnSlide,
+                            'Slides the next page in',
+                          ),
+                          (
+                            'curl',
+                            l.readerPageTurnCurl,
+                            'Curls the page from its corner',
+                          ),
+                          ('flip', 'Flip', 'Turns the page over at the spine'),
+                          (
+                            'ripple',
+                            l.readerPageTurnRipple,
+                            'Ripples into the next page',
+                          ),
+                        ])
+                          ForkCard(
+                            value: id,
+                            title: title,
+                            hint: hint,
+                            painter: ForkPageTurnPainter(
+                              kind: id,
+                              page: _forkResolvePalette(ctx).bgColor,
+                              ink: _forkResolvePalette(ctx).fgColor,
+                            ),
+                          ),
                       ],
                       onSelected: (value) {
                         _updateTurnStyle(value);
@@ -1169,38 +1195,48 @@ extension _EbookReaderSettings on EbookReaderViewState {
                         child: Column(
                           children: [
                             Expanded(
-                              child: CustomScrollView(
-                                controller: scrollController,
-                                slivers: [
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      20,
-                                      12,
-                                      20,
-                                      4,
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: (n) {
+                                  // Only movement, not the end of one, so the
+                                  // preview plays again once things settle.
+                                  if (n is! ScrollEndNotification) {
+                                    ForkPreviewMotion.poke();
+                                  }
+                                  return false;
+                                },
+                                child: CustomScrollView(
+                                  controller: scrollController,
+                                  slivers: [
+                                    SliverPadding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        12,
+                                        20,
+                                        4,
+                                      ),
+                                      sliver: SliverToBoxAdapter(child: header),
                                     ),
-                                    sliver: SliverToBoxAdapter(child: header),
-                                  ),
-                                  if (_settingsTab == 0)
-                                    if (constraints.maxHeight >= 440)
-                                      PinnedHeaderSliver(child: previewBox)
-                                    else
-                                      SliverToBoxAdapter(child: previewBox),
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      20,
-                                      0,
-                                      20,
-                                      12,
-                                    ),
-                                    sliver: SliverToBoxAdapter(
-                                      child: IgnorePointer(
-                                        ignoring: scopeChanging,
-                                        child: tabContent,
+                                    if (_settingsTab == 0)
+                                      if (constraints.maxHeight >= 440)
+                                        PinnedHeaderSliver(child: previewBox)
+                                      else
+                                        SliverToBoxAdapter(child: previewBox),
+                                    SliverPadding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        0,
+                                        20,
+                                        12,
+                                      ),
+                                      sliver: SliverToBoxAdapter(
+                                        child: IgnorePointer(
+                                          ignoring: scopeChanging,
+                                          child: tabContent,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                             if (_settingsTab != 2)
@@ -1676,7 +1712,10 @@ extension _EbookReaderSettings on EbookReaderViewState {
           ? [l.readerPreviewFirst, l.readerPreviewSecond]
           : [
               for (final (i, text) in sentences.indexed)
-                readerPreviewClip(text, fromEnd: i == 0 && sentences.length > 1),
+                readerPreviewClip(
+                  text,
+                  fromEnd: i == 0 && sentences.length > 1,
+                ),
             ],
       language: language,
     );
@@ -2365,6 +2404,7 @@ class _ReaderAppearancePreview extends StatelessWidget {
     required this.rightToLeft,
     required this.highlight,
     required this.wordHighlight,
+    required this.narrationStyle,
   });
 
   final List<String> excerpt;
@@ -2377,6 +2417,7 @@ class _ReaderAppearancePreview extends StatelessWidget {
   final int size, horizontalMargin, verticalMargin;
   final double lineHeight, paragraphSpacing, letterSpacing, wordSpacing, indent;
   final bool alignLeft, rightToLeft, wordHighlight;
+  final String? narrationStyle;
   final Color highlight;
 
   @override
@@ -2404,6 +2445,7 @@ class _ReaderAppearancePreview extends StatelessWidget {
           )
         : TextStyle(color: highlight);
     final count = excerpt.length;
+    final demoStyle = narrationStyle;
     final useWebPreview =
         font.id == 'original' ||
         hyphenation ||
@@ -2441,62 +2483,88 @@ class _ReaderAppearancePreview extends StatelessWidget {
                         horizontal: 6 + horizontalMargin * .7,
                         vertical: 6 + verticalMargin * .5,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (index, sentence) in excerpt.indexed) ...[
-                            if (index > 0)
-                              SizedBox(
-                                height:
-                                    (paragraphSpacing < 0
-                                        ? .4
-                                        : paragraphSpacing) *
-                                    textSize,
-                              ),
-                            Text.rich(
-                              TextSpan(
-                                style: style,
-                                children: [
-                                  if (indent > 0)
-                                    WidgetSpan(
-                                      child: SizedBox(width: indent * textSize),
+                      child: demoStyle == null
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final (index, sentence)
+                                    in excerpt.indexed) ...[
+                                  if (index > 0)
+                                    SizedBox(
+                                      height:
+                                          (paragraphSpacing < 0
+                                              ? .4
+                                              : paragraphSpacing) *
+                                          textSize,
                                     ),
-                                  if (index == 0)
-                                    const TextSpan(text: '…\u00a0'),
-                                  if (index == count - 1 &&
-                                      wordHighlight &&
-                                      sentence.contains(' ')) ...[
+                                  Text.rich(
                                     TextSpan(
-                                      text: sentence.substring(
-                                        0,
-                                        sentence.indexOf(' '),
-                                      ),
-                                      style: marked,
+                                      style: style,
+                                      children: [
+                                        if (indent > 0)
+                                          WidgetSpan(
+                                            child: SizedBox(
+                                              width: indent * textSize,
+                                            ),
+                                          ),
+                                        if (index == 0)
+                                          const TextSpan(text: '…\u00a0'),
+                                        if (index == count - 1 &&
+                                            wordHighlight &&
+                                            sentence.contains(' ')) ...[
+                                          TextSpan(
+                                            text: sentence.substring(
+                                              0,
+                                              sentence.indexOf(' '),
+                                            ),
+                                            style: marked,
+                                          ),
+                                          TextSpan(
+                                            text: sentence.substring(
+                                              sentence.indexOf(' '),
+                                            ),
+                                          ),
+                                        ] else
+                                          TextSpan(
+                                            text: sentence,
+                                            style: index == count - 1
+                                                ? marked
+                                                : null,
+                                          ),
+                                      ],
                                     ),
-                                    TextSpan(
-                                      text: sentence.substring(
-                                        sentence.indexOf(' '),
-                                      ),
-                                    ),
-                                  ] else
-                                    TextSpan(
-                                      text: sentence,
-                                      style: index == count - 1 ? marked : null,
-                                    ),
+                                    textAlign: alignLeft
+                                        ? TextAlign.left
+                                        : TextAlign.justify,
+                                    textDirection: rightToLeft
+                                        ? TextDirection.rtl
+                                        : TextDirection.ltr,
+                                    maxLines: 4,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ],
-                              ),
+                              ],
+                            )
+                          : ForkReadAlongDemo(
+                              sentences: excerpt,
+                              style: demoStyle,
+                              byWord: wordHighlight,
+                              textStyle: style,
+                              ink: fg,
+                              accent: highlight,
+                              indent: indent > 0 ? indent * textSize : 0,
+                              gap:
+                                  (paragraphSpacing < 0
+                                      ? .4
+                                      : paragraphSpacing) *
+                                  textSize,
                               textAlign: alignLeft
                                   ? TextAlign.left
                                   : TextAlign.justify,
                               textDirection: rightToLeft
                                   ? TextDirection.rtl
                                   : TextDirection.ltr,
-                              maxLines: 4,
-                              overflow: TextOverflow.ellipsis,
                             ),
-                          ],
-                        ],
-                      ),
                     ),
                   ),
                 ),
@@ -2576,13 +2644,36 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
   InAppWebViewController? _controller;
   String? _fontId;
   late Future<({String family, String css})> _font;
-  String? _appliedFontId;
+  String? _appliedFontCss;
+  (String, String)? _renderedKey;
   int _revision = 0;
   double? _contentHeight;
 
   // The last measured text height, so the box opens at its real size
   // instead of starting tall and shrinking once the page loads.
   static double? _lastContentHeight;
+
+  @override
+  void initState() {
+    super.initState();
+    ForkPreviewMotion.busy.addListener(_syncDemo);
+    ForkPreviewMotion.poke();
+  }
+
+  @override
+  void dispose() {
+    ForkPreviewMotion.busy.removeListener(_syncDemo);
+    super.dispose();
+  }
+
+  void _syncDemo() {
+    final paused = jsonEncode(ForkPreviewMotion.busy.value);
+    unawaited(
+      _controller
+          ?.evaluateJavascript(source: 'setDemoPaused($paused)')
+          .catchError((_) => null),
+    );
+  }
 
   Future<({String family, String css})> _resolveFont(
     _ReaderAppearancePreview preview,
@@ -2617,7 +2708,6 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
           '${preview.font.id}:${ReaderFontService().isInstalled(preview.font.id)}';
       if (_fontId != fontKey) {
         _fontId = fontKey;
-        _appliedFontId = null;
         _font = _resolveFont(preview);
       }
       final ({String family, String css}) font;
@@ -2632,7 +2722,6 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
       final data = {
         'sentences': preview.excerpt,
         'language': preview.language,
-        'css': _appliedFontId == fontKey ? null : font.css,
         'font': font.family,
         'size': '${preview.size}px',
         'background': palette.bg,
@@ -2655,19 +2744,46 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
         'direction': preview.rightToLeft ? 'rtl' : 'ltr',
         'hyphens': preview.hyphenation ? 'auto' : 'none',
         'wordHighlight': preview.wordHighlight,
+        'animateReadAlong': preview.narrationStyle != null,
       };
+      final style = preview.narrationStyle;
+      final key = (jsonEncode([data, style]), font.css);
+      if (_renderedKey == key) return;
+
+      // A render can change the page before its fonts finish loading.
+      // Clear the cache now so a request back to the old options re-renders.
+      _renderedKey = null;
+      final css = _appliedFontCss == font.css ? null : font.css;
+      _appliedFontCss = null;
+      final color = preview.highlight.toARGB32();
+      final startDemo = style == null
+          ? ''
+          : 'if (!window.__absorbMO) { $_previewRendition '
+                '${narrationBootstrap(color)} } '
+                'else __absorbMO.setColor(${jsonEncode(cssHex(color))}); '
+                'setDemoPaused(${jsonEncode(ForkPreviewMotion.busy.value)}); '
+                'startDemo(${jsonEncode(style)}, options.wordHighlight, key); ';
       final result = await controller.callAsyncJavaScript(
         functionBody:
-            'renderPreview(options); await document.fonts.ready; '
+            'renderPreview(options, key); await document.fonts.ready; '
+            'if (previewKey !== key) return null; '
+            '$startDemo'
             'return Math.ceil(document.body.getBoundingClientRect().height);',
-        arguments: {'options': data},
+        arguments: {
+          'options': {...data, 'css': css},
+          'key': revision,
+        },
       );
       if (!mounted || revision != _revision) return;
-      _appliedFontId = fontKey;
-      if (result?.value case final num height when height > 0) {
-        final pixels = height.toDouble();
-        _lastContentHeight = pixels;
-        if (_contentHeight != pixels) setState(() => _contentHeight = pixels);
+      if (result?.error case final String error) throw StateError(error);
+      if (result?.value case final num height when height >= 0) {
+        _appliedFontCss = font.css;
+        _renderedKey = key;
+        if (height > 0) {
+          final pixels = height.toDouble();
+          _lastContentHeight = pixels;
+          if (_contentHeight != pixels) setState(() => _contentHeight = pixels);
+        }
       }
     } catch (error) {
       debugPrint('[EbookReader] Could not render settings preview: $error');
@@ -2718,7 +2834,8 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
     initialData: InAppWebViewInitialData(data: _readerPreviewHtml),
     onLoadStop: (controller, _) {
       _controller = controller;
-      _appliedFontId = null;
+      _appliedFontCss = null;
+      _renderedKey = null;
       unawaited(_render());
     },
     initialSettings: InAppWebViewSettings(
@@ -2730,7 +2847,13 @@ class _ReaderWebPreviewState extends State<_ReaderWebPreview> {
   );
 }
 
-const _readerPreviewHtml = '''
+/// The one view the reader's narration script looks for: the preview page.
+const _previewRendition =
+    'window.rendition = { manager: { views: { all: function() { return [{ '
+    'section: { href: "p" }, contents: { document: document } }]; } } } };';
+
+const _readerPreviewHtml =
+    '''
 <!doctype html>
 <html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2743,7 +2866,7 @@ const _readerPreviewHtml = '''
 </style>
 <body></body>
 <script>
-function renderPreview(options) {
+function renderPreview(options, key) {
   const { body, documentElement } = document;
   documentElement.lang = options.language;
   documentElement.dir = options.direction;
@@ -2762,10 +2885,21 @@ function renderPreview(options) {
     hyphens: options.hyphens,
     webkitHyphens: options.hyphens,
   });
+  clearInterval(demoTimer);
+  demoTimer = null;
+  demoKey = null;
+  window.__absorbMO?.clear();
   body.replaceChildren(...options.sentences.map((sentence, index) => {
     const paragraph = document.createElement("p");
     if (index > 0) paragraph.style.marginTop = options.paragraphSpacing;
     if (index === 0) paragraph.append("… ");
+    if (options.animateReadAlong) {
+      const span = document.createElement("span");
+      span.id = "s" + index;
+      span.textContent = sentence;
+      paragraph.append(span);
+      return paragraph;
+    }
     if (index !== options.sentences.length - 1) {
       paragraph.append(sentence);
       return paragraph;
@@ -2784,6 +2918,52 @@ function renderPreview(options) {
     paragraph.append(mark, sentence.slice(end));
     return paragraph;
   }));
+  previewKey = key;
+}
+
+// Reads the excerpt aloud in the chosen style: each sentence in turn at the
+// reader's 150 ms tick, a pause on the last, then round again.
+// While the sheet scrolls the demo holds its place (the word glide stops
+// on its own within one tick), then carries on from there.
+let previewKey = null, demoKey = null, demoTimer = null, demoTick = null;
+let demoPaused = false, demoPausedAt = 0, demoStart = 0;
+function startDemo(style, byWord, key) {
+  if (key !== previewKey || key === demoKey) return;
+  const spans = [...document.querySelectorAll("span[id^=s]")];
+  clearInterval(demoTimer);
+  demoTimer = demoTick = null;
+  __absorbMO.clear();
+  if (!spans.length) return;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const lengths = spans.map(s => byWord ? Math.min(4.5, Math.max(1.6, s.textContent.length / 15)) : 1.8);
+  const hold = 1.1, total = lengths.reduce((a, b) => a + b, 0) + hold;
+  demoStart = demoPausedAt = performance.now();
+  const tick = () => {
+    let t = still ? total - hold - lengths[lengths.length - 1] * (1 - $forkReadAlongStillProgress) : ((performance.now() - demoStart) / 1000) % total;
+    let i = 0;
+    while (i < lengths.length - 1 && t >= lengths[i]) { t -= lengths[i]; i++; }
+    const f = Math.min(1, t / lengths[i]);
+    __absorbMO.showWords("p", "s" + i, byWord ? f : -1, style, !still && !demoPaused && byWord && f < 1 ? 1 / lengths[i] : 0);
+  };
+  tick();
+  demoKey = key;
+  if (!still) {
+    demoTick = tick;
+    if (!demoPaused) demoTimer = setInterval(tick, 150);
+  }
+}
+function setDemoPaused(paused) {
+  if (paused === demoPaused) return;
+  demoPaused = paused;
+  if (paused) {
+    demoPausedAt = performance.now();
+    clearInterval(demoTimer);
+    demoTimer = null;
+    if (demoTick) demoTick();
+  } else if (demoTick) {
+    demoStart += performance.now() - demoPausedAt;
+    demoTimer = setInterval(demoTick, 150);
+  }
 }
 </script>
 </html>
@@ -2800,7 +2980,6 @@ extension _ReaderSettingsLabels on AppLocalizations {
   String get readerLeftToRight => 'Left to right';
   String get readerRightToLeft => 'Right to left';
   String get readerPageColor => 'Page color';
-  String get readerHighlightColor => 'Read Along highlight';
   String get readerLayoutSettings => 'Layout';
   String get readerFontSizeLabel => 'Font size';
   String get readerLineSpacingLabel => 'Line spacing';

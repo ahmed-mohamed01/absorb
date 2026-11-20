@@ -1,3 +1,4 @@
+import 'fork/narration_words.dart';
 import 'fork/timing_index_script.dart';
 import 'read_along_script.dart';
 
@@ -11,6 +12,7 @@ String narrationBootstrap(int argb, {bool eink = false}) {
       "MO.eink = ${eink ? 'true' : 'false'};"
       '$_body'
       '$forkNarrationPositionsScript'
+      '$forkNarrationWordScript'
       '})();';
 }
 
