@@ -75,6 +75,7 @@ import 'fork/reader_font_picker.dart';
 import 'fork/word_reading_mode.dart';
 import 'fork/read_along_style_picker.dart'; // Fork
 import 'fork/menu_list.dart'; // Fork
+import 'fork/page_pictures.dart'; // Fork
 
 part 'fork/ebook_reader_settings.dart';
 part 'fork/ebook_reader_turns.dart'; // Fork
@@ -1720,6 +1721,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     _pendingTapAction?.cancel();
     _curlShotTimer?.cancel();
     _controlsHideTimer?.cancel();
+    _forkFreePictures(); // Fork
     // Restore system UI when leaving
     _setFullscreen(false);
     super.dispose();

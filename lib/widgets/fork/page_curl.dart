@@ -56,6 +56,10 @@ class PageCurlController {
   void stirBack() => _layer?._stirBack();
 
   void hide() => _layer?._hide();
+
+  /// Whether the layer is showing [image], as the page or the one under it.
+  bool holds(ui.Image image) =>
+      identical(_layer?._top, image) || identical(_layer?._under, image);
 }
 
 /// A page turn drawn over the reader. The page itself is a web view that
@@ -289,6 +293,9 @@ class _PageCurlLayerState extends State<PageCurlLayer> with TickerProviderStateM
       _stir.value = 0;
       _settling = false;
     });
+    // The turn is over: the whole page drawn for it is a page of graphics
+    // memory, and the next turn draws its own.
+    _FlipPainter.release();
   }
 
   /// The page is held by a corner: the bottom one unless the finger took it
@@ -848,18 +855,17 @@ class _FlipPainter extends CustomPainter {
         textureCoordinates: coords,
         colors: colors,
       );
-      canvas.drawVertices(
-        vertices,
-        BlendMode.modulate,
-        Paint()
-          ..shader = ImageShader(
-            _wholeFor(page, top, size),
-            TileMode.clamp,
-            TileMode.clamp,
-            (Matrix4.identity()..scaleByDouble(1 / _fineness(page, top, size), 1 / _fineness(page, top, size), 1, 1)).storage,
-            filterQuality: FilterQuality.medium,
-          ),
+      // The canvas keeps what it needs of the shader; left to the collector,
+      // one per frame each held a whole page of graphics memory.
+      final shader = ImageShader(
+        _wholeFor(page, top, size),
+        TileMode.clamp,
+        TileMode.clamp,
+        (Matrix4.identity()..scaleByDouble(1 / _fineness(page, top, size), 1 / _fineness(page, top, size), 1, 1)).storage,
+        filterQuality: FilterQuality.medium,
       );
+      canvas.drawVertices(vertices, BlendMode.modulate, Paint()..shader = shader);
+      shader.dispose();
       vertices.dispose();
     }
     canvas.restore();
