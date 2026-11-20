@@ -1,8 +1,8 @@
 part of '../card_buttons.dart';
 
 // The player's icon bar, as BookOrbit's app draws it: a speed pill and plain
-// icons (chapters, bookmarks, sleep timer, details) under the controls, and
-// a pill of read / download / more - top right of the full player, in the
+// icons (chapters, bookmarks, sleep timer, read) under the controls, and
+// a pill of details / download / more - top right of the full player, in the
 // Now Playing header for the small card. Replaces the button grid on both.
 
 /// The icon row's buttons, left to right.
@@ -75,12 +75,30 @@ extension ForkPlayerBar on CardActionDelegate {
     onTap: () { Navigator.pop(ctx); onManageQueue?.call(); },
   );
 
+  /// Opens the reader: read along when the epub can follow the audio.
+  Widget _forkBookButton(Color fg, {double iconSize = 24}) => _PlainIconButton(
+    icon: isEbookPdf ? Icons.picture_as_pdf_outlined : Icons.menu_book_outlined,
+    color: fg, iconSize: iconSize,
+    tooltip: _readAlongInstead ? AppLocalizations.of(context)!.readAlong : 'Read',
+    onTap: () => _readAlongInstead ? onReadAlongTap?.call() : onEbookTap?.call(),
+  );
+
+  /// Opens the book's or episode's details.
+  Widget _forkDetailsButton(Color fg, {double iconSize = 24}) {
+    final isEpisode = episodeId != null || isPodcastEpisode;
+    return _PlainIconButton(
+      icon: isEpisode ? Icons.podcasts_rounded : Icons.info_outline_rounded,
+      color: fg, iconSize: iconSize,
+      tooltip: isEpisode ? AppLocalizations.of(context)!.episodeDetailsLabel : AppLocalizations.of(context)!.bookDetailsLabel,
+      onTap: _openDetails,
+    );
+  }
+
   /// Plain icons in one row: a speed pill, then chapters, bookmarks, sleep
-  /// timer and details. No boxes - the controls above carry the weight.
+  /// timer and read (details without an ebook). No boxes - the controls above carry the weight.
   Widget buildIconRow(Color accent, TextTheme tt) {
     final cs = Theme.of(context).colorScheme;
     final fg = cs.onSurface.withValues(alpha: _inkAlpha(0.8, 1.0));
-    final isEpisode = episodeId != null || isPodcastEpisode;
     final items = <Widget>[
       PlayerSpeedPill(player: player, accent: accent, isActive: isActive, itemId: itemId, libraryId: libraryId),
       _PlainIconButton(
@@ -116,11 +134,9 @@ extension ForkPlayerBar on CardActionDelegate {
           );
         },
       ),
-      _PlainIconButton(
-        icon: isEpisode ? Icons.podcasts_rounded : Icons.info_outline_rounded, color: fg,
-        tooltip: isEpisode ? AppLocalizations.of(context)!.episodeDetailsLabel : AppLocalizations.of(context)!.bookDetailsLabel,
-        onTap: _openDetails,
-      ),
+      // The reader takes the last slot when the book has one; details
+      // moves up to the pill in its place.
+      _forkPillShowsBook ? _forkBookButton(fg) : _forkDetailsButton(fg),
     ];
     // Space the five by their centres, edges flush with the row, so the
     // wider speed pill doesn't pull the icons off an even rhythm. A row too
@@ -150,8 +166,8 @@ extension ForkPlayerBar on CardActionDelegate {
     });
   }
 
-  /// The pill at the player's top right: read (read along when the book's
-  /// epub can follow the audio, the plain reader otherwise), download, more.
+  /// The pill at the player's top right: details (when the icon row's last
+  /// slot holds the reader), download, more.
   ///
   /// [dense] is the Now Playing page header's size: smaller icons and the
   /// header's hairline border.
@@ -174,12 +190,7 @@ extension ForkPlayerBar on CardActionDelegate {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (showBook) ...[
-          _PlainIconButton(
-            icon: isEbookPdf ? Icons.picture_as_pdf_outlined : Icons.menu_book_outlined,
-            color: fg, iconSize: iconSize, width: w, height: h,
-            tooltip: _readAlongInstead ? AppLocalizations.of(context)!.readAlong : 'Read',
-            onTap: () => _readAlongInstead ? onReadAlongTap?.call() : onEbookTap?.call(),
-          ),
+          _forkDetailsButton(fg, iconSize: iconSize),
           divider,
         ],
         ListenableBuilder(
