@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../services/fork/bt_route_offset.dart';
 import '../../services/fork/narration_words.dart';
 import '../../services/lyrics_service.dart';
 import '../../services/player_settings.dart';
@@ -81,7 +82,39 @@ class ForkReadAlongSettings extends StatelessWidget {
           ],
         ),
         _Caption(locked ? 'Lamplight always follows words' : ' ', colors),
+        if (ForkBtRouteOffset.supported)
+          _BluetoothDelaySwitch(colors: colors, onChanged: onChanged),
       ],
+    );
+  }
+}
+
+/// Whether the sync offset is set from the earbuds in use.
+class _BluetoothDelaySwitch extends StatelessWidget {
+  const _BluetoothDelaySwitch({required this.colors, required this.onChanged});
+
+  final ColorScheme colors;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text('Match Bluetooth delay', style: tt.bodyMedium),
+      subtitle: Text(
+        'Sets the sync offset for each pair of earbuds from the delay the '
+        'phone reports. Sync buttons fine-tune it, remembered per pair.',
+        style: tt.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+      ),
+      value: ForkBtRouteOffset.autoNow,
+      onChanged: (value) async {
+        // Redraw before awaiting: the sheet may be gone once the write ends.
+        final saving = ForkBtRouteOffset.setAuto(value);
+        onChanged();
+        await saving;
+        await LyricsService.instance.refreshRoute();
+      },
     );
   }
 }

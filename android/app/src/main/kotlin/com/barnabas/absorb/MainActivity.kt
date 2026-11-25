@@ -97,6 +97,7 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         ForkHaptics.register(flutterEngine, this) // Fork
+        ForkAudioRoute.register(flutterEngine, this) // Fork
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->

@@ -1,9 +1,12 @@
 // Fork-owned: settings only this fork has, changed on the Fork settings page
 // (widgets/fork/fork_settings_screen.dart). Cached for grid builders and
 // loaded beside PlayerSettings' cached values. See FORK_NOTES.md.
+import 'dart:async';
+
 import 'unattended_policy.dart';
 import '../player_settings.dart';
 import '../scoped_prefs.dart';
+import 'bt_route_offset.dart';
 import 'haptics.dart';
 import 'home_prefs.dart';
 import 'sheet_opening.dart';
@@ -45,6 +48,9 @@ class ForkSettings {
 
   /// Reads the cached values for the signed-in server.
   static Future<void> load() async {
+    // Read now, without holding up the rest, so the Match Bluetooth delay
+    // switch shows its saved state.
+    unawaited(ForkBtRouteOffset.isAuto());
     ownCoverShapes = await ScopedPrefs.getBool(_ownCoverShapesKey) ?? true;
     singleBookSeriesAsBooks =
         await ScopedPrefs.getBool(_singleBookSeriesKey) ?? true;
