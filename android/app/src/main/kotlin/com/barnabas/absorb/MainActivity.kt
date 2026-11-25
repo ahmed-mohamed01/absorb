@@ -32,6 +32,9 @@ import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
+// Fork: what the Dart side last asked for, kept across activity recreation.
+private var forkKeepScreenOn = false // Fork
+
 class MainActivity : AudioServiceActivity() {
     private val TAG = "AbsorbEQ"
     private val CHANNEL = "com.absorb.equalizer"
@@ -64,6 +67,9 @@ class MainActivity : AudioServiceActivity() {
             intent.data = null
         }
         super.onCreate(savedInstanceState)
+        // Fork: the engine outlives a recreated activity, so the screen wake
+        // the reader still holds has to be put back on the new window.
+        if (forkKeepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // Fork
     }
 
     override fun provideFlutterEngine(context: Context): FlutterEngine? {
@@ -79,6 +85,7 @@ class MainActivity : AudioServiceActivity() {
             try {
                 cache.remove(AudioServicePlugin.getFlutterEngineId())
                 cached.destroy()
+                forkKeepScreenOn = false // Fork: a fresh engine starts with the wake off
                 Log.d(TAG, "Replaced idle headless-born engine with a fresh launch")
             } catch (e: Exception) {
                 Log.e(TAG, "Headless engine teardown failed", e)
@@ -150,6 +157,7 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "set" -> {
                         val on = call.argument<Boolean>("on") ?: false
+                        forkKeepScreenOn = on // Fork
                         if (on) {
                             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         } else {

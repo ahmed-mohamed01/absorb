@@ -14,6 +14,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart'
 import 'package:url_launcher/url_launcher.dart';
 import 'absorb_slider.dart'; // Fork
 import 'fork/swipe_turn.dart'; // Fork
+import 'fork/cutout_insets.dart'; // Fork
 import 'dictionary_sheet.dart';
 import '../services/dictionary_service.dart';
 import 'package:provider/provider.dart';
@@ -7481,7 +7482,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         bottom: min(prev.bottom, pad.bottom),
       );
     }
-    return _viewerPadding!;
+    return forkAtLeastCutout(_viewerPadding!, context); // Fork
   }
 
   Widget _buildViewerArea(Widget viewer) {
