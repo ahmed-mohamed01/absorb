@@ -5340,7 +5340,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       _narrationApi = api;
       _narrationLib = context.read<LibraryProvider>();
       setState(() {
-        _narration = n.overlay;
+        _narration = forkSentenceTimedWords(n.overlay); // Fork
         _narrationFromServer = n.fromServer;
       });
       unawaited(_narrationOpenAtAudio());

@@ -431,4 +431,95 @@ void main() {
     final others = names(upstream)..addAll(names(forkNarrationPositionsScript));
     expect(mine.intersection(others), {'clear', 'css'});
   });
+
+  group('word-level read along', () {
+    final words = MediaOverlay.fromJson({
+      'tracks': [
+        {'href': 'a.mp3', 'type': 'audio/mpeg', 'duration': 100, 'start': 0},
+        {'href': 'b.mp3', 'type': 'audio/mpeg', 'duration': 100, 'start': 100},
+      ],
+      'clips': [
+        [0, 'c1.xhtml', 'ch1-s0-w0', 0, 1, 1.5],
+        [0, 'c1.xhtml', 'ch1-s0-w1', 0, 1.6, 2],
+        [0, 'c1.xhtml', 'ch1-s1-w0', 0, 2.2, 3],
+        [0, 'c1.xhtml', 'ch1-s1-w1', 1, 0, 0.5],
+        [0, 'c1.xhtml', 'title', 1, 0.5, 4],
+      ],
+      'sections': [],
+    })!;
+
+    test('groups words into their sentences, split where the file changes', () {
+      final g = forkSentenceTimedWords(words);
+      expect(g.clips.map((c) => c.fragment), [
+        'ch1-s0',
+        'ch1-s1',
+        'ch1-s1',
+        'title',
+      ]);
+      expect(g.clips.first.begin, 1);
+      expect(g.clips.first.end, 2);
+      expect(forkTimedWords(g.clips.first)!.map((w) => w.id), [
+        'ch1-s0-w0',
+        'ch1-s0-w1',
+      ]);
+      expect(forkTimedWords(g.clips[2])!.single.id, 'ch1-s1-w1');
+      expect(forkTimedWords(g.clips.last), isNull);
+      expect(g.clipAt(1.8)!.fragment, 'ch1-s0');
+      expect(g.clipAt(100.2)!.fragment, 'ch1-s1');
+    });
+
+    test('a sentence-level read along is left as it is', () {
+      expect(identical(forkSentenceTimedWords(overlay), overlay), isTrue);
+    });
+
+    test('schedules the words from the one being read, in real seconds', () {
+      final w = forkTimedWords(forkSentenceTimedWords(words).clips.first)!;
+      final s = forkWordSchedule(w, 1.2, 2);
+      expect(s, [
+        ['ch1-s0-w0', -0.1, 0.15],
+        ['ch1-s0-w1', 0.2, 0.4],
+      ]);
+      expect(forkWordSchedule(w, 1.7, 1).map((e) => e[0]), ['ch1-s0-w1']);
+    });
+
+    test('finds the word being read, and the next one in a pause', () {
+      final w = forkTimedWords(forkSentenceTimedWords(words).clips.first)!;
+      expect(forkWordAt(w, 1.25)!.word.id, 'ch1-s0-w0');
+      expect(forkWordAt(w, 1.25)!.progress, closeTo(.5, 1e-9));
+      expect(forkWordAt(w, 1.55)!.word.id, 'ch1-s0-w1');
+      expect(forkWordAt(w, 1.55)!.progress, 0);
+      expect(forkWordAt(w, 9)!.progress, 1);
+    });
+
+    test('word mode marks the timed word', () {
+      final g = forkSentenceTimedWords(words);
+      final js = forkNarrationShow(g, g.clips.first, 1.2, true, true, 1);
+      expect(js, contains('showTimed('));
+      expect(js, contains('"ch1-s0-w0"'));
+      expect(
+        forkNarrationShow(g, g.clips.first, 1.2, false, true, 1),
+        isNot(contains('showTimed(')),
+      );
+    });
+
+    test(
+      'word mode moves on by the sentence\'s own pace, and stops when paused',
+      () {
+        final g = forkSentenceTimedWords(words);
+        final clip = g.clips.first;
+        final rate = forkNarrationWordRate(clip: clip, playing: true, speed: 2);
+        // Where the page can't place a word it falls back to this pace, not
+        // to a whole sentence a second.
+        expect(rate, closeTo(2 / (clip.end - clip.begin), 1e-9));
+        expect(
+          forkNarrationShow(g, clip, 1.2, true, true, 2),
+          contains(', ${rate.toStringAsFixed(5)}, '),
+        );
+        expect(
+          forkNarrationShow(g, clip, 1.2, true, false, 2),
+          contains(', 0.00000, '),
+        );
+      },
+    );
+  });
 }
