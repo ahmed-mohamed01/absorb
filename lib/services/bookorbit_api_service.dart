@@ -5320,7 +5320,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       if (cached != null && cached.fileId == fileId && cached.audio == audio) return cached.overlay;
       final overlay = await _overlayOf(bookId, fileId);
       if (overlay == null) return null;
-      final laid = overlay.scaledTo(audio);
+      final laid = (await _forkRealTracks(bookId, fileId, overlay)).scaledTo(audio); // Fork
       debugPrint('[BookOrbit] read along timings for $bookId from file $fileId: '
           '${overlay.clips.length} sentences, ${overlay.duration.toStringAsFixed(0)}s laid on ${audio.toStringAsFixed(0)}s');
       _readAlongTimings[k] = (overlay: laid, fileId: fileId, audio: audio);

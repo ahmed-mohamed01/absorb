@@ -13,6 +13,7 @@
 // FORK_NOTES.md.
 
 import 'dart:convert';
+import 'dart:math';
 
 import '../media_overlay.dart';
 import '../scoped_prefs.dart';
@@ -45,6 +46,128 @@ class ForkReadAlongStyle {
     current = style;
     await ScopedPrefs.setString(_key, style);
   }
+}
+
+/// One word of a word-level read along: its element id in the page and
+/// when it is read, in the same file time as its sentence clip.
+class ForkTimedWord {
+  const ForkTimedWord(this.id, this.begin, this.end);
+  final String id;
+  final double begin;
+  final double end;
+}
+
+// A word-level read along (BookOrbit's "Word" highlighting, made by the
+// Storyteller aligner) times every word as its own clip, id
+// `<chapter>-s<sentence>-w<word>` inside the sentence `<chapter>-s<sentence>`.
+final _wordClipId = RegExp(r'^(.+-s\d+)-w\d+$');
+final _sentenceWords = Expando<List<ForkTimedWord>>('fork sentence words');
+
+/// The words of sentence [clip] with their own timings, when the read along
+/// timed each word; null for one timed by sentence.
+List<ForkTimedWord>? forkTimedWords(OverlayClip clip) => _sentenceWords[clip];
+
+/// [overlay] with each sentence of a word-level read along made one clip
+/// again, so the reader's sentence styles, page following and sentence view
+/// work on sentences, and the words' own timings kept beside them for the
+/// word mark. A read along timed by sentence comes back as it is.
+MediaOverlay forkSentenceTimedWords(MediaOverlay overlay) {
+  if (!overlay.clips.any(
+    (c) => c.fragment != null && _wordClipId.hasMatch(c.fragment!),
+  )) {
+    return overlay;
+  }
+  final rows = <List<Object?>>[];
+  final groups = <List<ForkTimedWord>?>[];
+  OverlayClip? head;
+  String? sentence;
+  List<ForkTimedWord>? words;
+  void flush() {
+    final h = head, w = words;
+    if (h == null || w == null) return;
+    rows.add([
+      h.section,
+      h.textHref,
+      sentence,
+      h.track,
+      w.first.begin,
+      w.map((x) => x.end).reduce(max),
+    ]);
+    groups.add(w);
+    head = null;
+    words = null;
+  }
+
+  for (final c in overlay.clips) {
+    final id = c.fragment;
+    final s = id == null ? null : _wordClipId.firstMatch(id)?.group(1);
+    final h = head;
+    if (s != null &&
+        h != null &&
+        s == sentence &&
+        c.textHref == h.textHref &&
+        c.track == h.track) {
+      words!.add(ForkTimedWord(id!, c.begin, c.end));
+      continue;
+    }
+    flush();
+    if (s == null) {
+      rows.add([c.section, c.textHref, c.fragment, c.track, c.begin, c.end]);
+      groups.add(null);
+      continue;
+    }
+    head = c;
+    sentence = s;
+    words = [ForkTimedWord(id!, c.begin, c.end)];
+  }
+  flush();
+  final json = overlay.toJson()..['clips'] = rows;
+  final grouped = MediaOverlay.fromJson(json);
+  if (grouped == null || grouped.clips.length != groups.length) return overlay;
+  for (var i = 0; i < groups.length; i++) {
+    final g = groups[i];
+    if (g != null) _sentenceWords[grouped.clips[i]] = g;
+  }
+  return grouped;
+}
+
+/// The word being read at [local] seconds of its file in [words] and how far
+/// through it the voice is (0-1); between words, the next one at its start.
+({ForkTimedWord word, double progress})? forkWordAt(
+  List<ForkTimedWord> words,
+  double local,
+) {
+  if (words.isEmpty) return null;
+  for (final w in words) {
+    if (local < w.begin) return (word: w, progress: 0);
+    if (local < w.end) {
+      final span = w.end - w.begin;
+      return (word: w, progress: span > 0 ? (local - w.begin) / span : 1);
+    }
+  }
+  return (word: words.last, progress: 1);
+}
+
+/// The words of a sentence from the one being read at [local] seconds of its
+/// file on, as `[id, start, end]` in seconds of real time from now at
+/// [speed], for the page to move the mark on its own between the reader's
+/// ticks. At most [limit] words.
+List<List<Object>> forkWordSchedule(
+  List<ForkTimedWord> words,
+  double local,
+  double speed, {
+  int limit = 40,
+}) {
+  final at = forkWordAt(words, local);
+  if (at == null) return const [];
+  final rate = speed > 0 ? speed : 1.0;
+  final from = words.indexOf(at.word);
+  double secs(double t) =>
+      double.parse(((t - local) / rate).toStringAsFixed(3));
+  return [
+    for (final w in words.skip(from).take(limit))
+      [w.id, secs(w.begin), secs(w.end)],
+  ];
 }
 
 /// How far through [clip] of [overlay] the words being heard are, at
@@ -98,6 +221,29 @@ String forkNarrationShowSource(
       '__absorbMO.showWords($h, $i, $f, $st, $r) : __absorbMO.show($h, $i)) : ""';
 }
 
+/// Lights sentence [id] of [href] and marks its words on their own timings:
+/// [schedule] from [forkWordSchedule], run on by the page while [rate] (of
+/// the sentence a second) is above 0. Where the page can't place a word it
+/// marks [fill] by character share and moves on by [rate], as
+/// [forkNarrationShowSource] does; on an older script it is that call.
+String forkNarrationShowTimedSource(
+  String href,
+  String id,
+  List<List<Object>> schedule,
+  double rate,
+  double fill,
+  String style,
+) {
+  final h = jsonEncode(href),
+      i = jsonEncode(id),
+      w = jsonEncode(schedule),
+      st = jsonEncode(style);
+  final f = fill.toStringAsFixed(4), r = rate.toStringAsFixed(5);
+  return 'window.__absorbMO ? (__absorbMO.showTimed ? '
+      '__absorbMO.showTimed($h, $i, $w, $r, $f, $st) : __absorbMO.showWords ? '
+      '__absorbMO.showWords($h, $i, $f, $st, $r) : __absorbMO.show($h, $i)) : ""';
+}
+
 /// What `_narrationTick` evaluates for [clip] of [overlay] at [heard]
 /// seconds: the sentence lit in the chosen style, by word when [wordMode],
 /// moving on between ticks while [playing] at [speed].
@@ -110,6 +256,34 @@ String forkNarrationShow(
   double speed,
 ) {
   final style = ForkReadAlongStyle.current;
+  final timed = forkTimedWords(clip);
+  if (timed != null &&
+      timed.isNotEmpty &&
+      ForkReadAlongStyle.followsWords(style, wordMode)) {
+    final tracks = overlay.tracks;
+    final trackStart = clip.track >= 0 && clip.track < tracks.length
+        ? tracks[clip.track].start
+        : 0.0;
+    final fill = forkNarrationWordFill(
+      wordMode: true,
+      overlay: overlay,
+      clip: clip,
+      heard: heard,
+      speed: speed,
+    );
+    return forkNarrationShowTimedSource(
+      clip.textHref,
+      clip.fragment ?? '',
+      forkWordSchedule(timed, heard - trackStart, speed),
+      forkNarrationWordRate(
+        clip: clip,
+        playing: playing && speed > 0,
+        speed: speed,
+      ),
+      fill,
+      style,
+    );
+  }
   final fill = forkNarrationWordFill(
     wordMode: ForkReadAlongStyle.followsWords(style, wordMode),
     overlay: overlay,
@@ -133,6 +307,9 @@ const String forkNarrationWordScript =
     r'''
   var wbase = { clear: MO.clear, css: MO.css };
   var wordInterpolationMs = 400;
+  // The marks ease between places over a fifth of a second; starting a
+  // word a little early keeps that from reading as late.
+  var timedLead = 0.08;
   MO.hlStyle = MO.hlStyle || 'classic';
   MO.wordMode = MO.wordMode || false;
   MO.hlOk = !!(window.Highlight && window.CSS && window.CSS.highlights);
@@ -769,7 +946,10 @@ const String forkNarrationWordScript =
     var b = fx.base;
     if (!b || b.f < 0) return -1;
     var f = b.f;
-    if (b.rate > 0) {
+    var timed = b.timed ? MO.timedAt(fx, b, now) : null;
+    if (timed != null) {
+      f = Math.min(1, timed);
+    } else if (b.rate > 0) {
       var dt = Math.min(now - b.t, wordInterpolationMs) / 1000;
       f = Math.min(1, b.f + b.rate * dt);
     }
@@ -809,11 +989,63 @@ const String forkNarrationWordScript =
         return;
       }
       fx.base = { f: MO.wordMode ? frac : -1, rate: rate > 0 ? rate : 0, t: fx.win.performance.now() };
+      var pend = MO.pendingTimed;
+      if (pend && fx.base.f >= 0) { fx.base.timed = pend.words; fx.base.run = pend.run; }
       if (fx.raf) { fx.win.cancelAnimationFrame(fx.raf); fx.raf = 0; }
       MO.frame();
     } catch (e) {
       MO.fxReset();
     }
+  };
+
+  // Word element [wid] in the lit sentence's text: its first character, the
+  // character after it, and the text's length. Null when it isn't inside.
+  MO.wordSpan = function(fx, wid) {
+    var el = fx.doc.getElementById(wid);
+    if (!el || !fx.ps || !fx.text || !fx.text.length) return null;
+    var seen = 0, a = -1, b = -1;
+    for (var i = 0; i < fx.ps.length; i++) {
+      var p = fx.ps[i], len = p.b - p.a;
+      if (el === p.n || el.contains(p.n)) {
+        if (a < 0) a = seen;
+        b = seen + len;
+      } else if (a >= 0) {
+        break;
+      }
+      seen += len;
+    }
+    return a < 0 || b <= a ? null : { a: a, b: b, n: fx.text.length };
+  };
+
+  // A word-level read along: MO.showWords with the mark on the word its own
+  // timing says, [words] being [id, start, end] in seconds from now. While
+  // [run], the page moves the mark on by itself until the next tick.
+  MO.showTimed = function(href, id, words, rate, frac, style) {
+    MO.setMode(style || 'classic', true);
+    MO.inShow = true;
+    var w;
+    try { w = MO.show(href, id); } finally { MO.inShow = false; }
+    MO.pendingTimed = words && words.length ? { words: words, run: rate > 0 } : null;
+    try { MO.fill(frac, rate); } finally { MO.pendingTimed = null; }
+    return w;
+  };
+
+  // Where the timed words put the voice at [now], as a share of the text;
+  // null when the page can't place the word.
+  MO.timedAt = function(fx, b, now) {
+    var at = (b.run ? Math.min(now - b.t, wordInterpolationMs) : 0) / 1000 + timedLead;
+    var ws = b.timed, k = 0;
+    while (k + 1 < ws.length && at >= ws[k + 1][1]) k++;
+    var wd = ws[k], span = wd[2] - wd[1];
+    var p = span > 0 ? Math.max(0, Math.min(1, (at - wd[1]) / span)) : 1;
+    var cache = fx.ps && (fx.ps.timedSpans || (fx.ps.timedSpans = {}));
+    if (!cache) return null;
+    if (!(wd[0] in cache)) cache[wd[0]] = MO.wordSpan(fx, wd[0]);
+    var s = cache[wd[0]];
+    if (!s) return null;
+    // Half a character back from the mark's end, so MO.wordIn's ceil lands
+    // inside this word, never on the next one by a rounding error.
+    return (s.a + Math.max(1, (s.b - s.a) * p) - 0.5) / s.n;
   };
 
   // MO.show in highlight [style], marking the voice when [frac] is 0 or more.

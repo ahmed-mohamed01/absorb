@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'audio_player_service.dart';
+import 'fork/bt_route_offset.dart'; // Fork
 import 'ebook_cache.dart';
 import 'transcript_chunker.dart';
 import 'transcript_line_store.dart';
@@ -421,10 +422,11 @@ class LyricsService extends ChangeNotifier {
   /// too, since it follows the same offset without the transcript running.
   Future<void> refreshRoute() async {
     final bt = await AudioPlayerService.isBluetoothAudioConnected();
-    if (_routeLoaded && bt == onBluetooth) return;
+    if (_routeLoaded && bt == onBluetooth && !await ForkBtRouteOffset.changed(bt)) return; // Fork
     onBluetooth = bt;
     _routeLoaded = true;
     offsetMs = await PlayerSettings.getTranscriptOffsetMs(bluetooth: bt);
+    offsetMs = await ForkBtRouteOffset.offsetFor(bt, offsetMs); // Fork
     debugPrint('[Lyrics] output is ${bt ? 'bluetooth' : 'the device'}, '
         'sync offset ${offsetMs}ms');
     notifyListeners();
@@ -436,12 +438,14 @@ class LyricsService extends ChangeNotifier {
     offsetMs = (offsetMs + deltaMs).clamp(-1000, 2000);
     notifyListeners();
     await PlayerSettings.setTranscriptOffsetMs(offsetMs, bluetooth: onBluetooth);
+    await ForkBtRouteOffset.remember(onBluetooth, offsetMs); // Fork
   }
 
   Future<void> clearOffset() async {
     offsetMs = 0;
     notifyListeners();
     await PlayerSettings.setTranscriptOffsetMs(0, bluetooth: onBluetooth);
+    await ForkBtRouteOffset.remember(onBluetooth, 0); // Fork
   }
 
   /// How fast this device transcribes, in book-seconds per wall-second,
