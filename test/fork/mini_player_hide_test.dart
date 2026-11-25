@@ -19,12 +19,6 @@ void main() {
     },
   );
 
-  test('a buffering cast counts as playing', () {
-    expect(forkCastAudible(playing: true, buffering: false), isTrue);
-    expect(forkCastAudible(playing: false, buffering: true), isTrue);
-    expect(forkCastAudible(playing: false, buffering: false), isFalse);
-  });
-
   test('a sideways swipe clears when thrown its way or past a third', () {
     // Flicked fast the way it moved.
     expect(forkSwipeClears(x: 20, vx: 900, width: 400), isTrue);

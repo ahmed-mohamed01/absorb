@@ -305,7 +305,7 @@ extension _ForkGridBookTileState on _GridBookTileState {
                                     width: 3,
                                   ),
                                   borderRadius: BorderRadius.circular(10),
-                                  color: cs.primary.withValues(alpha: 0.18),
+                                  color: cs.primary.withValues(alpha: Tints.soft),
                                 ),
                               ),
                             ),
@@ -576,7 +576,7 @@ extension _ForkStackedCovers on _StackedCovers {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: cs.primaryContainer,
+                            color: cs.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Row(
@@ -585,7 +585,7 @@ extension _ForkStackedCovers on _StackedCovers {
                               CachedIcon(
                                 Icons.auto_stories_rounded,
                                 size: 11,
-                                color: cs.onPrimaryContainer,
+                                color: cs.onSurfaceVariant,
                               ),
                               const SizedBox(width: 3),
                               Text(
@@ -595,7 +595,7 @@ extension _ForkStackedCovers on _StackedCovers {
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
-                                  color: cs.onPrimaryContainer,
+                                  color: cs.onSurface,
                                 ),
                               ),
                             ],
@@ -868,13 +868,13 @@ extension _ForkGridListTile on GridListTile {
                   child: Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
-                      color: cs.primaryContainer,
+                      color: cs.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(
                       Icons.filter_alt_rounded,
                       size: 14 * coverGridTextScale(context),
-                      color: cs.onPrimaryContainer,
+                      color: cs.onSurfaceVariant,
                     ),
                   ),
                 ),
@@ -981,7 +981,7 @@ extension _ForkGridAuthorTile on GridAuthorTile {
                   Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: cs.secondaryContainer,
+                      color: cs.surfaceContainerHighest,
                       border: selectionMode && isSelected
                           ? Border.all(color: cs.primary, width: 3)
                           : null,
@@ -1045,7 +1045,7 @@ extension _ForkGridAuthorTile on GridAuthorTile {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: cs.primaryContainer,
+                          color: cs.surfaceContainerHighest,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Row(
@@ -1054,7 +1054,7 @@ extension _ForkGridAuthorTile on GridAuthorTile {
                             CachedIcon(
                               Icons.auto_stories_rounded,
                               size: 11,
-                              color: cs.onPrimaryContainer,
+                              color: cs.onSurfaceVariant,
                             ),
                             const SizedBox(width: 3),
                             Text(
@@ -1062,7 +1062,7 @@ extension _ForkGridAuthorTile on GridAuthorTile {
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
-                                color: cs.onPrimaryContainer,
+                                color: cs.onSurface,
                               ),
                             ),
                           ],

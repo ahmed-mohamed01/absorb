@@ -183,7 +183,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   /// Names Absorb on the highlights and sessions it saves, on servers that
   /// show it. Older ones refuse a field they don't know.
   Future<Map<String, String>> _clientName() async =>
-      (await _features()).contains('client-name') ? const {'clientName': 'Absorb'} : const {};
+      (await _features()).contains('client-name') ? {'clientName': ApiService.clientName} : const {};
 
   Future<Set<String>> _features() async {
     final origin = ApiService._originOf(_cleanBaseUrl) ?? _cleanBaseUrl;
@@ -306,6 +306,177 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       200,
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
+  }
+
+  // BookOrbit keeps key management, password links and permission changes
+  // to a person who signed in, and refuses every API key there. Signed in
+  // with a key, those calls go through a password (or single sign-on)
+  // sign-in made just for them, kept so it is asked for once, not each time.
+  // The password itself is never kept, only the sign-in it made.
+
+  /// Asks for that sign-in; true once one has been saved. Set by the app.
+  static Future<bool> Function(BookOrbitApiService api)? askForPasswordSession;
+
+  /// Told the first time in a run that the kept sign-in stands in for the
+  /// key, with how it was made: null for a password, else the provider's name.
+  static void Function(String? via)? onPasswordSessionUsed;
+  static bool _passwordSessionNoted = false;
+  static Future<bool>? _askingForPasswordSession;
+
+  static const _passwordSessionKey = 'bo_password_session';
+  static const _passwordSessionZone = #boPasswordSession;
+  String? _psAccess;
+  String? _psRefresh;
+  DateTime? _psAt;
+  String? _psVia;
+  bool _psLoaded = false;
+  Future<void>? _psLoadInFlight; // Fork
+  Future<String?>? _psRenewInFlight; // Fork
+
+  bool get _inPasswordSession => Zone.current[_passwordSessionZone] is String;
+
+  @override
+  Map<String, String> get _headers {
+    final token = Zone.current[_passwordSessionZone];
+    if (token is! String) return super._headers;
+    return {...customHeaders, 'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
+  }
+
+  /// A refused password sign-in says nothing about the key, so it must not
+  /// set off the check that signs a revoked key out.
+  @override
+  void _checkRevokedApiKey() {
+    if (_inPasswordSession) return;
+    super._checkRevokedApiKey();
+  }
+
+  Future<void> _loadPasswordSession() async {
+    if (_psLoaded) return;
+    await (_psLoadInFlight ??= _readPasswordSession().whenComplete(() => _psLoadInFlight = null)); // Fork: one read for concurrent callers
+  } // Fork
+
+  Future<void> _readPasswordSession() async { // Fork
+    try {
+      final raw = await ScopedPrefs.getString(_passwordSessionKey);
+      if (_psLoaded || raw == null || raw.isEmpty) return; // Fork: a save meanwhile wins
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      _psAccess = m['access'] as String?;
+      _psRefresh = m['refresh'] as String?;
+      _psVia = m['via'] as String?;
+      final at = (m['at'] as num?)?.toInt();
+      _psAt = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+    } catch (e) {
+      debugPrint('[BookOrbit] kept password sign-in unreadable: $e');
+    } finally { // Fork
+      _psLoaded = true; // Fork: only once the fields are in
+    }
+  }
+
+  /// Keeps a sign-in made for the routes a key can't use.
+  Future<void> savePasswordSession({required String access, String? refresh, String? via, bool keepVia = false}) async {
+    _psLoaded = true;
+    _psAccess = access;
+    _psRefresh = refresh ?? _psRefresh;
+    if (!keepVia) _psVia = via;
+    _psAt = DateTime.now();
+    await ScopedPrefs.setString(_passwordSessionKey, jsonEncode({
+      'access': _psAccess,
+      'refresh': _psRefresh,
+      'at': _psAt!.millisecondsSinceEpoch,
+      'via': _psVia,
+    }));
+  }
+
+  Future<void> clearPasswordSession() async {
+    _psLoaded = true;
+    _psAccess = null;
+    _psRefresh = null;
+    _psAt = null;
+    _psVia = null;
+    await ScopedPrefs.remove(_passwordSessionKey);
+  }
+
+  Future<String?> _renewPasswordSession() => // Fork: one renewal for concurrent callers
+      _psRenewInFlight ??= _sendPasswordSessionRenewal().whenComplete(() => _psRenewInFlight = null); // Fork
+
+  Future<String?> _sendPasswordSessionRenewal() async { // Fork
+    final refresh = _psRefresh;
+    if (refresh == null) return null;
+    final scope = UserAccountService().activeScopeKey; // Fork: the account this renewal is for
+    try {
+      final r = await _post(
+        Uri.parse('$_v1/auth/refresh'),
+        headers: _refreshHeaders(refresh),
+        body: _refreshBody(refresh),
+      ).timeout(_timeout);
+      final moved = scope != UserAccountService().activeScopeKey; // Fork: switched account meanwhile
+      if (r.statusCode != 200 && r.statusCode != 201) {
+        debugPrint('[BookOrbit] kept password sign-in could not be renewed: ${r.statusCode}');
+        if (!moved && (r.statusCode == 401 || r.statusCode == 403)) await clearPasswordSession(); // Fork: !moved
+        return null;
+      }
+      final data = jsonDecode(r.body) as Map<String, dynamic>;
+      final access = data['accessToken'] as String?;
+      if (access == null) return null;
+      final cookie = _refreshCookie(r);
+      final next = data['refreshToken'] as String? ??
+          (cookie == null ? null : '$_webRefreshPrefix$cookie') ??
+          refresh;
+      if (moved) return await _forkKeepRenewalFor(scope, access, next); // Fork
+      await savePasswordSession(access: access, refresh: next, keepVia: true);
+      return access;
+    } catch (e) {
+      debugPrint('[BookOrbit] kept password sign-in renewal failed: $e');
+      return null;
+    }
+  }
+
+  /// A renewal that finished after an account switch: kept under the account
+  /// it was for (its refresh token may have rotated), not the one now active,
+  /// and not handed to this caller.
+  Future<String?> _forkKeepRenewalFor(String scope, String access, String? refresh) async { // Fork
+    await (await SharedPreferences.getInstance()).setString(
+      ScopedPrefs.keyForScope(scope, _passwordSessionKey),
+      jsonEncode({'access': access, 'refresh': refresh, 'at': DateTime.now().millisecondsSinceEpoch, 'via': _psVia}),
+    );
+    return null;
+  }
+
+  /// The kept sign-in's access token, renewed first when it has been a while.
+  Future<String?> _passwordSessionAccess() async {
+    await _loadPasswordSession();
+    final at = _psAt;
+    if (_psAccess != null && at != null && DateTime.now().difference(at) < const Duration(minutes: 10)) {
+      return _psAccess;
+    }
+    return await _renewPasswordSession() ?? (_psRefresh == null ? _psAccess : null);
+  }
+
+  /// Runs [call] as the kept sign-in, asking for one when there is none or it
+  /// has run out. Throws [refused] when there is still none.
+  Future<T> _asPasswordSession<T>(Future<T> Function() call, Object refused) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var access = await _passwordSessionAccess();
+      if (access == null) {
+        final ask = askForPasswordSession;
+        if (ask == null) throw refused;
+        final asking = _askingForPasswordSession ??= ask(this).whenComplete(() => _askingForPasswordSession = null);
+        if (!await asking) throw refused;
+        access = await _passwordSessionAccess();
+        if (access == null) throw refused;
+      } else if (!_passwordSessionNoted) {
+        _passwordSessionNoted = true;
+        onPasswordSessionUsed?.call(_psVia);
+      }
+      try {
+        return await runZoned(call, zoneValues: {_passwordSessionZone: access});
+      } on BookOrbitAdminError catch (e) {
+        if (e.status != 401) rethrow;
+        final scope = UserAccountService().activeScopeKey; // Fork
+        if (await _renewPasswordSession() == null && scope == UserAccountService().activeScopeKey) await clearPasswordSession(); // Fork: not another account's
+      }
+    }
+    throw refused;
   }
 
   static String _deviceLabel() {
@@ -664,6 +835,9 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     String username;
     try {
       username = '${(await _boGet('/auth/me') as Map<String, dynamic>)['username'] ?? ''}';
+      if (_accessToken.startsWith(boApiKeyPrefix)) {
+        return await _changePasswordFromKey(username, currentPassword, newPassword);
+      }
       await _boPost('/auth/change-password', {'currentPassword': currentPassword, 'newPassword': newPassword});
     } on _BoHttpError catch (e) {
       if (e.status == 401) return const PasswordChangeResult(PasswordChangeStatus.invalidPassword);
@@ -687,6 +861,46 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       await onTokensRefreshed?.call(_accessToken, _refreshToken);
     } else {
       debugPrint('[BookOrbit] password changed, but signing back in failed: $status');
+    }
+    return const PasswordChangeResult(PasswordChangeStatus.success);
+  }
+
+  /// Signed in with a key, which BookOrbit won't let change a password. The
+  /// current password typed in makes the sign-in that does it, and the new
+  /// one makes the kept password sign-in afterwards, since a change signs
+  /// every session out. The key stays the app's own sign-in throughout.
+  Future<PasswordChangeResult> _changePasswordFromKey(
+    String username,
+    String currentPassword,
+    String newPassword,
+  ) async {
+    final (before, status) = await signIn(
+      serverUrl: _cleanBaseUrl,
+      username: username,
+      password: currentPassword,
+      customHeaders: customHeaders,
+    );
+    final access = (before?['user'] as Map?)?['accessToken'];
+    if (status == 401) return const PasswordChangeResult(PasswordChangeStatus.invalidPassword);
+    if (status != 200 || access is! String) return const PasswordChangeResult(PasswordChangeStatus.failed);
+    await runZoned(
+      () => _boPost('/auth/change-password', {'currentPassword': currentPassword, 'newPassword': newPassword}),
+      zoneValues: {_passwordSessionZone: access},
+    );
+    final (after, afterStatus) = await signIn(
+      serverUrl: _cleanBaseUrl,
+      username: username,
+      password: newPassword,
+      customHeaders: customHeaders,
+    );
+    final user = after?['user'];
+    if (afterStatus == 200 && user is Map && user['accessToken'] is String) {
+      await savePasswordSession(
+        access: user['accessToken'] as String,
+        refresh: user['refreshToken'] as String?,
+      );
+    } else {
+      await clearPasswordSession();
     }
     return const PasswordChangeResult(PasswordChangeStatus.success);
   }
@@ -1328,7 +1542,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   Map<String, dynamic> _cardItem(Map<String, dynamic> card, {String? libraryId}) {
     final id = '${card['id']}';
     final cv = card['coverVersion'] as String?;
-    if (cv != null) _coverVersions[_key(id)] = cv;
+    if (cv != null) _keepCoverVersion(_key(id), id, cv);
     if (libraryId != null) _bookLibrary[_key(id)] = libraryId;
     final manifest = _manifests[_key(id)];
     final item = BookOrbitMapper.item(
@@ -1350,11 +1564,35 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     return d;
   }
 
+  static final _coverVersionDate = RegExp(r'\d{4}-\d{2}-\d{2}T[0-9:.]+Z?');
+
+  /// Remembers a book's cover version, and tells the notification, the car
+  /// and the watch when the cover last changed: they keep their own copy of
+  /// it, which otherwise stayed the old picture after a cover was replaced.
+  void _keepCoverVersion(String k, String bookId, String version) {
+    if (_coverVersions[k] == version) return;
+    _coverVersions[k] = version;
+    if (AppPlatform.lacksPhonePlugins) return;
+    var newest = 0;
+    for (final m in _coverVersionDate.allMatches(version)) {
+      final at = DateTime.tryParse(m.group(0)!)?.millisecondsSinceEpoch ?? 0;
+      if (at > newest) newest = at;
+    }
+    if (newest > 0) AndroidAutoService.noteCoverChangedAt(bookId, newest);
+  }
+
   void _keepDetail(String k, Map<String, dynamic> d) {
     _details[k] = d;
     _detailAt[k] = DateTime.now();
     final cv = d['coverVersion'] as String?;
-    if (cv != null) _coverVersions[k] = cv;
+    final id = d['id'];
+    if (cv != null) {
+      if (id == null) {
+        _coverVersions[k] = cv;
+      } else {
+        _keepCoverVersion(k, '$id', cv);
+      }
+    }
     final lib = d['libraryId'];
     if (lib != null) _bookLibrary[k] = '$lib';
   }
@@ -1394,11 +1632,40 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final detail = await _detail(bookId, fresh: true);
     final manifest = _detailHasAudio(detail) ? await _manifest(bookId) : null;
     final item = _forkWithFrame(BookOrbitMapper.item(detail: detail, manifest: manifest), detail['coverAspectRatio']);
+    if (manifest == null) await _addNarrationChapters(bookId, detail, item);
     if (withProgress) {
       final p = await _itemProgress(bookId, detail: detail, manifest: manifest);
       if (p != null) item['userMediaProgress'] = p;
     }
     return item;
+  }
+
+  /// A book read aloud from its EPUB keeps no chapters of its own: they are
+  /// the narration's sections, which until now only a play worked out, so
+  /// the book showed none until it was playing.
+  Future<void> _addNarrationChapters(String bookId, Map<String, dynamic> detail, Map<String, dynamic> item) async {
+    final media = item['media'] as Map<String, dynamic>;
+    if (media['narration'] == null) return;
+    try {
+      final n = await _narration(bookId, detail: detail);
+      if (n == null) return;
+      final picked = _narrationChapters(detail, n.overlay);
+      media['chapters'] = picked.chapters;
+      if (((media['duration'] as num?) ?? 0) <= 0) media['duration'] = n.overlay.duration;
+    } catch (e) {
+      debugPrint('[BookOrbit] narration chapters for $bookId not read: $e');
+    }
+  }
+
+  /// Chapters saved with the chapter editor win over the narration's own
+  /// sections, when they fit its length.
+  ({List<Map<String, dynamic>> chapters, bool edited}) _narrationChapters(
+    Map<String, dynamic> detail,
+    MediaOverlay overlay,
+  ) {
+    final edited = BookOrbitMapper.savedChapters(detail, overlay.duration);
+    final useEdited = edited.isNotEmpty && (edited.last['start'] as double) < overlay.duration;
+    return (chapters: useEdited ? edited : overlay.chapters(), edited: useEdited);
   }
 
   Future<List<Map<String, dynamic>>> _itemsBatch(List<String> ids) async {
@@ -3333,13 +3600,17 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   /// per book as it goes; [onProgress] hears how many are done. With
   /// [ignoreCache] every provider is asked again instead of reusing saved
   /// answers.
-  Future<({int matched, int failed})> quickMatchBooks(
+  ///
+  /// Since BookOrbit 3.9 the match is a job on the server: it carries on if
+  /// the stream drops or goes quiet (it waits behind another match of this
+  /// account's), so books not reported yet are [running], not failed.
+  Future<({int matched, int failed, int running})> quickMatchBooks(
     List<String> itemIds, {
     bool ignoreCache = false,
     void Function(int done, int total)? onProgress,
   }) async {
     final ids = itemIds.map(int.tryParse).whereType<int>().toList();
-    if (ids.isEmpty) return (matched: 0, failed: itemIds.length);
+    if (ids.isEmpty) return (matched: 0, failed: itemIds.length, running: 0);
     await _ensureFreshAccessToken();
     final request = http.Request('POST', _boUri('/books/bulk-refresh-metadata'))
       ..headers.addAll({..._headers, 'Accept': 'text/event-stream'})
@@ -3347,6 +3618,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final client = _httpClient ?? http.Client();
     var done = 0;
     var matched = 0;
+    var finished = false;
     try {
       final response = await client.send(request).timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) {
@@ -3368,7 +3640,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
         }
         if (event is! Map) continue;
         if (event['done'] == true) {
-          matched = (event['processed'] as num?)?.toInt() ?? matched;
+          finished = true;
           break;
         }
         final bookId = event['bookId'];
@@ -3386,13 +3658,18 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
         onProgress?.call(done, ids.length);
       }
     } on TimeoutException {
-      debugPrint('[BookOrbit] Quick match stream stalled after $done of ${ids.length}');
+      debugPrint('[BookOrbit] Quick match stream went quiet after $done of ${ids.length}; the server carries on');
     } finally {
       if (_httpClient == null) client.close();
     }
     _recent.removeWhere((key, _) => key.startsWith('personalized:'));
-    // Books the server never reported on count as not matched.
-    return (matched: matched, failed: itemIds.length - matched);
+    final unreported = ids.length - done;
+    final unknownIds = itemIds.length - ids.length;
+    if (finished) {
+      // The server said it was done: anything it skipped didn't match.
+      return (matched: matched, failed: itemIds.length - matched, running: 0);
+    }
+    return (matched: matched, failed: done - matched + unknownIds, running: unreported);
   }
 
   Future<http.Response> _deleteBooks(List<String> ids, {required bool hard}) async {
@@ -4158,9 +4435,28 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   /// The chapter editor's view of [bookId]: the stored list, its revision and
   /// where else chapters can come from. Null on a server before 3.6.0, which
   /// keeps none of that, or when it couldn't be asked.
-  Future<BoChapterState?> chapterState(String bookId) async {
-    final res = await _chapterCall('state of $bookId', () => _boGet('/books/$bookId/chapters'), BoChapterState.fromJson);
-    return res.value;
+  Future<BoChapterState?> chapterState(String bookId) async => (await chapterStateOrWhy(bookId)).state;
+
+  /// [chapterState], and when there is none, why: only a server before 3.6.0
+  /// still takes chapters the old way. On a newer one the old way answers
+  /// that it saved and keeps nothing.
+  Future<({BoChapterState? state, BoChapterGap? gap})> chapterStateOrWhy(String bookId) async {
+    final Object? raw;
+    try {
+      raw = await _boGet('/books/$bookId/chapters');
+    } on _BoHttpError catch (e) {
+      debugPrint('[BookOrbit] chapters: state of $bookId failed: $e');
+      return (state: null, gap: e.status == 404 ? BoChapterGap.oldServer : BoChapterGap.failed);
+    } catch (e) {
+      debugPrint('[BookOrbit] chapters: state of $bookId failed: $e');
+      return (state: null, gap: BoChapterGap.failed);
+    }
+    final state = BoChapterState.fromJson(raw);
+    if (state != null) return (state: state, gap: null);
+    final readAlong = raw is Map && raw['readAlong'] == true;
+    debugPrint('[BookOrbit] chapters: state of $bookId has no revision '
+        '(readAlong=$readAlong, keys=${raw is Map ? raw.keys.join(',') : raw.runtimeType})');
+    return (state: null, gap: readAlong ? BoChapterGap.readAlongOnly : BoChapterGap.failed);
   }
 
   /// Saves the list over [baseRevision], kept in the history. [lock] keeps
@@ -5397,6 +5693,12 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       _readAlongCall('cancel $jobId', () => _boDelete('/read-aloud-jobs/$jobId'));
 
   /// Adds output waiting for review to the book as it is.
+  Future<({ReadAlongJob? job, ReadAlongFailure? failure})> pauseReadAlong(String jobId) =>
+      _readAlongCall('pause $jobId', () => _boPost('/read-aloud-jobs/$jobId/pause', const <String, dynamic>{}));
+
+  Future<({ReadAlongJob? job, ReadAlongFailure? failure})> resumeReadAlong(String jobId) =>
+      _readAlongCall('resume $jobId', () => _boPost('/read-aloud-jobs/$jobId/resume', const <String, dynamic>{}));
+
   Future<({ReadAlongJob? job, ReadAlongFailure? failure})> publishReadAlong(String jobId) =>
       _readAlongCall('publish $jobId', () => _boPost('/read-aloud-jobs/$jobId/publish', const <String, dynamic>{}));
 
@@ -5649,11 +5951,9 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final item = BookOrbitMapper.item(detail: detail);
     final media = item['media'] as Map<String, dynamic>;
     final metadata = media['metadata'] as Map<String, dynamic>;
-    // Chapters saved with the chapter editor win over the narration's own
-    // sections, when they fit its length.
-    final edited = BookOrbitMapper.savedChapters(detail, overlay.duration);
-    final useEdited = edited.isNotEmpty && (edited.last['start'] as double) < overlay.duration;
-    final chapters = useEdited ? edited : overlay.chapters();
+    final picked = _narrationChapters(detail, overlay);
+    final chapters = picked.chapters;
+    final useEdited = picked.edited;
     final saved = await _narrationPosition(bookId, n.fileId);
     final current = (saved?.seconds ?? 0).clamp(0.0, overlay.duration).toDouble();
     var tracks = overlay.audioTracks((t) => _narrationTrackPath(bookId, n.fileId, t));
@@ -5828,6 +6128,15 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
       }
       await prefs.setString(_sessionDevicesKey, jsonEncode(map));
     } catch (_) {}
+  }
+
+  /// Where a session came from, with the device's name when BookOrbit has
+  /// one (3.9 names KOReader devices): "KOReader on Kobo Libra".
+  static String _sessionSourceLabel(Map<String, dynamic> session) {
+    final source = _sourceLabel(session['source']);
+    final device = session['device'];
+    final name = device is Map ? (device['name'] ?? device['model']) : null;
+    return name is String && name.trim().isNotEmpty ? '$source on ${name.trim()}' : source;
   }
 
   static String _sourceLabel(Object? source) => switch (source) {
@@ -6444,7 +6753,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final out = <String, Map<String, String>>{};
     try {
       final prefs = await SharedPreferences.getInstance();
-      for (final (key, client) in [(_sessionDevicesKey, 'Absorb'), (_watchSessionsKey, 'AbsorbWear')]) {
+      for (final (key, client) in [(_sessionDevicesKey, ApiService.clientName), (_watchSessionsKey, 'AbsorbWear')]) {
         final raw = prefs.getString(key);
         if (raw == null) continue;
         for (final e in (jsonDecode(raw) as Map<String, dynamic>).entries) {
@@ -6588,6 +6897,46 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
         () async => await _boGet('/auth/me') as Map<String, dynamic>);
     final settings = me['settings'];
     return settings is Map ? Map<String, dynamic>.from(settings) : <String, dynamic>{};
+  }
+
+  /// Where each library can be hidden from (BookOrbit 3.9): the reading
+  /// shelves, the Series page, and stats. Shared with the web app.
+  static const libraryVisibilityPlaces = ['shelves', 'series', 'stats'];
+
+  /// The libraries hidden from each place, by library id.
+  Future<Map<String, Set<String>>> libraryVisibility() async {
+    final settings = await _mySettings(fresh: true);
+    final hidden = (settings['libraryVisibility'] as Map?)?['hidden'];
+    return {
+      for (final place in libraryVisibilityPlaces)
+        place: {
+          if (hidden is Map && hidden[place] is List)
+            for (final id in hidden[place] as List)
+              if (id is num) '${id.toInt()}',
+        },
+    };
+  }
+
+  Future<bool> setLibraryVisibility(Map<String, Set<String>> hidden) async {
+    try {
+      await _boPatch('/users/me/settings', {
+        'settings': {
+          'libraryVisibility': {
+            'hidden': {
+              for (final place in libraryVisibilityPlaces)
+                place: [for (final id in hidden[place] ?? const <String>{}) ?int.tryParse(id)],
+            },
+          },
+        },
+      });
+      _recent.remove(_key('auth-me'));
+      _recent.removeWhere((key, _) => key.startsWith('personalized:'));
+      await _forgetListeningStats(allWeeks: true); // Fork
+      return true;
+    } catch (e) {
+      debugPrint('[BookOrbit] Saving library visibility failed: $e');
+      return false;
+    }
   }
 
   @override
@@ -6965,7 +7314,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
         'date': started == null
             ? null
             : '${started.year}-${started.month.toString().padLeft(2, '0')}-${started.day.toString().padLeft(2, '0')}',
-        'deviceInfo': ownDevice ?? {'clientName': _sourceLabel(s['source'])},
+        'deviceInfo': ownDevice ?? {'clientName': _sessionSourceLabel(s)},
         'mediaPlayer': s['source'] ?? 'web',
       };
     }).toList();

@@ -29,7 +29,8 @@ extension _ForkPlayerTab on _AppShellState {
   Widget _forkWithMiniPlayer(Widget nav) {
     if (!_forkPlayerTab) return nav;
     return ForkBottomLayers(
-      shown: _navBarAnimController,
+      // Expressive's floating pill shrinks in place instead of sliding away.
+      shown: _floatingNav ? kAlwaysCompleteAnimation : _navBarAnimController,
       // Settings and Customize home are no place for the player: it folds
       // away there, as hidden, without counting as dismissed.
       card: ListenableBuilder(
@@ -44,7 +45,7 @@ extension _ForkPlayerTab on _AppShellState {
           onPlayPause: () => _runNavHoldAction('playPause'),
           canOpen: () =>
               !_expandedIsOpen &&
-              _navBarAnimController.value >= 0.99 &&
+              (_floatingNav || _navBarAnimController.value >= 0.99) &&
               !PlayerSettings.einkMode,
           onOpenAt: (at, velocity) {
             _forkOpenAt = (at, velocity);
@@ -60,7 +61,7 @@ extension _ForkPlayerTab on _AppShellState {
 
   /// The card the player morphs from, while it is on screen.
   ForkPlayerAnchor? _forkMiniPlayerAnchor() {
-    if (!_forkPlayerTab || _navBarAnimController.value < 0.99) return null;
+    if (!_forkPlayerTab || (!_floatingNav && _navBarAnimController.value < 0.99)) return null;
     return forkMiniPlayerAnchor(_forkMiniPlayerKey);
   }
 
@@ -73,12 +74,75 @@ extension _ForkPlayerTab on _AppShellState {
       collapseFrom: _forkPlayerTab ? _forkMiniPlayerAnchor : null,
       openAt: _forkOpenAt?.$1,
       openVelocity: _forkOpenAt?.$2 ?? 0,
-      child: ExpandedCard(
-        item: item,
-        player: _player,
-        onManageQueue: _forkPlayerTab ? _forkOpenQueueManager : null,
+      // Opaque, so the mini player doesn't show through the morph.
+      child: Builder(
+        builder: (context) => Material(
+          color: Theme.of(context).colorScheme.surface,
+          // When playback moves to another book or episode, the player
+          // swaps to it in place rather than closing.
+          child: ForkFollowPlayback(
+            playback: _player,
+            playingKey: () => _player.hasBook
+                ? forkItemKey(_player.currentItemId, _player.currentEpisodeId)
+                : null,
+            item: item,
+            playing: _forkPlayingItem,
+            builder: (item) => AbsorbingCard(
+              // Keyed by episode only: another book goes through the card's
+              // own didUpdateWidget, keeping its settings and old cover until
+              // the new one is ready; another episode needs a fresh card.
+              key: ValueKey<String?>((item['recentEpisode'] as Map<String, dynamic>?)?['id'] as String?),
+              item: item,
+              player: _player,
+              presentation: AbsorbingCardPresentation.fullScreen,
+              onManageQueue: _forkPlayerTab ? _forkOpenQueueManager : null,
+            ),
+          ),
+        ),
       ),
     );
+  }
+
+  /// The loaded book or episode as the player shows it, looked up the way
+  /// `_openExpandedPlayer` does: the library's entry, or one made from the
+  /// player's details.
+  Map<String, dynamic>? _forkPlayingItem() {
+    final itemId = _player.currentItemId;
+    if (!mounted || itemId == null) return null;
+    final lib = context.read<LibraryProvider>();
+    Map<String, dynamic>? found;
+    for (final section in lib.personalizedSections) {
+      for (final e in (section['entities'] as List<dynamic>? ?? [])) {
+        if (e is Map<String, dynamic> && e['id'] == itemId) {
+          found = e;
+          break;
+        }
+      }
+      if (found != null) break;
+    }
+    final item = <String, dynamic>{
+      ...?found,
+      if (found == null) ...{
+        'id': itemId,
+        'libraryId': _player.currentLibraryId,
+        'media': {
+          'metadata': {
+            'title': _player.currentTitle ?? 'Unknown',
+            'authorName': _player.currentAuthor ?? '',
+          },
+          'duration': _player.totalDuration,
+          'chapters': _player.chapters,
+        },
+      },
+    };
+    if (_player.currentEpisodeId != null) {
+      item['recentEpisode'] = {
+        'id': _player.currentEpisodeId,
+        'title': _player.currentEpisodeTitle ?? _player.currentTitle,
+        'duration': _player.totalDuration,
+      };
+    }
+    return item;
   }
 
   /// Opens the full player: the loaded book's or, with nothing loaded, the
@@ -142,7 +206,7 @@ extension _ForkPlayerTab on _AppShellState {
   /// casting.
   Map<String, dynamic>? _forkCastItem() {
     final id = _cast.castingItemId;
-    if (!_cast.isCasting || id == null) return null;
+    if (!_cast.holdsCast || id == null) return null;
     final ep = _cast.castingEpisodeId;
     final key = ep != null ? '$id-$ep' : id;
     final cached = context.read<LibraryProvider>().absorbingItemCache[key];

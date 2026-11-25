@@ -65,10 +65,15 @@ class ExpressiveNavHighlight extends StatefulWidget {
   final Color shapeColor;
   final Widget child;
 
+  /// How far down the middle of the icons sits. The Material 3 nav bar puts
+  /// it 28 down, with or without labels.
+  final double centerY;
+
   const ExpressiveNavHighlight({
     super.key,
     required this.selectedIndex,
     required this.count,
+    this.centerY = 28,
     required this.background,
     required this.pillColor,
     required this.shapeColor,
@@ -114,10 +119,18 @@ class _ExpressiveNavHighlightState extends State<ExpressiveNavHighlight>
 
   @override
   Widget build(BuildContext context) {
+    // The bar keeps its tabs inside the safe area, so in landscape they sit
+    // clear of the camera cutout; the highlight has to measure the same span
+    // or it drifts further off with every tab.
+    final inset = MediaQuery.paddingOf(context);
     return Stack(
       children: [
         Positioned.fill(child: ColoredBox(color: widget.background)),
-        Positioned.fill(
+        Positioned(
+          left: inset.left,
+          right: inset.right,
+          top: 0,
+          bottom: 0,
           child: RepaintBoundary(
             child: CustomPaint(
               painter: _NavHighlightPainter(
@@ -126,6 +139,7 @@ class _ExpressiveNavHighlightState extends State<ExpressiveNavHighlight>
                 to: widget.selectedIndex,
                 count: widget.count,
                 shape: _shape,
+                centerY: widget.centerY,
                 pillColor: widget.pillColor,
                 shapeColor: widget.shapeColor,
                 rtl: Directionality.of(context) == TextDirection.rtl,
@@ -145,11 +159,13 @@ class _NavHighlightPainter extends CustomPainter {
   final int to;
   final int count;
   final WavyShape shape;
+  final double centerY;
   final Color pillColor;
   final Color shapeColor;
   final bool rtl;
 
   _NavHighlightPainter({
+    required this.centerY,
     required this.progress,
     required this.from,
     required this.to,
@@ -160,11 +176,9 @@ class _NavHighlightPainter extends CustomPainter {
     required this.rtl,
   }) : super(repaint: progress);
 
-  // The Material 3 nav bar's own measurements: a 64 by 32 pill whose middle
-  // sits 28 down from the top, with or without labels.
+  // The Material 3 nav bar's own measurements: a 64 by 32 pill.
   static const _pillWidth = 64.0;
   static const _pillHeight = 32.0;
-  static const _centerY = 28.0;
   static const _shapeSize = 38.0;
   static const _travel = Cubic(0.45, 0, 0.25, 1);
 
@@ -236,7 +250,7 @@ class _NavHighlightPainter extends CustomPainter {
     }
     if (opacity <= 0) return;
     canvas.save();
-    canvas.translate(x, _centerY);
+    canvas.translate(x, centerY);
     canvas.scale(scaleX * _shapeSize / 2, scaleY * _shapeSize / 2);
     canvas.rotate(turn * roll);
     canvas.drawPath(
@@ -249,7 +263,7 @@ class _NavHighlightPainter extends CustomPainter {
   void _paintPill(Canvas canvas, double centerX, double width, double opacity) {
     if (opacity <= 0) return;
     final rect = Rect.fromCenter(
-      center: Offset(centerX, _centerY),
+      center: Offset(centerX, centerY),
       width: width,
       height: _pillHeight,
     );
@@ -265,6 +279,7 @@ class _NavHighlightPainter extends CustomPainter {
       old.to != to ||
       old.count != count ||
       old.shape != shape ||
+      old.centerY != centerY ||
       old.pillColor != pillColor ||
       old.shapeColor != shapeColor ||
       old.rtl != rtl;
@@ -276,7 +291,6 @@ class ExpressivePlayShape extends StatelessWidget {
   final double size;
   final bool playing;
   final Color color;
-  final Color glow;
   final Widget child;
 
   const ExpressivePlayShape({
@@ -284,7 +298,6 @@ class ExpressivePlayShape extends StatelessWidget {
     required this.size,
     required this.playing,
     required this.color,
-    required this.glow,
     required this.child,
   });
 
@@ -296,7 +309,7 @@ class ExpressivePlayShape extends StatelessWidget {
       duration: still ? Duration.zero : const Duration(milliseconds: 520),
       curve: Curves.easeOutBack,
       builder: (context, t, child) => CustomPaint(
-        painter: _PlayShapePainter(t: t, color: color, glow: glow),
+        painter: _PlayShapePainter(t: t, color: color),
         child: child,
       ),
       child: SizedBox(width: size, height: size, child: Center(child: child)),
@@ -307,9 +320,8 @@ class ExpressivePlayShape extends StatelessWidget {
 class _PlayShapePainter extends CustomPainter {
   final double t;
   final Color color;
-  final Color glow;
 
-  _PlayShapePainter({required this.t, required this.color, required this.glow});
+  _PlayShapePainter({required this.t, required this.color});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -323,19 +335,13 @@ class _PlayShapePainter extends CustomPainter {
     canvas.rotate(t * math.pi / 4);
     final scale = radius * (1 + 0.06 * (t - morph).abs());
     canvas.scale(scale, scale);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = glow
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 10 / radius),
-    );
     canvas.drawPath(path, Paint()..color = color);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_PlayShapePainter old) =>
-      old.t != t || old.color != color || old.glow != glow;
+      old.t != t || old.color != color;
 }
 
 /// The play button drawn over the cover: a dark circle with the accent icon,
@@ -356,9 +362,10 @@ class CoverPlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // On iOS glass the play icon morphs into the pause icon.
+    // On iOS glass the play icon morphs into the pause icon. It draws from
+    // its top-left corner, so it needs centering in the circle.
     final Widget icon = glassLook && !expressiveNotifier.value
-        ? MorphingPlayIcon(playing: playing, size: iconSize, color: accent)
+        ? Center(child: MorphingPlayIcon(playing: playing, size: iconSize, color: accent))
         : Icon(
             playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
             size: iconSize,
@@ -372,7 +379,6 @@ class CoverPlayButton extends StatelessWidget {
               size: size,
               playing: playing,
               color: fill,
-              glow: Colors.transparent,
               child: icon,
             )
           : Container(
@@ -595,18 +601,12 @@ class ExpressiveGroupSlot extends InheritedWidget {
 }
 
 /// A card button's corners. Outside a connected row this is the plain
-/// [radius] all round. [round] is for a button
-/// that is switched on, which goes fully round to stand out from the row.
-BorderRadius cardButtonCorners(
-  BuildContext context,
-  double radius, {
-  bool round = false,
-}) {
+/// [radius] all round.
+BorderRadius cardButtonCorners(BuildContext context, double radius) {
   final slot = ExpressiveGroupSlot.maybeOf(context);
   if (slot == null) return BorderRadius.circular(radius);
   final outer = Radius.circular(slot.outer);
   const inner = Radius.circular(7);
-  if (round) return BorderRadius.all(outer);
   return BorderRadiusDirectional.horizontal(
     start: slot.first ? outer : inner,
     end: slot.last ? outer : inner,
@@ -712,6 +712,9 @@ class ExpressiveControlBox extends StatelessWidget {
   final double width;
   final double height;
   final bool soft;
+
+  /// The shape's color, for a page that isn't drawn in the theme's colors.
+  final Color? color;
   final Widget child;
 
   const ExpressiveControlBox({
@@ -719,6 +722,7 @@ class ExpressiveControlBox extends StatelessWidget {
     required this.width,
     required this.height,
     required this.soft,
+    this.color,
     required this.child,
   });
 
@@ -727,7 +731,7 @@ class ExpressiveControlBox extends StatelessWidget {
     if (!expressiveNotifier.value) {
       return SizedBox(width: width, height: height, child: child);
     }
-    final color = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08);
+    final color = this.color ?? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08);
     return SizedBox(
       width: width,
       height: height,

@@ -57,7 +57,7 @@ extension _ForkHomeShelf on HomeScreenState {
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
             child: Row(
               children: [
-                Icon(icon, size: heading?.iconSize ?? 16, color: heading?.iconColor ?? cs.primary.withValues(alpha: 0.7)),
+                Icon(icon, size: heading?.iconSize ?? 16, color: heading?.iconColor ?? cs.onSurfaceVariant),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(

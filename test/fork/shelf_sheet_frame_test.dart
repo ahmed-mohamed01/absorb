@@ -1,6 +1,7 @@
 import 'package:absorb/main.dart' show flatNotifier, gradientIntensityNotifier;
 import 'package:absorb/services/fork/theme/bo_theme.dart';
 import 'package:absorb/services/fork/theme/theme_store.dart';
+import 'package:absorb/widgets/cover_glow.dart';
 import 'package:absorb/widgets/fork/shelf_sheet_frame.dart';
 import 'package:absorb/widgets/fork/theme/backdrop.dart';
 import 'package:flutter/material.dart';
@@ -41,9 +42,10 @@ void main() {
     expect(decorations.whereType<ForkBackdropDecoration>(), hasLength(1));
   });
 
-  testWidgets('under the Absorb theme the sheet keeps upstream\'s gradient', (tester) async {
+  testWidgets('under the Absorb theme the sheet keeps upstream\'s cover glow', (tester) async {
     final decorations = await pump(tester);
     expect(decorations.whereType<ForkBackdropDecoration>(), isEmpty);
+    expect(find.byType(CoverGlow), findsOneWidget);
   });
 
   testWidgets('the sheet follows a background change without anything else rebuilding it', (tester) async {
@@ -69,10 +71,10 @@ void main() {
     expect(backdrop().pattern, 'dots');
   });
 
-  testWidgets('the flat background paints no gradient, as on Home', (tester) async {
+  testWidgets('the flat background paints no glow, as on Home', (tester) async {
     flatNotifier.value = true;
     final decorations = await pump(tester);
     expect(decorations.whereType<ForkBackdropDecoration>(), isEmpty);
-    expect(decorations.whereType<BoxDecoration>().map((d) => d.gradient).whereType<LinearGradient>(), isEmpty);
+    expect(find.byType(CoverGlow), findsNothing);
   });
 }

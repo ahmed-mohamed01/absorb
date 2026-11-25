@@ -51,6 +51,11 @@ class ForkPlayerHeader extends StatelessWidget {
   }
 }
 
+/// [content] under the full player's [header], or alone when [header] is
+/// null (the card, and the card growing).
+Widget forkOverHeader(Widget? header, Widget content) =>
+    header == null ? content : Column(children: [header, Expanded(child: content)]);
+
 extension ForkPlayerBar on CardActionDelegate {
   /// Whether the pill shows its book button: only once the ebook is known.
   bool get _forkPillShowsBook => hasEbook && episodeId == null && !isPodcastEpisode;

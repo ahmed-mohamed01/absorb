@@ -200,13 +200,17 @@ extension _ForkBookOrbitPerf on BookOrbitApiService {
   /// `_boGet`: a response `_forkWarmItem` started, else the joined
   /// request with the manifest-404 memo.
   Future<dynamic> _forkGet(String path, Map<String, dynamic>? query, Duration timeout) {
-    final warm = _forkWarm.take(_boUri(path, query).toString());
-    if (warm != null) return warm;
+    if (!_inPasswordSession) {
+      final warm = _forkWarm.take(_boUri(path, query).toString());
+      if (warm != null) return warm;
+    }
     return _forkGetRaw(path, query, timeout);
   }
 
   Future<dynamic> _forkGetRaw(String path, Map<String, dynamic>? query, Duration timeout) {
     final uri = _boUri(path, query);
+    // A retry under password auth must use its own credentials and response.
+    if (_inPasswordSession) return _authGet(uri, timeout: timeout).then(_decode);
     final key = uri.toString();
     final job = _forkJobPath.hasMatch(uri.path);
     if (job) {
@@ -254,6 +258,7 @@ extension _ForkBookOrbitPerf on BookOrbitApiService {
   /// awaits take responses already on their way. What the cached detail says
   /// the book has decides which; an unknown book asks for its manifest first.
   void _forkWarmItem(String bookId, {required bool withProgress}) {
+    if (_inPasswordSession) return;
     _forkWarm.drop(bookId, olderThan: _forkWarmReuse);
     final k = _key(bookId);
     final known = BookOrbitApiService._details[k];

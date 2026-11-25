@@ -182,7 +182,7 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
     if (_item == null) return null;
     final url = _forkPaletteUrl ?? _coverUrl;
     final accent = url == null ? null : CoverAccents.known(url);
-    return accent == null ? null : ColorScheme.fromSeed(seedColor: accent, brightness: Theme.of(context).brightness);
+    return accent == null ? null : schemeFromCover(accent, Theme.of(context).brightness);
   }
 
   /// Paints the sheet at once from what the app already holds for this book

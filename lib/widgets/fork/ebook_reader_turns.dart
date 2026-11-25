@@ -313,6 +313,17 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   Future<void> _forkLoadSettings() async {
     await _publisherStyling.load();
     await _loadReaderAppearance();
+    if (AppPlatform.isTv) {
+      const fontSizeKey = EbookReaderViewState._kFontSize;
+      final bookFontSize = _bookAppearance[fontSizeKey];
+      if ((bookFontSize is! num || !bookFontSize.isFinite) &&
+          await ScopedPrefs.getInt(fontSizeKey) == null) {
+        _fontSize = 26;
+      }
+      // Scrolling flickers on TV and drawn turns strain its graphics.
+      _scroll = false;
+      if (kDrawnTurnStyles.contains(_turnStyle)) _turnStyle = 'slide';
+    }
     // Resolve saved BookOrbit font IDs before the initial theme is built.
     try {
       await ReaderFontService().load();

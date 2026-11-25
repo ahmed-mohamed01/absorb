@@ -11,12 +11,6 @@ bool forkMiniPlayerHidesForReading({required bool playing}) => !playing;
 bool forkMiniPlayerReturns({required bool wasPlaying, required bool playing}) =>
     playing && !wasPlaying;
 
-/// Whether a cast counts as playing: buffering after a seek or a stall is
-/// still playing, as the cast service itself treats it. Counted as stopped,
-/// a buffering cast escaped a clear's pause and brought a hidden card back.
-bool forkCastAudible({required bool playing, required bool buffering}) =>
-    playing || buffering;
-
 /// Whether a sideways swipe that moved [x] pixels and let go at [vx] pixels
 /// a second clears the card [width] wide: thrown fast in the direction it
 /// moved, or past a third of the way.

@@ -15,26 +15,20 @@ class ForkSettingsTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Divider(height: 1, indent: 16, endIndent: 16),
-        ListTile(
-          leading: Icon(Icons.call_split_rounded, color: cs.primary),
-          title: const Text('Fork settings'),
-          subtitle: Text(
-            'Settings only this build has',
-            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          trailing: Icon(
-            Icons.chevron_right_rounded,
-            color: cs.onSurfaceVariant.withValues(alpha: 0.5),
-          ),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const ForkSettingsScreen()),
-          ),
-        ),
-      ],
+    return ListTile(
+      leading: Icon(Icons.call_split_rounded, color: cs.primary),
+      title: const Text('Fork settings'),
+      subtitle: Text(
+        'Settings only this build has',
+        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+      ),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: cs.onSurfaceVariant.withValues(alpha: 0.5),
+      ),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const ForkSettingsScreen()),
+      ),
     );
   }
 }

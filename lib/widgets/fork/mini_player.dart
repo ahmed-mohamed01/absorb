@@ -18,6 +18,7 @@ import 'player_route.dart';
 
 export 'mini_player_rules.dart';
 export 'player_route.dart' show ForkExpandedCardRoute, ForkPlayerAnchor;
+export 'follow_playback.dart';
 
 /// The card under [key] (a [ForkMiniPlayer]'s), for the full player to morph
 /// from, or null when it isn't laid out on screen.
@@ -38,11 +39,7 @@ double forkToastLift() => AppPlatform.lacksPhonePlugins
 /// Whether audio is playing, locally or on a cast (buffering included).
 bool _forkAudible(AudioPlayerService player, ChromecastService cast) =>
     (player.hasBook && player.isPlaying) ||
-    (cast.isCasting &&
-        forkCastAudible(
-          playing: cast.isPlaying,
-          buffering: cast.playbackState == CastPlaybackState.buffering,
-        ));
+    (cast.holdsCast && cast.isReceiverActive);
 
 /// Opening an ebook with no audio playing hides the mini player, as a swipe
 /// down does: the paused book's card has no business over the reading.
@@ -215,7 +212,7 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
   /// back for.
   void _clear() {
     ForkMiniPlayer.hidden.value = true;
-    if (_cast.isCasting) {
+    if (_cast.holdsCast) {
       // Paused while buffering too, so the cast doesn't play on.
       unawaited(_cast.pause());
     } else if (_player.hasBook && _player.isPlaying) {
@@ -494,7 +491,7 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
     final lib = context.watch<LibraryProvider>();
     final cs = Theme.of(context).colorScheme;
     final l = AppLocalizations.of(context)!;
-    final casting = _cast.isCasting && _cast.castingItemId != null;
+    final casting = _cast.holdsCast && _cast.castingItemId != null;
     final loaded = casting || _player.hasBook;
     String? itemId;
     String? coverUrl;
@@ -856,13 +853,21 @@ final _forkSettledRoom = ValueNotifier<double>(0);
 /// The phone shell's Scaffold with the mini player over its pages: the
 /// page gets [forkCardRoom], and floating snack bars, which Scaffold puts
 /// over its floating button, rise over the card on an invisible one.
+///
+/// [onPageScroll], given while Material Expressive floats the tabs as a pill,
+/// lets the page run under the pill and hears its scrolling, as upstream's
+/// Scaffold does.
 Widget forkShellScaffold({
   required Widget body,
   required Widget bottomNavigationBar,
+  bool Function(ScrollNotification)? onPageScroll,
 }) => Scaffold(
+  extendBody: onPageScroll != null,
   body: ValueListenableBuilder<double>(
     valueListenable: _forkSettledRoom,
-    child: body,
+    child: onPageScroll == null
+        ? body
+        : NotificationListener<ScrollNotification>(onNotification: onPageScroll, child: body),
     builder: (_, room, body) => _ForkCardRoom(room: room, child: body!),
   ),
   bottomNavigationBar: bottomNavigationBar,

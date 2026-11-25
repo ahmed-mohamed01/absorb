@@ -31,7 +31,7 @@ class _ForkSheetOpeningTileState extends State<ForkSheetOpeningTile> {
     final tt = Theme.of(context).textTheme;
     final eink = widget.eink;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

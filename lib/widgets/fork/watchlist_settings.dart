@@ -1,9 +1,7 @@
 // Fork-owned: the Watchlist entry in Settings > Advanced, shown for BookOrbit
 // servers only. See FORK_NOTES.md.
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../../providers/auth_provider.dart';
 import '../../services/player_settings.dart';
 
 const _formats = [
@@ -74,19 +72,20 @@ class _WatchlistSettingsTileState extends State<WatchlistSettingsTile> {
 
   @override
   Widget build(BuildContext context) {
-    if (context.watch<AuthProvider>().apiService?.isBookOrbit != true) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      const Divider(height: 1, indent: 16, endIndent: 16),
-      ListTile(
-        leading: Icon(Icons.visibility_rounded, color: cs.primary),
-        title: const Text('Watchlist'),
-        subtitle: Text('Request formats: ${_formatLabel(_format)}',
-            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-        trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-        onTap: _openSheet,
+    return ListTile(
+      leading: Icon(Icons.visibility_rounded, color: cs.primary),
+      title: const Text('Watchlist'),
+      subtitle: Text(
+        'Request formats: ${_formatLabel(_format)}',
+        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
       ),
-    ]);
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: cs.onSurfaceVariant.withValues(alpha: 0.5),
+      ),
+      onTap: _openSheet,
+    );
   }
 }

@@ -36,7 +36,7 @@ import '../widgets/shimmer.dart';
 import '../widgets/book_detail_sheet.dart';
 import '../widgets/card_buttons.dart';
 import '../widgets/episode_list_sheet.dart';
-import '../main.dart' show flatNotifier, gradientIntensityNotifier;
+import '../main.dart' show flatNotifier;
 import '../widgets/fork/theme/backdrop.dart'; // Fork
 import '../widgets/home_customize_sheet.dart';
 import '../widgets/playlist_detail_sheet.dart';
@@ -56,6 +56,8 @@ import '../utils/duration_format.dart';
 import '../services/native_tab_bar.dart';
 import '../utils/app_platform.dart';
 import '../utils/media_card_gesture_policy.dart';
+import '../widgets/cover_glow.dart';
+import '../widgets/tints.dart';
 
 part 'fork/home_screen_fork.dart'; // Fork
 
@@ -431,7 +433,7 @@ class HomeScreenState extends State<HomeScreen>
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
             child: Row(
               children: [
-                Icon(icon, size: 16, color: cs.primary.withValues(alpha: 0.7)),
+                Icon(icon, size: 16, color: cs.onSurfaceVariant),
                 const SizedBox(width: 8),
                 Text(
                   title,
@@ -530,10 +532,9 @@ class HomeScreenState extends State<HomeScreen>
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
     final desktop = isDesktopWorkspace(context);
-    final glassNav = NativeTabBar.active.value;
+    final glassNav = NativeTabBar.overPage;
     _revealDriver.setEnabled(!desktop);
     final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
-    final lowerFade = Color.lerp(cs.surface, scaffoldBg, 0.55) ?? scaffoldBg;
     final lib = context.watch<LibraryProvider>();
     final auth = context.watch<AuthProvider>();
     final serverLabels = lib.homeDashboard && forkDashboardConfigured(auth.apiService) == true;
@@ -575,25 +576,18 @@ class HomeScreenState extends State<HomeScreen>
 
     return Scaffold(
       backgroundColor: scaffoldBg,
-      body: Container(
-        decoration: flatNotifier.value
-            ? null
-            : forkBackdrop(context) ?? BoxDecoration( // Fork
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: const [0.0, 0.22, 0.72, 1.0],
-                  colors: [
-                    cs.primary.withValues(
-                      alpha: gradientIntensityNotifier.value,
-                    ),
-                    cs.surface,
-                    lowerFade,
-                    scaffoldBg,
-                  ],
+      body: Stack(
+        children: [
+          if (!flatNotifier.value)
+            Positioned.fill(
+              child: forkGlowOr(context, AnimatedBuilder( // Fork
+                animation: _scrollController,
+                builder: (context, _) => CoverGlow(
+                  scrolled: _scrollController.hasClients ? _scrollController.offset : 0,
                 ),
-              ),
-        child: SafeArea(
+              )), // Fork
+            ),
+          SafeArea(
           // Under the glass tab bar the shelves scroll beneath it.
           bottom: !glassNav,
           child: NotificationListener<ScrollNotification>(
@@ -988,6 +982,7 @@ class HomeScreenState extends State<HomeScreen>
             ),
           ),
         ),
+        ],
       ),
       floatingActionButton: !desktop
           ? null
@@ -1280,7 +1275,7 @@ class _ContinueListeningCardState extends State<_ContinueListeningCard> {
     final Color cardBgTop = bgHsl != null
         ? bgHsl.withLightness(isDark ? 0.19 : 0.95).toColor()
         : (isCurrentItem
-              ? cs.primary.withValues(alpha: 0.08)
+              ? cs.primary.withValues(alpha: Tints.faint)
               : cs.surfaceContainerHigh);
     final Color cardBgBottom = bgHsl != null
         ? bgHsl.withLightness(isDark ? 0.11 : 0.88).toColor()
@@ -1410,7 +1405,9 @@ class _ContinueListeningCardState extends State<_ContinueListeningCard> {
                         borderRadius: BorderRadius.circular(10),
                         boxShadow: [
                           BoxShadow(
-                            color: accent.withValues(alpha: 0.45),
+                            color: _accent == null
+                                ? Colors.black.withValues(alpha: 0.25)
+                                : accent.withValues(alpha: 0.45),
                             blurRadius: 14,
                             spreadRadius: -2,
                             offset: const Offset(0, 5),

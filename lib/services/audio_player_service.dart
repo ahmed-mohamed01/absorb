@@ -25,6 +25,7 @@ import 'sleep_timer_service.dart';
 import 'equalizer_service.dart';
 import 'external_audio_output_types.dart';
 import 'android_auto_service.dart';
+import 'notification_cover.dart';
 import 'chromecast_service.dart';
 import 'chapter_lookup.dart';
 import 'now_playing_layout.dart';
@@ -782,8 +783,18 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
         'aaDisconnectSuspect=$aaDisconnect';
   }
 
+  // The key and arrival time of the last press counted toward a multi-press.
+  int? _countedKeyCode;
+  DateTime? _countedKeyAt;
+
+  /// Two pause keys closer together than this are one pause said twice, not
+  /// a double press. Earbuds that pause when taken out send one per bud, and
+  /// taking both out at once read as a double press and skipped forward.
+  static const _repeatedPauseGap = Duration(milliseconds: 150);
+
   @override
   Future<void> click([MediaButton button = MediaButton.media]) async {
+    final arrivedAt = DateTime.now();
     debugPrint(
       '[Handler] click(button=$button) count=${_clickCount + 1} playing=${_player.playing}',
     );
@@ -870,15 +881,34 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
     // skip the stash so they can't poison the keycode of a click that does
     // make it to the resolver. 500ms cap is a safety margin; typical
     // keyAgeMs from the Java side is 0-2ms.
+    int? thisKeyCode;
     if (diagSnap != null) {
       final age = diagSnap['lastKeyAgeMs'];
       final kc = diagSnap['lastKeyCode'];
       if (age is int && age >= 0 && age < 500 && kc is int && kc != 0) {
+        thisKeyCode = kc;
         _lastClickKeyCode = kc;
         final pkg = diagSnap['lastKeyPkg'];
         _lastClickKeyPkg = pkg is String ? pkg : null;
       }
     }
+
+    // A press that follows another inside the multi-press window: how far
+    // apart they came says whether it is a second press or the same key sent
+    // twice.
+    final countedAt = _countedKeyAt;
+    if (_clickCount > 0 && (_clickTimer?.isActive ?? false) && countedAt != null) {
+      final gap = arrivedAt.difference(countedAt);
+      debugPrint(
+        '[Handler] key $thisKeyCode came ${gap.inMilliseconds}ms after key $_countedKeyCode',
+      );
+      if (thisKeyCode == 127 && _countedKeyCode == 127 && gap < _repeatedPauseGap) {
+        debugPrint('[Handler] -> the same pause sent twice, counted once');
+        return;
+      }
+    }
+    _countedKeyCode = thisKeyCode;
+    _countedKeyAt = arrivedAt;
 
     // Second half of the fast path below: a press landing right after an
     // instant resume is the double-press the debounce would normally have
@@ -2922,6 +2952,36 @@ class AudioPlayerService extends ChangeNotifier {
     }
   }
 
+  /// The Windows player loses a seek that moves to another file: it applies
+  /// the position while the old file is still open, so starting deep in a
+  /// multi-file book played from the top of the right file instead. There the
+  /// source loads already sitting at the start spot, with no seek at all.
+  ({int index, Duration position})? _windowsStartPoint(double startTime) {
+    if (!AppPlatform.isWindows || startTime <= 0) return null;
+    final last = _trackStartOffsets.length - 2;
+    if (last < 1) return null;
+    for (var i = 0; i <= last; i++) {
+      if (startTime < _trackStartOffsets[i + 1] || i == last) {
+        final local = startTime - _trackStartOffsets[i];
+        return (
+          index: i,
+          position: Duration(milliseconds: (local * 1000).round()),
+        );
+      }
+    }
+    return null;
+  }
+
+  void _noteStartPoint(({int index, Duration position}) point, double startTime) {
+    _currentTrackIndex = point.index;
+    _lastSeekTargetSeconds = startTime;
+    _lastSeekTime = DateTime.now();
+    debugPrint(
+      '[Player] Loading at ${startTime.toStringAsFixed(1)}s -> track '
+      '${point.index} at ${(point.position.inMilliseconds / 1000).toStringAsFixed(1)}s',
+    );
+  }
+
   /// Seek to an absolute book position, handling multi-file offset conversion.
   // A seek that lands at the very end of a file never answers on Android,
   // and everything waiting on it hung with it (GH #428).
@@ -3042,6 +3102,10 @@ class AudioPlayerService extends ChangeNotifier {
       // this AudioService.init threw, no player existed, and play spun
       // forever. media_kit plays the audio; the handler runs standalone.
       if (AppPlatform.isWindows) {
+        // With pitch control on, speed runs through mpv's old scaletempo
+        // filter, which sounds robotic above 1x. Off, mpv picks scaletempo2.
+        // The pitch slider is Android-only, so nothing is lost.
+        JustAudioMediaKit.pitch = false;
         JustAudioMediaKit.ensureInitialized(windows: true, linux: false);
         _handler = AudioPlayerHandler();
       } else {
@@ -3856,7 +3920,7 @@ class AudioPlayerService extends ChangeNotifier {
 
     // Don't start local playback while casting
     final cast = ChromecastService();
-    if (cast.isCasting) {
+    if (cast.holdsCast) {
       debugPrint('[Player] Cast active - skipping local playback');
       return null;
     }
@@ -4689,9 +4753,26 @@ class AudioPlayerService extends ChangeNotifier {
       if (_startSuperseded(gen)) {
         return _abandonStart(null, null, 'local, before loading the source');
       }
+      // Only a multi-file book gets a start point, and the truncation check
+      // below only applies to single files, so working these out first is safe.
+      if (totalDuration > 0 && startTime >= totalDuration - 1.0) startTime = 0;
+      final speedKey = _currentItemId ?? itemId;
+      final bookSpeed = await PlayerSettings.getBookSpeed(speedKey);
+      final speed = bookSpeed ??
+          await PlayerSettings.defaultSpeedFor(libraryId: _currentLibraryId);
+      startTime = await _sessionStartRewound(
+        startTime,
+        forceStartTime: forceStartTime,
+        speed: speed,
+      );
+      final startPoint = _windowsStartPoint(startTime);
+      if (startPoint != null) _noteStartPoint(startPoint, startTime);
+
       _resetPreBufferState();
       final decoded = await _player!.setAudioSource(
         source,
+        initialIndex: startPoint?.index,
+        initialPosition: startPoint?.position,
         itemId: rawItemId,
       );
       if (_startSuperseded(gen)) {
@@ -4725,18 +4806,7 @@ class AudioPlayerService extends ChangeNotifier {
         );
       }
 
-      // If the saved position is at (or past) the end, restart from the beginning
-      if (totalDuration > 0 && startTime >= totalDuration - 1.0) startTime = 0;
-      final speedKey = _currentItemId ?? itemId;
-      final bookSpeed = await PlayerSettings.getBookSpeed(speedKey);
-      final speed = bookSpeed ??
-          await PlayerSettings.defaultSpeedFor(libraryId: _currentLibraryId);
-      startTime = await _sessionStartRewound(
-        startTime,
-        forceStartTime: forceStartTime,
-        speed: speed,
-      );
-      if (startTime > 0) {
+      if (startTime > 0 && startPoint == null) {
         await _seekAbsolute(startTime);
       }
       clearSeekTarget(); // Seek done; let position events flow immediately
@@ -4969,15 +5039,6 @@ class AudioPlayerService extends ChangeNotifier {
         dropPendingSession();
         return _abandonStart(null, null, 'cached start, before loading the source');
       }
-      _resetPreBufferState();
-      await _player!.setAudioSource(source, itemId: itemId);
-      if (_startSuperseded(playbackGeneration)) {
-        dropPendingSession();
-        return _abandonStart(null, null, 'cached start, after loading the source');
-      }
-      _activeConcatSource = source as ConcatenatingAudioSource;
-      _currentBookTrackCount = trackSources.length;
-
       if (totalDuration > 0 && startTime >= totalDuration - 1.0) startTime = 0;
       final bookSpeed = await PlayerSettings.getBookSpeed(itemId);
       final speed = bookSpeed ??
@@ -4987,7 +5048,24 @@ class AudioPlayerService extends ChangeNotifier {
         forceStartTime: forceStartTime,
         speed: speed,
       );
-      if (startTime > 0) {
+      final startPoint = _windowsStartPoint(startTime);
+      if (startPoint != null) _noteStartPoint(startPoint, startTime);
+
+      _resetPreBufferState();
+      await _player!.setAudioSource(
+        source,
+        initialIndex: startPoint?.index,
+        initialPosition: startPoint?.position,
+        itemId: itemId,
+      );
+      if (_startSuperseded(playbackGeneration)) {
+        dropPendingSession();
+        return _abandonStart(null, null, 'cached start, after loading the source');
+      }
+      _activeConcatSource = source as ConcatenatingAudioSource;
+      _currentBookTrackCount = trackSources.length;
+
+      if (startTime > 0 && startPoint == null) {
         await _seekForStart(startTime, playbackGeneration);
       }
       clearSeekTarget();
@@ -5439,14 +5517,6 @@ class AudioPlayerService extends ChangeNotifier {
       if (_startSuperseded(gen)) {
         return _abandonStart(api, ownSessionId, 'before loading the source');
       }
-      _resetPreBufferState();
-      await _player!.setAudioSource(source, itemId: itemId);
-      if (_startSuperseded(gen)) {
-        return _abandonStart(api, ownSessionId, 'after loading the source');
-      }
-      _activeConcatSource = source;
-      _currentBookTrackCount = trackSources.length;
-
       // If the saved position is at (or past) the end, restart from the beginning
       if (totalDuration > 0 && startTime >= totalDuration - 1.0) startTime = 0;
       final bookSpeed = await PlayerSettings.getBookSpeed(itemId);
@@ -5458,7 +5528,23 @@ class AudioPlayerService extends ChangeNotifier {
         forceStartTime: forceStartTime,
         speed: speed,
       );
-      if (startTime > 0) {
+      final startPoint = _windowsStartPoint(startTime);
+      if (startPoint != null) _noteStartPoint(startPoint, startTime);
+
+      _resetPreBufferState();
+      await _player!.setAudioSource(
+        source,
+        initialIndex: startPoint?.index,
+        initialPosition: startPoint?.position,
+        itemId: itemId,
+      );
+      if (_startSuperseded(gen)) {
+        return _abandonStart(api, ownSessionId, 'after loading the source');
+      }
+      _activeConcatSource = source;
+      _currentBookTrackCount = trackSources.length;
+
+      if (startTime > 0 && startPoint == null) {
         await _seekForStart(startTime, gen);
       }
       clearSeekTarget(); // Seek done; let position events flow immediately
@@ -5880,11 +5966,6 @@ class AudioPlayerService extends ChangeNotifier {
     return null;
   }
 
-  /// Content provider authority. Follows the installed package, as the
-  /// manifest's `${applicationId}.covers` does, so the dev flavor reaches its
-  /// own provider.
-  static String get _coverAuthority => '${ApiService.packageName}.covers';
-
   void _pushMediaItem(
     String itemId,
     String title,
@@ -5914,6 +5995,8 @@ class AudioPlayerService extends ChangeNotifier {
     } else if (AppPlatform.isIOS) {
       final localCover = DownloadService().getInfo(itemId).localCoverPath;
       if (localCover != null && localCover.isNotEmpty) {
+        // No cache-busting query here: audio_service turns this into a file
+        // path, which a query breaks, and it reads the file fresh each time.
         effectiveCoverUrl = Uri.file(localCover).toString();
       } else {
         effectiveCoverUrl = coverUrl;
@@ -5930,13 +6013,31 @@ class AudioPlayerService extends ChangeNotifier {
               itemId == '$_currentItemId-$_currentEpisodeId'
           ? _currentItemId!
           : itemId;
-      effectiveCoverUrl = 'content://$_coverAuthority/cover/$coverId';
-      if (coverCacheBust != null) effectiveCoverUrl += '?cb=$coverCacheBust';
+      // The cover's version rides along on every push, not only the one right
+      // after a cover change: a later push with the plain address had Android
+      // Auto go back to the old picture it still held for it.
+      effectiveCoverUrl = AndroidAutoService.localCoverUri(coverId);
+      if (coverCacheBust != null) {
+        effectiveCoverUrl += '${effectiveCoverUrl.contains('?') ? '&' : '?'}cb=$coverCacheBust';
+      }
       // Streamed cover (no local file) won't be cached on first play - schedule
       // one cache-busted re-push so the art shows up the first time too.
       if (streamed && coverCacheBust == null && _coverRepushItem != coverId) {
         _coverRepushItem = coverId;
         _scheduleStreamedCoverRepush(itemId);
+      }
+      // A BookOrbit cover the notification doesn't have saved yet is saved
+      // from here first, and the notification goes without art until it is.
+      // Sent to fetch it itself, it froze the app (see NotificationCover).
+      final api = _api;
+      if (streamed &&
+          api != null &&
+          api.isBookOrbit &&
+          !NotificationCover.ready(coverId, AndroidAutoService.coverTsFor(coverId))) {
+        effectiveCoverUrl = null;
+        unawaited(NotificationCover.save(api, coverId).then((saved) {
+          if (saved) _scheduleStreamedCoverRepush(itemId, after: Duration.zero);
+        }));
       }
     } else {
       effectiveCoverUrl = coverUrl;
@@ -6063,11 +6164,53 @@ class AudioPlayerService extends ChangeNotifier {
     );
   }
 
+  /// Both lines of the media controls, in the layout the user picked, for a
+  /// book that isn't loaded in this player: one playing on a cast device.
+  ({String title, String subtitle}) nowPlayingLinesFor({
+    required String title,
+    required String author,
+    required List<dynamic> chapters,
+    required double posSec,
+    required double totalDuration,
+    String? narrator,
+    String? series,
+  }) {
+    final chapterIndex = _chapterIndexAt(chapters, posSec);
+    return _nowPlayingLines(
+      title: title,
+      author: author,
+      chapter: chapterIndex >= 0 ? (chapters[chapterIndex] as Map)['title'] as String? : null,
+      chapterIndex: chapterIndex,
+      chapterCount: chapters.length,
+      posSec: posSec,
+      totalDuration: totalDuration,
+      narrator: narrator,
+      series: series,
+    );
+  }
+
   /// Narrator and series for the media controls, from a playback session's
   /// book details. Re-sends the text when they arrive after it went out.
   void _captureNowPlayingCredits(Map<String, dynamic>? session) {
+    final credits = creditsFrom(session);
+    if (credits == null) return;
+    final narrator = credits.narrator;
+    final series = credits.series;
+    if (narrator == _currentNarrator && series == _currentSeries) return;
+    _currentNarrator = narrator;
+    _currentSeries = series;
+    if (_currentItemId != null &&
+        (_nowPlayingLayout.uses(NowPlayingPiece.narrator) ||
+            _nowPlayingLayout.uses(NowPlayingPiece.series))) {
+      _repushNotifiedMediaItem();
+    }
+  }
+
+  /// The narrator and series in a playback session's book details; null when
+  /// the session carries none.
+  static ({String? narrator, String? series})? creditsFrom(Map<String, dynamic>? session) {
     final meta = session?['mediaMetadata'];
-    if (meta is! Map) return;
+    if (meta is! Map) return null;
     String? joined(Object? names) {
       if (names is! List) return null;
       final parts = names
@@ -6089,19 +6232,32 @@ class AudioPlayerService extends ChangeNotifier {
     } else if (meta['seriesName'] is String) {
       series = meta['seriesName'] as String;
     }
-    if (narrator == _currentNarrator && series == _currentSeries) return;
-    _currentNarrator = narrator;
-    _currentSeries = series;
-    if (_currentItemId != null &&
-        (_nowPlayingLayout.uses(NowPlayingPiece.narrator) ||
-            _nowPlayingLayout.uses(NowPlayingPiece.series))) {
-      _repushNotifiedMediaItem();
-    }
+    return (narrator: narrator, series: series);
   }
 
-  void _scheduleStreamedCoverRepush(String itemId) {
+  /// The cover file for [itemId] was replaced: hand the playback notification,
+  /// lock screen, Android Auto and the watch a fresh artwork address so they
+  /// load it again instead of keeping the old picture.
+  void refreshArtwork(String itemId) {
+    if (_currentItemId == null) return;
+    if (_currentItemId != itemId && _mediaItemKey != itemId) return;
+    final chapterTitle = _lastNotifiedChapterIndex >= 0 && _chapters.isNotEmpty
+        ? (_chapters[_lastNotifiedChapterIndex] as Map<String, dynamic>)['title'] as String?
+        : null;
+    _pushMediaItem(
+      itemId,
+      _currentTitle ?? '',
+      _currentAuthor ?? '',
+      _currentCoverUrl,
+      _totalDuration,
+      chapter: chapterTitle,
+      coverCacheBust: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  void _scheduleStreamedCoverRepush(String itemId, {Duration after = const Duration(seconds: 3)}) {
     _coverRepushTimer?.cancel();
-    _coverRepushTimer = Timer(const Duration(seconds: 3), () {
+    _coverRepushTimer = Timer(after, () {
       // Only re-push if we're still on the same item.
       if (_currentItemId == null) return;
       if (_currentItemId != itemId && _mediaItemKey != itemId) return;
@@ -7790,8 +7946,12 @@ class AudioPlayerService extends ChangeNotifier {
         _seekedWhilePaused = false;
       }
     }
-    // Auto-rewind on resume if enabled
-    if (_lastPauseTime != null && _player != null) {
+    // Auto-rewind on resume if enabled. Not after a seek while paused: the
+    // rewind is for finding your place again, and a jump to a chapter then
+    // started playing from the end of the chapter before it.
+    if (seekedWhilePaused) {
+      debugPrint('[Player] No auto-rewind: the position was moved while paused');
+    } else if (_lastPauseTime != null && _player != null) {
       final settings = await AutoRewindSettings.load();
       if (settings.enabled) {
         final pauseDuration = DateTime.now().difference(_lastPauseTime!);

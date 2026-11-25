@@ -26,6 +26,7 @@ import '../services/fork/theme/theme_store.dart'; // Fork
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
     show ImageRenderMethodForWeb;
 import '../utils/cover_accent.dart';
+import '../tv/tv_book_screen.dart' show openTvBook;
 import '../utils/app_platform.dart';
 import '../utils/audible_url.dart';
 import '../utils/desktop_workspace.dart';
@@ -104,6 +105,10 @@ void showBookDetailSheet(
   String? sourceCollectionId,
   String? sourceCollectionName,
 }) {
+  if (AppPlatform.isTv) {
+    openTvBook(context, {'id': itemId});
+    return;
+  }
   void open(BuildContext from) => showStackableSheet(
     context: from,
     useSafeArea: true,
@@ -697,15 +702,14 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
     final known = CoverAccents.known(url);
     if (known != null) {
       debugPrint('[BookDetail] cover accent known: ${known.toARGB32().toRadixString(16)}');
-      _rawCoverScheme = ColorScheme.fromSeed(seedColor: known, brightness: brightness);
+      _rawCoverScheme = schemeFromCover(known, brightness);
       if (mounted) setState(() {});
       return;
     }
     CoverAccents.seed(url, provider).then((seedColor) {
       debugPrint('[BookDetail] cover accent: ${seedColor?.toARGB32().toRadixString(16)}');
       if (seedColor == null || !mounted) return;
-      setState(() => _rawCoverScheme = ColorScheme.fromSeed(
-        seedColor: seedColor, brightness: brightness));
+      setState(() => _rawCoverScheme = schemeFromCover(seedColor, brightness));
     }).catchError((e) {
       debugPrint('[BookDetail] cover accent failed: $e');
       if (!mounted) return;
@@ -871,9 +875,9 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
           child: Container(
             height: 240,
             width: _squareCovers ? 240 : null,
-            decoration: BoxDecoration(
+            decoration: OutsideShadowDecoration(
               borderRadius: BorderRadius.circular(12),
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4))],
+              shadow: BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4)),
             ),
             clipBehavior: Clip.antiAlias,
             child: _squareCovers
@@ -1344,7 +1348,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
       // Primary action row: Download | Fully Absorb | ebook download (ebook-only)
       const SizedBox(height: 12),
       Row(children: [
-        if (AppPlatform.lacksPhonePlugins && auth.canDownload) ...[
+        if (AppPlatform.isWeb && auth.canDownload) ...[
           Expanded(child: _webDownloadButton(context, cs, l, auth)),
           const SizedBox(width: 8),
         ],
@@ -2522,9 +2526,9 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
       if (_coverUrl != null) ...[
         Center(child: Container(
           height: 200,
-          decoration: BoxDecoration(
+          decoration: OutsideShadowDecoration(
             borderRadius: BorderRadius.circular(12),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4))],
+            shadow: BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4)),
           ),
           clipBehavior: Clip.antiAlias,
           child: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
@@ -3412,18 +3416,25 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
 
     // Clarify this exports a copy elsewhere on the device and is NOT the same as
     // the offline Download, which is a common point of confusion.
-    final confirmed = await showDialog<bool>(
+    final api0 = auth.apiService;
+    final narrated = api0 != null && NarrationService.instance.isNarratedEpub(api0, widget.itemId, ebookFile);
+    final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l.ebookSaveToDeviceTitle),
-        content: Text(l.ebookSaveToDeviceBody),
+        content: Text(narrated ? l.ebookSaveNarratedBody : l.ebookSaveToDeviceBody),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(l.ebookSaveToDevice)),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.cancel)),
+          if (narrated) ...[
+            TextButton(onPressed: () => Navigator.pop(ctx, 'full'), child: Text(l.ebookSaveWithNarration)),
+            FilledButton(onPressed: () => Navigator.pop(ctx, 'text'), child: Text(l.ebookSaveTextOnly)),
+          ] else
+            FilledButton(onPressed: () => Navigator.pop(ctx, 'full'), child: Text(l.ebookSaveToDevice)),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (choice == null) return;
+    final textOnly = choice == 'text';
 
     setState(() => _ebookSaving = true);
 
@@ -3445,13 +3456,16 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
 
       final ebookName = ebookFile['metadata']?['filename'] as String? ?? ebookFile['name'] as String? ?? 'book.epub';
       final ext = ebookName.contains('.') ? ebookName.substring(ebookName.lastIndexOf('.')) : '.epub';
-      final safeTitle = bookTitle.replaceAll(RegExp(r'[^\w\s-]'), '').trim();
+      final cleanTitle = bookTitle.replaceAll(RegExp(r'[^\w\s-]'), '').trim();
+      final safeTitle = textOnly ? '$cleanTitle - Text Only' : cleanTitle;
 
       // Download to cache first (reuse if already cached)
       final cacheDir = await getTemporaryDirectory();
       final cachedFile = File('${cacheDir.path}/$safeTitle$ext');
 
-      if (!cachedFile.existsSync()) {
+      if (textOnly && !cachedFile.existsSync()) {
+        await NarrationService.instance.writeTextOnlyCopy(api, widget.itemId, ebookFile, cachedFile);
+      } else if (!cachedFile.existsSync()) {
         final cleanBase = api.baseUrl.endsWith('/') ? api.baseUrl.substring(0, api.baseUrl.length - 1) : api.baseUrl;
         final url = api.isBookOrbit
             ? api.buildEbookUrl(widget.itemId, ino)
@@ -3517,14 +3531,22 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
         }
       }
 
-      final bytes = await cachedFile.readAsBytes();
-
-      // Open system save dialog so user can choose the location
-      final savedPath = await FilePicker.platform.saveFile(
-        dialogTitle: l.saveEbook,
-        fileName: '$safeTitle$ext',
-        bytes: Uint8List.fromList(bytes),
-      );
+      // On desktop the picker only returns a path and writes nothing, so the
+      // file is copied there. Phones need the bytes handed over.
+      final String? savedPath;
+      if (AppPlatform.isDesktop) {
+        savedPath = await FilePicker.platform.saveFile(
+          dialogTitle: l.saveEbook,
+          fileName: '$safeTitle$ext',
+        );
+        if (savedPath != null) await cachedFile.copy(savedPath);
+      } else {
+        savedPath = await FilePicker.platform.saveFile(
+          dialogTitle: l.saveEbook,
+          fileName: '$safeTitle$ext',
+          bytes: await cachedFile.readAsBytes(),
+        );
+      }
 
       if (savedPath == null) return; // user cancelled
 

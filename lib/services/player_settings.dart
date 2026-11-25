@@ -451,6 +451,12 @@ class PlayerSettings {
 
   // Android: Material 3 Expressive shapes in the tab bar, play button and
   // switches.
+  // Audiobookshelf casts fetch their audio through this phone instead of
+  // straight from the server.
+  static Future<bool> getCastThroughPhone() => _get('castThroughPhone', false);
+  static Future<void> setCastThroughPhone(bool value) =>
+      _set('castThroughPhone', value, notify: true);
+
   static Future<bool> getMaterialExpressive() =>
       _get('materialExpressive', false);
   static Future<void> setMaterialExpressive(bool value) =>
@@ -1637,7 +1643,7 @@ class PlayerSettings {
 
   // ── Card button order ──
 
-  static const defaultButtonOrder = ['chapters', 'speed', 'sleep', 'bookmarks', 'details', 'ebook', 'findinebook', 'lyrics', 'equalizer', 'cast', 'airplay', 'history', 'remove', 'car', 'notes', 'wake', 'download'];
+  static const defaultButtonOrder = ['chapters', 'speed', 'sleep', 'night', 'bookmarks', 'details', 'ebook', 'findinebook', 'lyrics', 'equalizer', 'cast', 'airplay', 'history', 'remove', 'car', 'notes', 'wake', 'download'];
 
   static Future<List<String>> getCardButtonOrder() async {
     final stored = await ScopedPrefs.getStringList('card_button_order');
@@ -1777,6 +1783,11 @@ class PlayerSettings {
       _get('useColorEverywhere', false);
   static Future<void> setUseColorEverywhere(bool v) =>
       _set('useColorEverywhere', v);
+
+  /// Cover colors kept as close to the cover as the theme allows, instead of
+  /// the softer default.
+  static Future<bool> getTrueCoverColors() => _get('trueCoverColors', false);
+  static Future<void> setTrueCoverColors(bool v) => _set('trueCoverColors', v);
 
   /// Default start screen tab index: 0=Home, 1=Library, 2=Absorbing, 3=Stats, 4=Settings
   static Future<int> getStartScreen() => _get('startScreen', 2);

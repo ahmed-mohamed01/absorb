@@ -29,6 +29,7 @@ import 'episode_row.dart';
 import 'action_pill.dart';
 import 'adaptive_modal.dart';
 import 'fork/still_blur.dart';
+import 'tints.dart';
 export 'episode_detail_sheet.dart';
 import 'fork/menu_list.dart'; // Fork
 
@@ -1139,7 +1140,7 @@ class _EpisodeListSheetState extends State<EpisodeListSheet> {
       constraints: const BoxConstraints(maxWidth: 200),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: highlight ? cs.primary.withValues(alpha: 0.15) : cs.onSurface.withValues(alpha: 0.06),
+        color: highlight ? cs.primary.withValues(alpha: Tints.soft) : cs.onSurface.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: highlight ? cs.primary.withValues(alpha: 0.3) : cs.onSurface.withValues(alpha: 0.08))),
       child: Row(mainAxisSize: MainAxisSize.min, children: [

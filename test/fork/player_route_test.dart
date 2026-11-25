@@ -1,12 +1,17 @@
 import 'package:absorb/widgets/fork/back_gesture.dart';
+import 'package:absorb/widgets/fork/follow_playback.dart';
 import 'package:absorb/widgets/fork/player_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Player extends ForkPlayerRoute {
-  _Player({this.pops = true});
+  _Player({this.pops = true, this.viaOr = false});
   final bool pops;
+
+  /// Ends the swipe the way the full player does, through
+  /// [forkPlayerDragEndOr] followed by a `maybePop`.
+  final bool viaOr;
 
   @override
   Color? get barrierColor => null;
@@ -23,7 +28,11 @@ class _Player extends ForkPlayerRoute {
           onVerticalDragStart: (_) => forkPlayerDragStart(context),
           onVerticalDragUpdate: (d) => forkPlayerDragUpdate(context, d),
           onVerticalDragEnd: (d) {
-            if (forkPlayerDragEnd(context, d) && pops) Navigator.pop(context);
+            if (viaOr) {
+              if (forkPlayerDragEndOr(context, d, true)) Navigator.of(context).maybePop();
+            } else if (forkPlayerDragEnd(context, d) && pops) {
+              Navigator.pop(context);
+            }
           },
           child: const ColoredBox(color: Colors.blue, child: SizedBox.expand()),
         ),
@@ -68,6 +77,29 @@ void main() {
     await _drag(tester, g, 50, 30); // well past the bottom
     await tester.pump(const Duration(milliseconds: 500)); // finger rests, no speed
     await g.up();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(nav.canPop(), isFalse);
+    expect(nav.userGestureInProgress, isFalse);
+  });
+
+  testWidgets('a swipe ended through forkPlayerDragEndOr pops at once, at the finger speed', (tester) async {
+    final nav = await _app(tester);
+    final route = _Player(viaOr: true);
+    nav.push(route);
+    await tester.pumpAndSettle();
+    final g = await tester.startGesture(const Offset(400, 100));
+    await _drag(tester, g, 30, 3);
+    await g.moveBy(const Offset(0, 60), timeStamp: const Duration(milliseconds: 60));
+    await g.up(timeStamp: const Duration(milliseconds: 70));
+    // Popped there and then, not a turn later after springing back.
+    expect(route.isActive, isFalse);
+    final before = route.animation!.value;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    // Still the finger's exit (held as a gesture), heading out.
+    expect(nav.userGestureInProgress, isTrue);
+    expect(route.animation!.value, lessThan(before));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(nav.canPop(), isFalse);
@@ -149,5 +181,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(nav.userGestureInProgress, isFalse);
+  });
+
+  testWidgets('the full player follows playback to another book in place', (tester) async {
+    final playing = ValueNotifier<String?>('b1');
+    var built = 0;
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ForkFollowPlayback(
+        playback: playing,
+        playingKey: () => playing.value,
+        item: const {'id': 'shown'},
+        playing: () {
+          final key = playing.value!;
+          final dash = key.indexOf('-');
+          return dash < 0
+              ? {'id': key}
+              : {'id': key.substring(0, dash), 'recentEpisode': {'id': key.substring(dash + 1)}};
+        },
+        builder: (item) {
+          built++;
+          return Text(forkItemKeyOf(item), key: ValueKey(forkItemKeyOf(item)));
+        },
+      ),
+    ));
+    // Opened on an item other than the loaded one: kept until playback moves.
+    expect(find.text('shown'), findsOneWidget);
+    playing.value = 'b2';
+    await tester.pump();
+    expect(find.text('b2'), findsOneWidget);
+    // Another episode of the same show is another item.
+    playing.value = 'show-ep1';
+    await tester.pump();
+    expect(find.text('show-ep1'), findsOneWidget);
+    // Nothing loaded: left for the card to close the player.
+    final before = built;
+    playing.value = null;
+    await tester.pump();
+    expect(find.text('show-ep1'), findsOneWidget);
+    expect(built, before);
+    expect(tester.takeException(), isNull);
   });
 }

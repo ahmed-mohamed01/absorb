@@ -20,8 +20,11 @@ extension _ForkLateEbookProgress on LibraryProvider {
       if (current == null) continue;
       final server = (e.value['ebookProgress'] as num?)?.toDouble() ?? -1;
       final have = (current['ebookProgress'] as num?)?.toDouble() ?? -1;
-      if (server > have) _progressMap[e.key] = {...current, ...e.value};
+      if (server > have) {
+        _progressMap[e.key] = {...current, ...e.value};
+      }
     }
+    if (late.ebook.isNotEmpty) _scheduleEbookSpotsSave();
     notifyListeners();
     if (!late.cardsChanged) return;
     final home = _personalizedInFlight;

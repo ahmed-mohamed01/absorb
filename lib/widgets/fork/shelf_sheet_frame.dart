@@ -1,40 +1,21 @@
 import 'package:flutter/material.dart';
 
-import '../../main.dart' show flatNotifier, gradientIntensityNotifier;
+import '../../main.dart' show flatNotifier;
+import '../cover_glow.dart';
 import '../stackable_sheet.dart';
 import '../../services/fork/theme/corners.dart';
 import 'theme/backdrop.dart';
 
 // Fork-owned: the background of a Home shelf's sheet (section_detail_sheet.dart),
-// so the sheet carries Home's own accent gradient. See FORK_NOTES.md.
+// so the sheet carries Home's own background (upstream's cover glow, or the
+// BookOrbit theme's backdrop). See FORK_NOTES.md.
 // Also the helpers that open other sheets in the same frame (Themes,
 // notifications, Customize home's pickers).
 
-/// Home's background gradient, as `home_screen.dart` paints it: the theme's
-/// primary colour at the user's gradient intensity at the top, fading through
-/// the surface to the scaffold colour. Null when the flat (OLED) background
-/// is on, as Home then paints no gradient.
-LinearGradient? forkHomeGradient(BuildContext context) {
-  if (flatNotifier.value) return null;
-  final cs = Theme.of(context).colorScheme;
-  final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
-  final lowerFade = Color.lerp(cs.surface, scaffoldBg, 0.55) ?? scaffoldBg;
-  return LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    stops: const [0.0, 0.22, 0.72, 1.0],
-    colors: [
-      cs.primary.withValues(alpha: gradientIntensityNotifier.value),
-      cs.surface,
-      lowerFade,
-      scaffoldBg,
-    ],
-  );
-}
-
 /// A shelf sheet's frame: rounded at the top, on Home's background with its
-/// accent gradient, with the drag handle the shared sheet would otherwise
-/// draw on its plain sheet colour. Open the sheet with `showHandle: false`.
+/// cover glow (or the theme's backdrop; neither on the flat background), with
+/// the drag handle the shared sheet would otherwise draw on its plain sheet
+/// colour. Open the sheet with `showHandle: false`.
 class ForkShelfSheetFrame extends StatelessWidget {
   /// The sheet's content, under the handle.
   final Widget child;
@@ -52,9 +33,9 @@ class ForkShelfSheetFrame extends StatelessWidget {
         // The corner setting's sheet corner; upstream's 28 under Absorb corners.
         borderRadius: BorderRadius.vertical(top: Radius.circular(ForkCorners.sheet ?? 28)),
       ),
-      child: DecoratedBox(
-        decoration: forkBackdrop(context) ?? BoxDecoration(gradient: forkHomeGradient(context)),
-        child: Column(children: [
+      child: Stack(children: [
+        if (!flatNotifier.value) Positioned.fill(child: forkGlowOr(context, const CoverGlow())),
+        Column(children: [
           const SizedBox(height: 12),
           Container(
             width: 32,
@@ -68,7 +49,7 @@ class ForkShelfSheetFrame extends StatelessWidget {
           // Rows ripple on the frame's colour, not under it.
           Expanded(child: Material(type: MaterialType.transparency, child: child)),
         ]),
-      ),
+      ]),
     );
   }
 }

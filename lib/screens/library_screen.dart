@@ -15,12 +15,13 @@ import '../services/book_search_index.dart';
 import '../services/socket_service.dart';
 import '../services/download_service.dart';
 import '../services/audio_player_service.dart';
+import '../widgets/tints.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/library_picker_sheet.dart';
 import '../widgets/fork/library_icon.dart'; // Fork
 import '../widgets/library_search_results.dart';
 import '../widgets/podcast_episode_feed.dart';
-import '../main.dart' show flatNotifier, gradientIntensityNotifier;
+import '../main.dart' show flatNotifier;
 import '../widgets/fork/theme/backdrop.dart'; // Fork
 import '../widgets/library_sort_filter_sheet.dart';
 import '../widgets/desktop_batch_actions.dart';
@@ -55,6 +56,7 @@ import '../services/user_account_service.dart';
 import '../l10n/app_localizations.dart';
 import 'smart_scope_editor_screen.dart';
 import '../widgets/new_list_flow.dart';
+import '../widgets/cover_glow.dart';
 import '../services/fork/watchlist_info.dart'; // Fork
 import '../widgets/fork/watchlist_sort_sheet.dart'; // Fork
 import 'fork/watchlist_library_refresh.dart'; // Fork
@@ -84,7 +86,7 @@ double libraryGridBottomPadding(BuildContext context) =>
         ? 80
         // The glass tab bar and pill row never scroll away, so the last row
         // needs extra room to clear them.
-        : (NativeTabBar.active.value ? 230 : 180);
+        : (NativeTabBar.overPage ? 230 : 180);
 
 const double kDesktopLibraryTileMaxExtent = 220;
 
@@ -3024,7 +3026,7 @@ class LibraryScreenState extends State<LibraryScreen>
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
     final desktopWorkspace = isDesktopWorkspace(context);
-    final glassNav = NativeTabBar.active.value;
+    final glassNav = NativeTabBar.overPage;
     final glassPill = _glassPillInUse;
     if (glassPill) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncGlassPill());
@@ -3033,7 +3035,6 @@ class LibraryScreenState extends State<LibraryScreen>
     // workspace pins its header and has no floating pill.
     _revealDriver.setEnabled(!desktopWorkspace);
     final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
-    final lowerFade = Color.lerp(cs.surface, scaffoldBg, 0.55) ?? scaffoldBg;
     // Watch LibraryProvider so this screen rebuilds when the active library
     // or its data changes; the actual lib object is consumed inside
     // _buildHeaderSliver via context.watch.
@@ -3177,23 +3178,7 @@ class LibraryScreenState extends State<LibraryScreen>
               child: SizedBox(
                 height: MediaQuery.of(context).size.height,
                 width: double.infinity,
-                child: DecoratedBox(
-                  decoration: forkBackdrop(context) ?? BoxDecoration( // Fork
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: const [0.0, 0.22, 0.72, 1.0],
-                      colors: [
-                        cs.primary.withValues(
-                          alpha: gradientIntensityNotifier.value,
-                        ),
-                        cs.surface,
-                        lowerFade,
-                        scaffoldBg,
-                      ],
-                    ),
-                  ),
-                ),
+                child: forkGlowOr(context, const CoverGlow()), // Fork
               ),
             ),
           SafeArea(
@@ -3254,17 +3239,29 @@ class LibraryScreenState extends State<LibraryScreen>
                     bottom: 12 +
                         (glassNav ? MediaQuery.paddingOf(context).bottom : 0),
                     child: ValueListenableBuilder<double>(
-                      valueListenable: _revealDriver.notifier,
+                      // With the floating pill, this row comes and goes with
+                      // it, whichever tab it was shrunk on.
+                      valueListenable: NativeTabBar.floatingPill ? NativeTabBar.pillReveal : _revealDriver.notifier,
                       // Translate only; skip the Opacity saveLayer that was
                       // forcing a per-frame re-raster of the BackdropFilter
                       // pill. Skip painting entirely once basically hidden.
                       builder: (_, reveal, child) {
                         if (reveal < 0.02) return const SizedBox.shrink();
+                        // Narrows along with the floating pill on its way
+                        // down, so it looks like it slides in behind it.
+                        final fit = NativeTabBar.floatingPill && NativeTabBar.pillWide > 0;
                         return IgnorePointer(
                           ignoring: reveal < 0.5,
                           child: Transform.translate(
                             offset: Offset(0, (1 - reveal) * 80),
-                            child: child,
+                            child: fit
+                                ? Center(
+                                    child: SizedBox(
+                                      width: NativeTabBar.pillWidthAt(reveal),
+                                      child: FittedBox(fit: BoxFit.scaleDown, child: child),
+                                    ),
+                                  )
+                                : child,
                           ),
                         );
                       },
@@ -3278,7 +3275,9 @@ class LibraryScreenState extends State<LibraryScreen>
                     bottom: 12 +
                         (glassNav ? MediaQuery.paddingOf(context).bottom : 0),
                     child: ValueListenableBuilder<double>(
-                      valueListenable: _revealDriver.notifier,
+                      // With the floating pill, this row comes and goes with
+                      // it, whichever tab it was shrunk on.
+                      valueListenable: NativeTabBar.floatingPill ? NativeTabBar.pillReveal : _revealDriver.notifier,
                       builder: (_, reveal, child) {
                         if (reveal < 0.02) return const SizedBox.shrink();
                         return IgnorePointer(
@@ -3328,7 +3327,6 @@ class LibraryScreenState extends State<LibraryScreen>
     final tt = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context)!;
     final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
-    final lowerFade = Color.lerp(cs.surface, scaffoldBg, 0.55) ?? scaffoldBg;
     final lib = context.watch<LibraryProvider>();
     final allLibraries = lib.libraries;
     final hasMultipleLibraries = allLibraries.length > 1;
@@ -3363,24 +3361,7 @@ class LibraryScreenState extends State<LibraryScreen>
                 child: SizedBox(
                   height: screenH,
                   width: double.infinity,
-                  child: DecoratedBox(
-                    decoration: forkBackdrop(context) ?? BoxDecoration( // Fork
-                      color: scaffoldBg,
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: const [0.0, 0.22, 0.72, 1.0],
-                        colors: [
-                          cs.primary.withValues(
-                            alpha: gradientIntensityNotifier.value,
-                          ),
-                          cs.surface,
-                          lowerFade,
-                          scaffoldBg,
-                        ],
-                      ),
-                    ),
-                  ),
+                  child: ColoredBox(color: scaffoldBg, child: forkGlowOr(context, const CoverGlow())), // Fork
                 ),
               ),
             ),
@@ -3657,7 +3638,7 @@ class LibraryScreenState extends State<LibraryScreen>
           decoration: BoxDecoration(
             color: cs.surface.withValues(alpha: 0.6),
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.25)),
           ),
           child: _podcastViewPillRow(cs, labels),
         ),
@@ -3695,7 +3676,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   ),
                   decoration: BoxDecoration(
                     color: active
-                        ? cs.primary.withValues(alpha: 0.15)
+                        ? cs.primary.withValues(alpha: Tints.soft)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(20),
                   ),
@@ -3755,7 +3736,17 @@ class LibraryScreenState extends State<LibraryScreen>
         // pill row down to fit this width so it never overflows on small or
         // zoomed/large-font screens.
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: ClipRRect(
+        // Beside the floating tab pill it is drawn as the same kind of pill.
+        child: NativeTabBar.floatingPill
+            ? Material(
+                color: cs.surfaceContainerHigh.withValues(alpha: 0.94),
+                elevation: 6,
+                shadowColor: Colors.black,
+                clipBehavior: Clip.antiAlias,
+                shape: StadiumBorder(side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.35))),
+                child: Padding(padding: const EdgeInsets.all(5), child: _tabPillRow(cs, labels)),
+              )
+            : ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: BackdropFilter(
             filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
@@ -3764,7 +3755,7 @@ class LibraryScreenState extends State<LibraryScreen>
               decoration: BoxDecoration(
                 color: cs.surface.withValues(alpha: 0.6),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
+                border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.25)),
               ),
               child: _tabPillRow(cs, labels),
             ),
@@ -3783,6 +3774,8 @@ class LibraryScreenState extends State<LibraryScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: List.generate(labels.length, (i) {
                     final active = _currentTab == i;
+                    final pill = NativeTabBar.floatingPill;
+                    final barTheme = Theme.of(context).navigationBarTheme;
                     return GestureDetector(
                       onTap: () {
                         if (active) {
@@ -3799,14 +3792,18 @@ class LibraryScreenState extends State<LibraryScreen>
                         duration: const Duration(milliseconds: 200),
                         curve: Curves.easeInOut,
                         padding: EdgeInsets.symmetric(
-                          horizontal: active ? 14 : 12,
-                          vertical: 8,
+                          horizontal: active ? (pill ? 16 : 14) : 12,
+                          vertical: pill ? 9 : 8,
                         ),
                         decoration: BoxDecoration(
-                          color: active
-                              ? cs.primary.withValues(alpha: 0.15)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(20),
+                          color: !active
+                              ? Colors.transparent
+                              // The same highlight the tab pill gives its
+                              // selected tab.
+                              : (pill
+                                  ? (barTheme.indicatorColor ?? cs.secondaryContainer)
+                                  : cs.primary.withValues(alpha: Tints.soft)),
+                          borderRadius: BorderRadius.circular(pill ? 100 : 20),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -3879,9 +3876,9 @@ class LibraryScreenState extends State<LibraryScreen>
             decoration: BoxDecoration(
               color: cs.surface.withValues(alpha: 0.6),
               shape: BoxShape.circle,
-              border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
+              border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.25)),
             ),
-            child: Icon(Icons.settings_rounded, size: 16, color: cs.primary),
+            child: Icon(Icons.settings_rounded, size: 16, color: cs.onSurfaceVariant),
           ),
         ),
       ),
@@ -3929,7 +3926,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: cs.tertiary.withValues(alpha: 0.12),
+                  color: cs.primary.withValues(alpha: Tints.soft),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
@@ -3938,7 +3935,7 @@ class LibraryScreenState extends State<LibraryScreen>
                     Icon(
                       Icons.filter_list_rounded,
                       size: 14,
-                      color: cs.tertiary,
+                      color: cs.primary,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -3946,13 +3943,13 @@ class LibraryScreenState extends State<LibraryScreen>
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: cs.tertiary,
+                        color: cs.primary,
                       ),
                       overflow: TextOverflow.ellipsis,
                       maxLines: 1,
                     ),
                     const SizedBox(width: 4),
-                    Icon(Icons.close_rounded, size: 14, color: cs.tertiary),
+                    Icon(Icons.close_rounded, size: 14, color: cs.primary),
                   ],
                 ),
               ),
@@ -3967,7 +3964,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: cs.tertiary.withValues(alpha: 0.12),
+                  color: cs.primary.withValues(alpha: Tints.soft),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
@@ -3976,7 +3973,7 @@ class LibraryScreenState extends State<LibraryScreen>
                     Icon(
                       Icons.filter_list_rounded,
                       size: 14,
-                      color: cs.tertiary,
+                      color: cs.primary,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -3984,13 +3981,13 @@ class LibraryScreenState extends State<LibraryScreen>
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: cs.tertiary,
+                        color: cs.primary,
                       ),
                       overflow: TextOverflow.ellipsis,
                       maxLines: 1,
                     ),
                     const SizedBox(width: 4),
-                    Icon(Icons.close_rounded, size: 14, color: cs.tertiary),
+                    Icon(Icons.close_rounded, size: 14, color: cs.primary),
                   ],
                 ),
               ),
@@ -4563,7 +4560,7 @@ class LibraryScreenState extends State<LibraryScreen>
                 isPodcast ? l.librarySearchShows : l.librarySearchBooks,
                 style: tt.titleMedium?.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: cs.primary,
+                  color: cs.onSurface,
                 ),
               ),
             ),
@@ -4592,7 +4589,7 @@ class LibraryScreenState extends State<LibraryScreen>
             l.librarySearchEpisodes,
             style: tt.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
-              color: cs.primary,
+              color: cs.onSurface,
             ),
           ),
         ),
@@ -4619,7 +4616,7 @@ class LibraryScreenState extends State<LibraryScreen>
             l.librarySearchSeries,
             style: tt.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
-              color: cs.primary,
+              color: cs.onSurface,
             ),
           ),
         ),
@@ -4650,7 +4647,7 @@ class LibraryScreenState extends State<LibraryScreen>
             l.librarySearchAuthors,
             style: tt.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
-              color: cs.primary,
+              color: cs.onSurface,
             ),
           ),
         ),
@@ -4683,7 +4680,7 @@ class LibraryScreenState extends State<LibraryScreen>
             l.libraryTabNarrators,
             style: tt.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
-              color: cs.primary,
+              color: cs.onSurface,
             ),
           ),
         ),
@@ -4708,7 +4705,7 @@ class LibraryScreenState extends State<LibraryScreen>
             l.librarySearchGenres,
             style: tt.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
-              color: cs.primary,
+              color: cs.onSurface,
             ),
           ),
         ),
@@ -4737,7 +4734,7 @@ class LibraryScreenState extends State<LibraryScreen>
             l.librarySearchTags,
             style: tt.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
-              color: cs.primary,
+              color: cs.onSurface,
             ),
           ),
         ),

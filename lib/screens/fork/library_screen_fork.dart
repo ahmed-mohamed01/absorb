@@ -48,6 +48,10 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
                     final i = watchPills?[j].tab ?? j;
                     final when = watchPills?[j].when;
                     final active = _currentTab == i && (when == null || when == WatchlistReleaseFilter.when);
+                    // Beside Expressive's floating tab pill, upstream's pill look.
+                    final pill = NativeTabBar.floatingPill;
+                    final ink = pill ? cs.onSecondaryContainer : cs.primary;
+                    final barTheme = Theme.of(context).navigationBarTheme;
                     return GestureDetector(
                       onTap: () {
                         ForkHaptics.tap();
@@ -72,14 +76,16 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
                         duration: const Duration(milliseconds: 200),
                         curve: Curves.easeInOut,
                         padding: EdgeInsets.symmetric(
-                          horizontal: active ? 14 : 12,
-                          vertical: 8,
+                          horizontal: active ? (pill ? 16 : 14) : 12,
+                          vertical: pill ? 9 : 8,
                         ),
                         decoration: BoxDecoration(
-                          color: active
-                              ? cs.primary.withValues(alpha: 0.15)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(20),
+                          color: !active
+                              ? Colors.transparent
+                              : (pill
+                                  ? (barTheme.indicatorColor ?? cs.secondaryContainer)
+                                  : cs.primary.withValues(alpha: Tints.soft)),
+                          borderRadius: BorderRadius.circular(pill ? 100 : 20),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -94,7 +100,7 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
                                     ? FontWeight.w700
                                     : FontWeight.w500,
                                 color: active
-                                    ? cs.primary
+                                    ? ink
                                     : cs.onSurfaceVariant,
                               ),
                             ),
@@ -103,7 +109,7 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
                               Icon(
                                 Icons.sort_rounded,
                                 size: 14,
-                                color: cs.primary,
+                                color: ink,
                               ),
                             ],
                           ],

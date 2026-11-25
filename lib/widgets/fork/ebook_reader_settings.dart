@@ -559,16 +559,18 @@ extension _EbookReaderSettings on EbookReaderViewState {
                             'Ripples into the next page',
                           ),
                         ])
-                          ForkCard(
-                            value: id,
-                            title: title,
-                            hint: hint,
-                            painter: ForkPageTurnPainter(
-                              kind: id,
-                              page: _forkResolvePalette(ctx).bgColor,
-                              ink: _forkResolvePalette(ctx).fgColor,
+                          if (!AppPlatform.isTv ||
+                              !kDrawnTurnStyles.contains(id))
+                            ForkCard(
+                              value: id,
+                              title: title,
+                              hint: hint,
+                              painter: ForkPageTurnPainter(
+                                kind: id,
+                                page: _forkResolvePalette(ctx).bgColor,
+                                ink: _forkResolvePalette(ctx).fgColor,
+                              ),
                             ),
-                          ),
                       ],
                       onSelected: (value) {
                         _updateTurnStyle(value);
@@ -780,7 +782,8 @@ extension _EbookReaderSettings on EbookReaderViewState {
                           l.readerLayoutTwoPage,
                           const Icon(Icons.view_column_outlined),
                         ),
-                        (3, l.readerScrollLabel, const Icon(Icons.swap_vert)),
+                        if (!AppPlatform.isTv)
+                          (3, l.readerScrollLabel, const Icon(Icons.swap_vert)),
                       ],
                       onSelected: (value) async {
                         if (selectingLayout) return;
@@ -1021,6 +1024,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
                   ),
 
                   section(l.readerSectionControls),
+                  if (!AppPlatform.isTv) // A remote has no tap zones, as upstream hides them
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(l.readerTapZones, style: tt.bodyMedium),
@@ -1478,14 +1482,16 @@ extension _EbookReaderSettings on EbookReaderViewState {
         ScopedPrefs.getInt,
         0,
       )).round().clamp(0, 2),
-      scroll: scrollOverride is bool
-          ? scrollOverride
-          : prefs.getBool(EbookReaderViewState._kScroll) ?? false,
+      scroll:
+          !AppPlatform.isTv &&
+          (scrollOverride is bool
+              ? scrollOverride
+              : prefs.getBool(EbookReaderViewState._kScroll) ?? false),
       turnStyle:
           savedTurn is String &&
               (savedTurn == 'none' ||
                   savedTurn == 'slide' ||
-                  kDrawnTurnStyles.contains(savedTurn))
+                  (!AppPlatform.isTv && kDrawnTurnStyles.contains(savedTurn)))
           ? savedTurn
           : 'slide',
       sentenceMode: await read(

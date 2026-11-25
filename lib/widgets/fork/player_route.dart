@@ -1,15 +1,19 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import '../../services/fork/haptics.dart';
 
-import '../../services/player_settings.dart';
+import '../../services/audio_player_service.dart';
+import '../../services/download_service.dart';
+import '../../utils/app_platform.dart';
 
 import 'back_gesture.dart';
 import 'motion.dart';
 
-/// The full-screen player's route with the fork's motion, pushed in place
-/// of upstream's `ExpandedCardRoute`, which stays as upstream has it.
+/// The full-screen player's route with the fork's motion: the phone shell
+/// pushes it around upstream's full-screen `AbsorbingCard` in place of
+/// `AbsorbingCard.fullScreenRoute`.
 class ForkExpandedCardRoute extends ForkPlayerRoute {
   ForkExpandedCardRoute({
     required this.child,
@@ -604,5 +608,51 @@ bool forkPlayerDragEnd(BuildContext context, DragEndDetails details) {
   return route._dragEnd(velocity, (details.primaryVelocity ?? 0) / span);
 }
 
+/// The caller's own close rule, [fallback], outside a [ForkPlayerRoute].
+/// Inside one it runs [forkPlayerDragEnd] and pops the route itself, there
+/// and then, so the exit carries on at the finger's speed (a `maybePop`
+/// waits a turn, and the route would spring back first); it then returns
+/// false, leaving the caller nothing to do.
+bool forkPlayerDragEndOr(BuildContext context, DragEndDetails details, bool fallback) {
+  final route = _playerRoute(context);
+  if (route == null) return fallback;
+  if (forkPlayerDragEnd(context, details) && route.isCurrent) {
+    route.navigator?.pop();
+  }
+  return false;
+}
+
 void forkPlayerDragCancel(BuildContext context) =>
     _playerRoute(context)?._dragEnd(0, 0, cancelled: true);
+
+/// Whether the full player, shown in a [ForkPlayerRoute], stays open when
+/// playback moves to another book or episode: the phone shell swaps it to
+/// the new one in place (`ForkFollowPlayback`). It closes, as upstream's
+/// does, once nothing is loaded.
+bool forkPlayerFollows(BuildContext context, AudioPlayerService player) =>
+    _playerRoute(context) != null && player.hasBook;
+
+/// The full player's cover inside a [ForkPlayerRoute]: the downloaded cover
+/// of the book or episode ([key], `itemId` or `itemId-episodeId`), then the
+/// player's own while it plays this one ([active]), then [fallback], the
+/// library's. Elsewhere, [fallback] as upstream has it.
+String? forkPlayerCoverOr(
+  BuildContext context,
+  AudioPlayerService player,
+  String key,
+  bool active,
+  String? fallback,
+) {
+  // Looked up without a dependency, so every card doesn't rebuild on route
+  // status changes.
+  if (context.getInheritedWidgetOfExactType<_ForkPlayerScope>() == null) return fallback;
+  if (!AppPlatform.lacksPhonePlugins) {
+    final local = DownloadService().getInfo(key).localCoverPath;
+    if (local != null && File(local).existsSync()) return local;
+  }
+  if (active) {
+    final playing = player.currentCoverUrl;
+    if (playing != null && playing.isNotEmpty) return playing;
+  }
+  return fallback;
+}

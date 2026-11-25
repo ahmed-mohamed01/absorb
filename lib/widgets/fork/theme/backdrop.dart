@@ -45,6 +45,15 @@ Decoration? forkBackdrop(BuildContext context) {
   return ForkBackdropDecoration(palette: ForkTheme.paletteFor(b), prefs: s.prefs, pattern: s.background);
 }
 
+/// Hook for upstream's [CoverGlow] layer on the main screens: a BookOrbit
+/// theme's backdrop fills the layer instead, and the Absorb theme (or no
+/// backdrop) keeps upstream's [glow].
+Widget forkGlowOr(BuildContext context, Widget glow) {
+  final d = forkBackdrop(context);
+  if (d == null) return glow;
+  return IgnorePointer(child: DecoratedBox(decoration: d, child: const SizedBox.expand()));
+}
+
 class ForkBackdropDecoration extends Decoration {
   final BoPalette palette;
   final BoThemePrefs prefs;

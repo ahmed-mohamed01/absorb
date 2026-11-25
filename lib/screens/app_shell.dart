@@ -24,10 +24,11 @@ import 'package:cached_network_image_platform_interface/cached_network_image_pla
     show ImageRenderMethodForWeb;
 import '../utils/cover_accent.dart';
 import '../main.dart'
-    show snappyTransitionsNotifier, einkModeNotifier, coverSchemeNotifier, rootNavigatorKey, applyOrientationLock, applyEinkModeTheme;
+    show snappyTransitionsNotifier, einkModeNotifier, coverSeedNotifier, rootNavigatorKey, applyOrientationLock, applyEinkModeTheme;
 import '../services/scoped_prefs.dart';
 import '../services/native_tab_bar.dart';
 import '../widgets/expressive.dart';
+import '../widgets/expressive_floating_nav.dart';
 import 'dart:convert';
 import 'admin_screen.dart';
 import 'admin_api_keys_screen.dart';
@@ -67,9 +68,9 @@ import '../l10n/app_localizations.dart';
 import '../services/wording.dart';
 import '../services/android_auto_service.dart';
 import '../services/carplay_service.dart';
-import '../widgets/expanded_card.dart';
 import '../widgets/fork/mini_player.dart'; // Fork
 import '../widgets/fork/home_edit.dart'; // Fork
+import '../widgets/absorbing_card.dart' show AbsorbingCard, AbsorbingCardPresentation; // Fork: the player tab's route
 import '../widgets/desktop_account_button.dart';
 import '../widgets/desktop_collapsible_sidebar.dart';
 import '../widgets/desktop_now_playing_bar.dart';
@@ -89,6 +90,7 @@ import '../services/settings_sync_service.dart';
 import '../services/update_checker_service.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/overlay_toast.dart';
+import '../widgets/tints.dart';
 import '../utils/app_platform.dart';
 import '../utils/desktop_workspace.dart';
 
@@ -238,7 +240,7 @@ class _AppShellState extends State<AppShell>
     vsync: this,
     duration: const Duration(milliseconds: 250),
     value: 1.0,
-  );
+  )..addListener(() => NativeTabBar.pillReveal.value = _navBarAnimController.value);
   VoidCallback? _navBarListener;
 
   // iOS 26 Liquid Glass tabs: a native bar over the Flutter view stands in
@@ -498,6 +500,13 @@ class _AppShellState extends State<AppShell>
   /// Library tab, and ensure the nav bar is visible on all other tabs.
   void _syncNavBarListener(int index) {
     _detachNavBarListener();
+    // The floating pill follows scrolling on every tab by itself, and keeps
+    // its size when the tab changes. Absorbing is the exception: its cards
+    // aren't a list to scroll back up, so the pill is always full size there.
+    if (_floatingNav) {
+      if (index == 2) _navBarAnimController.forward();
+      return;
+    }
     // Snap visible immediately on every tab change so a partial-hide state
     // from another tab can never bleed into the new tab.
     _navBarAnimController.value = 1.0;
@@ -959,18 +968,13 @@ class _AppShellState extends State<AppShell>
       );
     }
 
-    final brightness = Theme.of(context).brightness;
     CoverAccents.seed(coverUrl, provider)
         .then((seedColor) {
           if (seedColor == null) {
             _lastCoverItemId = null;
             return;
           }
-          final scheme = ColorScheme.fromSeed(
-            seedColor: seedColor,
-            brightness: brightness,
-          );
-          coverSchemeNotifier.value = scheme;
+          coverSeedNotifier.value = seedColor;
           PlayerSettings.setCoverSeedColor(seedColor.toARGB32());
         })
         .catchError((_) {
@@ -1069,9 +1073,8 @@ class _AppShellState extends State<AppShell>
     final nav = Navigator.of(context, rootNavigator: true);
     await nav.push(
       _kForkShellLayout ? _forkPlayerRoute(item) : // Fork
-      ExpandedCardRoute(
-        child: ExpandedCard(item: item, player: _player),
-      ),
+      AbsorbingCard.routeFromCard(itemId, _player.currentEpisodeId) ??
+          AbsorbingCard.fullScreenRoute(item, _player),
     );
     // Route was popped — expanded view closed
     _expandedIsOpen = false;
@@ -1271,10 +1274,15 @@ class _AppShellState extends State<AppShell>
                   allowPinnedSidebar: desktopRequested &&
                       usesExtendedDesktopSidebar(workspaceTier),
                 )
-              : _kForkShellLayout ? forkShellScaffold(body: _buildPageStack(context), bottomNavigationBar: _forkWithMiniPlayer(_buildBottomNav(context))) : // Fork
+              : _kForkShellLayout ? forkShellScaffold(body: _buildPageStack(context), onPageScroll: _floatingNav ? _onPageScroll : null, bottomNavigationBar: _forkWithMiniPlayer(_buildBottomNav(context))) : // Fork
               Scaffold(
-                  extendBody: _glassNav,
-                  body: _buildPageStack(context),
+                  extendBody: _glassNav || _floatingNav,
+                  body: _floatingNav
+                      ? NotificationListener<ScrollNotification>(
+                          onNotification: _onPageScroll,
+                          child: _buildPageStack(context),
+                        )
+                      : _buildPageStack(context),
                   bottomNavigationBar: _buildBottomNav(context),
                 ),
         );
@@ -1447,12 +1455,12 @@ class _AppShellState extends State<AppShell>
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: cs.primaryContainer,
+                  color: cs.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   Icons.graphic_eq_rounded,
-                  color: cs.onPrimaryContainer,
+                  color: cs.onSurface,
                 ),
               ),
         title: l.appTitle,
@@ -1559,7 +1567,7 @@ class _AppShellState extends State<AppShell>
                         Icon(
                           Icons.library_books_rounded,
                           size: 20,
-                          color: cs.primary,
+                          color: cs.onSurfaceVariant,
                         ),
                         if (extended) ...[
                           const SizedBox(width: 10),
@@ -1715,7 +1723,7 @@ class _AppShellState extends State<AppShell>
         child: Material(
           color: update == null
               ? Colors.transparent
-              : cs.primaryContainer.withValues(alpha: 0.45),
+              : cs.primary.withValues(alpha: Tints.soft),
           borderRadius: BorderRadius.circular(10),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -1848,7 +1856,34 @@ class _AppShellState extends State<AppShell>
     if (page >= 0 && page <= 3) _refreshDataForTab(page);
   }
 
+  // How far a page scrolls to take the pill from full to shrunk.
+  static const _pillScrollTravel = 90.0;
+
+  /// The floating pill follows the finger: it shrinks as a page is dragged
+  /// down and grows as it is dragged back, on whichever tab is showing. When
+  /// the scroll stops partway it finishes to whichever size is nearer.
+  bool _onPageScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical || _currentIndex == 2) return false;
+    final c = _navBarAnimController;
+    if (n is OverscrollNotification) {
+      // Pulling down at the top of a page that has nothing left to scroll.
+      if (n.overscroll < 0) c.forward();
+    } else if (n is ScrollUpdateNotification) {
+      final delta = n.scrollDelta ?? 0;
+      // The bounce past the end of a list isn't a scroll back up.
+      final inside = n.metrics.pixels > n.metrics.minScrollExtent && n.metrics.pixels < n.metrics.maxScrollExtent;
+      if (delta != 0 && inside) c.value = (c.value - delta / _pillScrollTravel).clamp(0.0, 1.0);
+    } else if (n is ScrollEndNotification) {
+      if (c.value > 0 && c.value < 1) c.value >= 0.5 ? c.forward() : c.reverse();
+    }
+    return false;
+  }
+
+  /// Material 3 Expressive floats the tabs over the page as a pill.
+  bool get _floatingNav => expressiveNotifier.value && !einkModeNotifier.value && !_glassNav;
+
   Widget _buildBottomNav(BuildContext context) {
+    NativeTabBar.floatingPill = _floatingNav;
     // Determine the *correct* notifier for the active tab so we can detect
     // both "no listener" and "listener attached to the wrong tab" — the
     // second happens when LibraryProvider.notify() rebuilds AppShell mid-fade
@@ -1865,7 +1900,7 @@ class _AppShellState extends State<AppShell>
         _navBarListener != null &&
         correctNotifier != null &&
         !identical(_activeBarNotifier, correctNotifier);
-    final missingAttachment = isHomeOrLibrary && _navBarListener == null;
+    final missingAttachment = isHomeOrLibrary && _navBarListener == null && !_floatingNav;
 
     if (missingAttachment || wrongAttachment) {
       final scheduledIndex = _currentIndex;
@@ -1905,6 +1940,19 @@ class _AppShellState extends State<AppShell>
     if (_glassNav) {
       _syncGlassNav(lib, podcastsShown, destinations);
       return SizedBox(height: _glassNavHeight);
+    }
+    if (_floatingNav) {
+      return ExpressiveFloatingNav(
+        reveal: _navBarAnimController,
+        selectedIndex: _selectedDest(lib, podcastsShown),
+        destinations: destinations,
+        compact: isPhoneLandscape,
+        onSelected: (dest) => _selectDestination(dest, podcastsShown),
+        onLongPress: (slot) {
+          HapticFeedback.mediumImpact();
+          unawaited(_runNavHold(_tabForSlot(slot, destinations.length)));
+        },
+      );
     }
     return SizeTransition(
       sizeFactor: _forkPlayerTab ? kAlwaysCompleteAnimation : _navBarAnimController, // Fork: ForkBottomLayers slides it
@@ -1964,9 +2012,11 @@ class _AppShellState extends State<AppShell>
   }
 
   void _onNavLongPress(double dx, int destCount) {
-    final width = MediaQuery.sizeOf(context).width;
+    // The tabs sit inside the safe area, clear of a landscape cutout.
+    final inset = MediaQuery.paddingOf(context);
+    final width = MediaQuery.sizeOf(context).width - inset.left - inset.right;
     if (width <= 0 || destCount <= 0) return;
-    final slot = (dx / (width / destCount)).floor().clamp(0, destCount - 1);
+    final slot = ((dx - inset.left) / (width / destCount)).floor().clamp(0, destCount - 1);
     HapticFeedback.mediumImpact();
     unawaited(_runNavHold(_tabForSlot(slot, destCount)));
   }
