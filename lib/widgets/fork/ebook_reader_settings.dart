@@ -5,6 +5,10 @@ bool get _forkReaderSettings => true;
 
 const _bookHighlightKey = 'read_along_highlight';
 
+/// Each reader's read along calm, and one monotonic clock for all of them.
+final _forkCalm = Expando<ReadAlongCalm>();
+final _forkCalmClock = Stopwatch()..start();
+
 /// Keeps a settings preview paragraph short. The first of two keeps its end,
 /// so it leads into the second; the second keeps its start. Either way an
 /// ellipsis marks the side that was cut.
@@ -206,11 +210,39 @@ extension _EbookReaderSettings on EbookReaderViewState {
   Future<void> _forkShowSettingsSheet() async {
     if (_settingsSheetOpen) return;
     _settingsSheetOpen = true;
+    _forkCalmReadAlong(_forkCalmWanted);
     try {
       await _buildSettingsSheet();
     } finally {
       _settingsSheetOpen = false;
+      _forkCalmReadAlong(_forkCalmWanted);
     }
+  }
+
+  /// Whether the read along mark should jump rather than slide: the reader's
+  /// menu or settings is up, or has just gone and is still animating away.
+  bool get _forkCalmWanted => (_forkCalm[this] ??= ReadAlongCalm()).wanted(
+    covered: _showControls || _settingsSheetOpen,
+    now: _forkCalmClock.elapsed,
+  );
+
+  /// The menu was shown or hidden: the mark stops sliding at once, rather
+  /// than on the next read along tick, which may be after the bar moved.
+  /// Other ways the menu closes are caught on that tick, with the same settle.
+  void _forkMenuToggled() => _forkCalmReadAlong(_forkCalmWanted);
+
+  /// A moving read along mark makes the web view redraw every frame, and
+  /// the reader's own animations over it stutter; it jumps from word to word
+  /// meanwhile. Each read along tick also says this (forkNarrationShow), so
+  /// a calm left on while narration is paused lifts with the next tick.
+  void _forkCalmReadAlong(bool on) {
+    final wc = _epubController?.webViewController;
+    if (wc == null) return;
+    unawaited(
+      wc
+          .evaluateJavascript(source: forkNarrationCalmSource(on))
+          .catchError((Object _) => null),
+    );
   }
 
   Future<void> _buildSettingsSheet() async {
