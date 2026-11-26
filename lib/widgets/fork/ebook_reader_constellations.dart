@@ -1,0 +1,215 @@
+part of '../ebook_reader_view.dart';
+
+final _forkConstellations = Expando<ConstellationsSession>();
+final _forkConstellationsTried = Expando<bool>();
+final _forkStoryGuides = StoryGuideStore();
+
+const _forkSpineHref =
+    'var item = book.spine.get(s); return item ? item.href : null;';
+
+const _forkHere = '''
+  var loc = rendition.currentLocation();
+  var start = loc && loc.start;
+  return start ? { cfi: start.cfi, s: start.index } : null;
+''';
+
+extension _ForkConstellations on EbookReaderViewState {
+  bool get _forkConstellationsShown =>
+      _forkConstellations[this]?.shown ?? false;
+
+  /// Called on every relocation; the first one starts the guide watch, so
+  /// the webview exists by the time a guide arrives.
+  void _forkConstellationsRelocated() {
+    if (_forkConstellationsTried[this] != true) _forkConstellationsStart();
+    _forkConstellations[this]?.relocated();
+  }
+
+  void _forkConstellationsStart() {
+    _forkConstellationsTried[this] = true;
+    final api = _readingApi;
+    final ino = widget.ebookFile['ino'];
+    final fileId = ino == null ? '' : '$ino';
+    if (api is! BookOrbitApiService || fileId.isEmpty) return;
+    final session = ConstellationsSession(
+      guides: _forkStoryGuides.watch(api, _forkGuideServerKey(api), fileId),
+      bridgeFor: (guide) => StoryCutBridge.withCall(guide, (body, args) async {
+        final wc = _epubController?.webViewController;
+        if (wc == null) throw StateError('Reader web view is unavailable');
+        final result = await wc.callAsyncJavaScript(
+          functionBody: body,
+          arguments: args,
+        );
+        return result?.value;
+      }),
+    );
+    session.addListener(() {
+      if (mounted) _forkSetState(() {});
+    });
+    _forkConstellations[this] = session;
+  }
+
+  String _forkGuideServerKey(ApiService api) =>
+      '${api.baseUrl}#${context.read<AuthProvider>().userId ?? ''}';
+
+  void _forkConstellationsDispose() {
+    _forkConstellations[this]?.dispose();
+    _forkConstellations[this] = null;
+  }
+
+  Future<void> _forkShowConstellations() async {
+    final session = _forkConstellations[this];
+    final api = _readingApi;
+    if (session == null || session.guide == null || api == null) return;
+    final offline = context.read<LibraryProvider>().isOffline;
+    final savedAt = offline
+        ? await _forkStoryGuides.savedAt(
+            _forkGuideServerKey(api),
+            '${widget.ebookFile['ino']}',
+          )
+        : null;
+    if (!mounted) return;
+    final appTheme = Theme.of(context);
+    final brightness = _readerBrightness(context);
+    final theme = brightness == appTheme.brightness
+        ? appTheme
+        : ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: appTheme.colorScheme.primary,
+              brightness: brightness,
+            ),
+            useMaterial3: appTheme.useMaterial3,
+          );
+    await showConstellationsSheet(
+      context,
+      state: session.state,
+      progress: _progress,
+      offlineSavedAt: savedAt,
+      theme: theme,
+      onAskJump: _forkConstellationsAskJump,
+    );
+  }
+
+  /// Asks over the sheet before a jump, one dialog at a time. On Go the cut
+  /// freezes where the reader is, the back chip shows, and the jump starts.
+  /// While a chip already shows, the dialog and the chip keep its origin.
+  Future<bool> _forkConstellationsAskJump(
+    BuildContext sheetContext,
+    GuideAnchor at,
+  ) async {
+    final session = _forkConstellations[this];
+    if (session == null) return false;
+    return session.askOnce(() async {
+      final guide = session.guide;
+      if (guide == null) return false;
+      final from = session.back ?? await _forkConstellationsHere(session);
+      if (!mounted || !sheetContext.mounted) return false;
+      if (from == null) {
+        _forkConstellationsNotFound();
+        return false;
+      }
+      final copy = constellationsJumpCopy(guide, at, from: from);
+      final go = await confirmJump(
+        sheetContext,
+        title: copy.title,
+        quote: copy.quote,
+        from: copy.from,
+      );
+      if (!go || !mounted) return false;
+      final chained = session.frozen;
+      session.freeze(from);
+      unawaited(_forkConstellationsJump(at, chained: chained));
+      return true;
+    });
+  }
+
+  /// The reader's page from epub.js, else the last relocation's CFI and the
+  /// cut's section.
+  Future<ConstellationsBack?> _forkConstellationsHere(
+    ConstellationsSession session,
+  ) async {
+    var cfi = _currentCfi;
+    int? spineIndex;
+    try {
+      final result = await _epubController?.webViewController
+          ?.callAsyncJavaScript(functionBody: _forkHere);
+      if (result?.value case {'cfi': final String c, 's': final num i}) {
+        cfi = c;
+        spineIndex = i.toInt();
+      }
+    } catch (e) {
+      debugPrint('[Constellations] current location failed: $e');
+    }
+    if (!mounted || cfi == null || cfi.isEmpty) return null;
+    return constellationsReaderOrigin(
+      session,
+      cfi: cfi,
+      spineIndex: spineIndex,
+      progress: _progress,
+    );
+  }
+
+  void _forkConstellationsNotFound() => showOverlayToast(
+    context,
+    AppLocalizations.of(context)!.findInEbookNotFound,
+    icon: Icons.search_off_rounded,
+  );
+
+  /// A quote goes through the reader's find path, which keeps the spot to go
+  /// back to and flashes the passage. A section end shows the start of the
+  /// next section. A jump that lands nowhere drops the back chip it made; a
+  /// [chained] one leaves the first jump's chip in place.
+  Future<void> _forkConstellationsJump(
+    GuideAnchor at, {
+    bool chained = false,
+  }) async {
+    final session = _forkConstellations[this];
+    final index = await session?.spineIndexOf(at.s);
+    if (!mounted) return;
+    Object? href;
+    if (index != null) {
+      try {
+        final result = await _epubController?.webViewController
+            ?.callAsyncJavaScript(
+              functionBody: _forkSpineHref,
+              arguments: {'s': at is GuideSectionEnd ? index + 1 : index},
+            );
+        href = result?.value;
+      } catch (e) {
+        debugPrint('[Constellations] spine lookup failed: $e');
+      }
+    }
+    if (!mounted) return;
+    var jumped = false;
+    if (href is String && href.isNotEmpty) {
+      if (at is GuideQuote) {
+        jumped = await _jumpToFindHit(href, at.q);
+      } else {
+        _userMoved('chapter');
+        await _epubController?.display(cfi: href);
+        jumped = true;
+      }
+    }
+    if (!mounted || jumped) return;
+    if (!chained) _forkConstellations[this]?.release();
+    _forkConstellationsNotFound();
+  }
+
+  /// The back chip over the reader, below the top bar while it shows.
+  Widget _forkConstellationsBackChip() {
+    final session = _forkConstellations[this];
+    if (session == null) return const SizedBox.shrink();
+    return ConstellationsBackLayer(
+      session: session,
+      onBack: _forkConstellationsBack,
+      top: _pinTop || _showControls ? 64 : 0,
+    );
+  }
+
+  void _forkConstellationsBack(String cfi) {
+    _userMoved('history');
+    unawaited(_epubController?.display(cfi: cfi));
+  }
+
+  /// Table of contents navigation leaves the jump behind.
+  void _forkConstellationsRelease() => _forkConstellations[this]?.release();
+}

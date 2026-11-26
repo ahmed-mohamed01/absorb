@@ -1,0 +1,119 @@
+{
+  "format": 1,
+  "textKey": "edge",
+  "fixesRevision": 2,
+  "futureField": { "ignored": true },
+  "sections": [
+    { "s": 1, "title": "One", "chars": 100, "h": "aaaaaaaa" },
+    { "s": 2, "title": null, "chars": 100, "h": "bbbbbbbb" }
+  ],
+  "entities": [
+    {
+      "key": "anna",
+      "name": "Anna",
+      "kind": "character",
+      "names": [
+        { "text": "Anna", "at": { "s": 1, "o": 10, "q": "Anna" } },
+        { "text": "Annie", "at": { "s": 2, "o": 40, "q": "Annie" } }
+      ],
+      "joins": [],
+      "lines": [
+        { "through": { "s": 1, "end": true }, "text": "A girl" },
+        { "through": { "s": 2, "end": true }, "text": "A girl who ran" }
+      ],
+      "fixed": false
+    },
+    {
+      "key": "bert",
+      "name": "Bert",
+      "kind": "character",
+      "names": [{ "text": "Bert", "at": { "s": 2, "o": 5, "q": "Bert" } }],
+      "joins": [
+        {
+          "key": "the-stranger",
+          "name": "the stranger",
+          "names": [
+            {
+              "text": "the stranger",
+              "at": { "s": 1, "o": 30, "q": "the stranger" }
+            }
+          ],
+          "lines": [
+            { "through": { "s": 1, "end": true }, "text": "A man in grey" }
+          ],
+          "at": { "s": 2, "o": 20, "q": "the stranger was Bert" }
+        }
+      ],
+      "lines": [],
+      "fixed": false
+    },
+    {
+      "key": "car",
+      "name": "the car",
+      "kind": "vehicle",
+      "names": [{ "text": "the car", "at": { "s": 1, "o": 50, "q": "the car" } }],
+      "joins": [],
+      "lines": [],
+      "fixed": false
+    },
+    {
+      "key": "dover",
+      "name": "Dover",
+      "kind": "place",
+      "names": [{ "text": "Dover", "at": { "s": 1, "o": 60, "q": "Dover" } }],
+      "joins": [],
+      "lines": [],
+      "fixed": false
+    },
+    {
+      "key": "cid",
+      "name": "Cid",
+      "kind": "character",
+      "names": [{ "text": "Cid", "at": { "s": 2, "o": 60, "q": "Cid" } }],
+      "joins": [],
+      "lines": [],
+      "fixed": false
+    }
+  ],
+  "ties": [
+    {
+      "key": "anna|rides|car",
+      "a": "anna",
+      "type": "rides",
+      "b": "car",
+      "label": "rides in",
+      "at": { "s": 1, "o": 55, "q": "Anna rode the car" },
+      "quotes": [{ "s": 1, "o": 55, "q": "Anna rode the car" }],
+      "count": 1,
+      "fixed": false
+    },
+    {
+      "key": "anna|sibling_of|cid",
+      "a": "anna",
+      "type": "sibling_of",
+      "b": "cid",
+      "label": "sibling of",
+      "at": { "s": 1, "o": 20, "q": "Anna's brother" },
+      "quotes": [
+        { "s": 1, "o": 20, "q": "Anna's brother" },
+        { "s": 2, "o": 70, "q": "Cid and Anna" }
+      ],
+      "count": 2,
+      "fixed": false
+    },
+    {
+      "key": "anna|friend_of|the-stranger",
+      "a": "anna",
+      "type": "friend_of",
+      "b": "the-stranger",
+      "label": "friend of",
+      "at": { "s": 1, "o": 35, "q": "Anna met the stranger" },
+      "quotes": [
+        { "s": 1, "o": 35, "q": "Anna met the stranger" },
+        { "s": 2, "o": 25, "q": "Bert smiled at Anna" }
+      ],
+      "count": 5,
+      "fixed": false
+    }
+  ]
+}

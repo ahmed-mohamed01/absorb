@@ -910,6 +910,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   /// to finish: it rebuilds the reader, which held the turn still for a
   /// tenth of a second or more and made it jump to the end.
   void _forkRelocated(EpubLocation value) {
+    _forkConstellationsRelocated();
     if (_curling) {
       // Turning off the start page drops a jump still waiting for its saved
       // percentage, now, as it would have.

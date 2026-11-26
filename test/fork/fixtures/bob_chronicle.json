@@ -1,0 +1,485 @@
+{
+  "version": 1,
+  "basis": "2026-11-20T19:57:57.818Z",
+  "covers": {"s": 21, "end": true},
+  "entities": {
+    "viv": {
+      "about": [
+        {"through": {"s": 5, "end": true}, "text": "A 24-year-old corporal medic from Mopti Airport who wakes in a new body in the ruined Old Empire city of Harrak, on Nyil. An interface gives her language and magic."},
+        {"through": {"s": 6, "end": true}, "text": "A 24-year-old corporal medic from Mopti Airport who wakes in a new body in the ruined Old Empire city of Harrak, on Nyil. An interface gives her language and magic, and the god Emeric's spark gives her luck."},
+        {"through": {"s": 7, "end": true}, "text": "A 24-year-old corporal medic from Mopti Airport who wakes in a new body in the ruined Old Empire city of Harrak, on Nyil. An interface gives her language and magic, and the god Emeric's spark gives her luck. Bound to the golem Solfis, she is heir to the fallen Harrakan imperial family."}
+      ],
+      "now": [
+        {"through": {"s": 18, "end": true}, "text": "A mercenary witch of Fort Stone, living in the watchroom with her dragon Arthur."}
+      ],
+      "timeline": [
+        {
+          "through": {"s": 4, "end": true},
+          "chapter": "Ch 1",
+          "note": null,
+          "at": {"s": 4, "o": 11213, "q": "Viv"}
+        },
+        {
+          "through": {"s": 5, "end": true},
+          "chapter": "Ch 2",
+          "note": "Wakes naked in the ruined throne room on Nyil. The interface gives her language and magic.",
+          "at": {"s": 5, "o": 10308, "q": "Viviane"}
+        },
+        {
+          "through": {"s": 7, "end": true},
+          "chapter": "Ch 3",
+          "note": "Scouts Harrak for water. Forces the golem Solfis to show her a cistern, then binds with it and becomes heir to the imperial family.",
+          "at": {"s": 7, "o": 13267, "q": "PLEDGES ITSELF TO"}
+        },
+        {
+          "through": {"s": 9, "end": true},
+          "chapter": "Ch 4-5",
+          "note": "Mana poisoning sets in. Solfis teaches her to breathe mana and to hide from necrarchs in black mana.",
+          "at": {"s": 8, "o": 17266, "q": "Your Grace"}
+        },
+        {
+          "through": {"s": 11, "end": true},
+          "chapter": "Ch 6",
+          "note": null,
+          "at": {"s": 11, "end": true}
+        },
+        {
+          "through": {"s": 12, "end": true},
+          "chapter": "Ch 7",
+          "note": "Takes the Black Hedge Witch path on the way to the scout base.",
+          "at": {"s": 12, "end": true}
+        },
+        {
+          "through": {"s": 13, "end": true},
+          "chapter": "Ch 8",
+          "note": "Survives the poisoning with a dragon-blood potion. Gains Endurance +1 and is left with dark veins.",
+          "at": {"s": 13, "o": 112, "q": "Viv"}
+        },
+        {
+          "through": {"s": 16, "end": true},
+          "chapter": "Ch 9-10",
+          "note": "Finds a dragon hatchling and names her Arthur. Reaches rank 5 and learns Yoink.",
+          "at": {"s": 15, "o": 8666, "q": "Arthur"}
+        },
+        {
+          "through": {"s": 18, "end": true},
+          "chapter": "Ch 11",
+          "note": "Talks Cernit into hiring her as Fort Stone's mercenary witch.",
+          "at": {"s": 18, "o": 17723, "q": "Viv’s employ"}
+        },
+        {
+          "through": {"s": 19, "end": true},
+          "chapter": "Ch 12",
+          "note": "Builds Solfis a bone arm from a dragon wing and joins the fort's war planning.",
+          "at": {"s": 19, "end": true}
+        },
+        {
+          "through": {"s": 20, "end": true},
+          "chapter": "Ch 13",
+          "note": "Heals Jor with black mana, then overcasts. Her training is suspended.",
+          "at": {"s": 20, "end": true}
+        },
+        {
+          "through": {"s": 21, "end": true},
+          "chapter": "Ch 14",
+          "note": "Learns to cast a second Yoink straight after the first.",
+          "at": {"s": 21, "o": 2503, "q": "Viv"}
+        }
+      ],
+      "abilities": [
+        {
+          "through": {"s": 13, "end": true},
+          "items": [
+            {
+              "group": "path",
+              "name": "Black Hedge Witch",
+              "detail": null,
+              "since": {"s": 12, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Black cloak",
+              "detail": null,
+              "since": {"s": 9, "end": true}
+            },
+            {
+              "group": "skill",
+              "name": "Mana manipulation",
+              "detail": null,
+              "since": {"s": 9, "end": true}
+            },
+            {
+              "group": "trait",
+              "name": "Endurance",
+              "detail": "+1",
+              "since": {"s": 13, "end": true}
+            },
+            {
+              "group": "trait",
+              "name": "Divine luck",
+              "detail": null,
+              "since": {"s": 6, "end": true}
+            }
+          ]
+        },
+        {
+          "through": {"s": 16, "end": true},
+          "items": [
+            {
+              "group": "path",
+              "name": "Black Hedge Witch",
+              "detail": "rank 5",
+              "since": {"s": 12, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Black cloak",
+              "detail": null,
+              "since": {"s": 9, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Mana bolt",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Nope shield",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Yoink",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "skill",
+              "name": "Mana manipulation",
+              "detail": "Beginner 7",
+              "since": {"s": 9, "end": true}
+            },
+            {
+              "group": "skill",
+              "name": "Intimidation",
+              "detail": "Beginner 6",
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "skill",
+              "name": "Mana sense",
+              "detail": "Beginner 2",
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "skill",
+              "name": "Meditative trance",
+              "detail": "Intermediate",
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "trait",
+              "name": "Endurance",
+              "detail": "+1",
+              "since": {"s": 13, "end": true}
+            },
+            {
+              "group": "trait",
+              "name": "Acuity",
+              "detail": "+1",
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "trait",
+              "name": "Divine luck",
+              "detail": null,
+              "since": {"s": 6, "end": true}
+            },
+            {
+              "group": "gear",
+              "name": "Boots of Easy Gait",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "gear",
+              "name": "Imperial Protector skinsuit",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            }
+          ]
+        },
+        {
+          "through": {"s": 21, "end": true},
+          "items": [
+            {
+              "group": "path",
+              "name": "Black Hedge Witch",
+              "detail": "rank 5",
+              "since": {"s": 12, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Black cloak",
+              "detail": null,
+              "since": {"s": 9, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Mana bolt",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Nope shield",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Yoink",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "spell",
+              "name": "Double cast",
+              "detail": null,
+              "since": {"s": 21, "o": 2503, "q": "Viv"}
+            },
+            {
+              "group": "skill",
+              "name": "Mana manipulation",
+              "detail": "Beginner 7",
+              "since": {"s": 9, "end": true}
+            },
+            {
+              "group": "skill",
+              "name": "Intimidation",
+              "detail": "Beginner 6",
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "skill",
+              "name": "Mana sense",
+              "detail": "Beginner 2",
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "skill",
+              "name": "Meditative trance",
+              "detail": "Intermediate",
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "trait",
+              "name": "Endurance",
+              "detail": "+1",
+              "since": {"s": 13, "end": true}
+            },
+            {
+              "group": "trait",
+              "name": "Acuity",
+              "detail": "+1",
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "trait",
+              "name": "Divine luck",
+              "detail": null,
+              "since": {"s": 6, "end": true}
+            },
+            {
+              "group": "gear",
+              "name": "Boots of Easy Gait",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            },
+            {
+              "group": "gear",
+              "name": "Imperial Protector skinsuit",
+              "detail": null,
+              "since": {"s": 16, "end": true}
+            }
+          ]
+        }
+      ]
+    },
+    "solfis": {
+      "about": [
+        {"through": {"s": 7, "end": true}, "text": "The golem Viv binds with in Harrak. It pledged itself to her."}
+      ],
+      "timeline": [
+        {
+          "through": {"s": 7, "end": true},
+          "chapter": "Ch 3",
+          "note": "Pledges itself to Viv and shows her a cistern.",
+          "at": {"s": 7, "o": 13267, "q": "PLEDGES ITSELF TO"}
+        },
+        {
+          "through": {"s": 9, "end": true},
+          "chapter": "Ch 4-5",
+          "note": "Teaches Viv to breathe mana and to hide from necrarchs in black mana.",
+          "at": {"s": 9, "end": true}
+        },
+        {
+          "through": {"s": 11, "end": true},
+          "chapter": "Ch 6",
+          "note": null,
+          "at": {"s": 11, "end": true}
+        },
+        {
+          "through": {"s": 12, "end": true},
+          "chapter": "Ch 7",
+          "note": null,
+          "at": {"s": 12, "end": true}
+        },
+        {
+          "through": {"s": 13, "end": true},
+          "chapter": "Ch 8",
+          "note": null,
+          "at": {"s": 13, "end": true}
+        },
+        {
+          "through": {"s": 16, "end": true},
+          "chapter": "Ch 9-10",
+          "note": null,
+          "at": {"s": 16, "o": 7562, "q": "Solphis"}
+        },
+        {
+          "through": {"s": 18, "end": true},
+          "chapter": "Ch 11",
+          "note": null,
+          "at": {"s": 18, "o": 380, "q": "Golem"}
+        },
+        {
+          "through": {"s": 19, "end": true},
+          "chapter": "Ch 12",
+          "note": "Viv builds it a bone arm from a dragon wing.",
+          "at": {"s": 19, "end": true}
+        },
+        {
+          "through": {"s": 21, "end": true},
+          "chapter": "Ch 14",
+          "note": "Viv recharges it. It cannot recharge without her.",
+          "at": {"s": 21, "end": true}
+        }
+      ]
+    },
+    "arthur": {
+      "about": [
+        {"through": {"s": 16, "end": true}, "text": "Viv's dragon, found as a hatchling."}
+      ],
+      "timeline": [
+        {
+          "through": {"s": 16, "end": true},
+          "chapter": "Ch 9-10",
+          "note": "Viv finds the hatchling and names her Arthur.",
+          "at": {"s": 15, "o": 8666, "q": "Arthur"}
+        },
+        {
+          "through": {"s": 18, "end": true},
+          "chapter": "Ch 11",
+          "note": null,
+          "at": {"s": 18, "end": true}
+        },
+        {
+          "through": {"s": 19, "end": true},
+          "chapter": "Ch 12",
+          "note": "Moves into the watchroom with Viv.",
+          "at": {"s": 19, "end": true}
+        },
+        {
+          "through": {"s": 20, "end": true},
+          "chapter": "Ch 13",
+          "note": null,
+          "at": {"s": 20, "o": 8808, "q": "the almost pet"}
+        },
+        {
+          "through": {"s": 21, "end": true},
+          "chapter": "Ch 14",
+          "note": null,
+          "at": {"s": 21, "end": true}
+        }
+      ]
+    },
+    "cernit": {
+      "about": [
+        {"through": {"s": 16, "end": true}, "text": "He leads Fort Stone's patrols."}
+      ],
+      "timeline": [
+        {
+          "through": {"s": 16, "end": true},
+          "chapter": "Ch 9-10",
+          "note": null,
+          "at": {"s": 16, "o": 31432, "q": "Lieutenant Cernit"}
+        },
+        {
+          "through": {"s": 18, "end": true},
+          "chapter": "Ch 11",
+          "note": "Hires Viv as Fort Stone's mercenary witch.",
+          "at": {"s": 18, "o": 17723, "q": "Viv’s employ"}
+        },
+        {
+          "through": {"s": 19, "end": true},
+          "chapter": "Ch 12",
+          "note": "The fort starts planning an offensive against the necromancer.",
+          "at": {"s": 19, "end": true}
+        },
+        {
+          "through": {"s": 20, "end": true},
+          "chapter": "Ch 13",
+          "note": null,
+          "at": {"s": 20, "end": true}
+        },
+        {
+          "through": {"s": 21, "end": true},
+          "chapter": "Ch 14",
+          "note": null,
+          "at": {"s": 21, "end": true}
+        }
+      ]
+    },
+    "fort-stone": {
+      "about": [
+        {"through": {"s": 18, "end": true}, "text": "A frontier fort of the multinational corps, held against the undead. Cernit leads its patrols."}
+      ],
+      "timeline": [
+        {
+          "through": {"s": 18, "end": true},
+          "chapter": "Ch 11",
+          "note": "Viv arrives with Cernit's patrol and is taken on as the fort's mercenary witch.",
+          "at": {"s": 18, "o": 17723, "q": "Viv’s employ"}
+        },
+        {
+          "through": {"s": 19, "end": true},
+          "chapter": "Ch 12",
+          "note": "The fort starts planning an offensive against the necromancer.",
+          "at": {"s": 19, "end": true}
+        },
+        {
+          "through": {"s": 20, "end": true},
+          "chapter": "Ch 13",
+          "note": "Its wounded are healed with black mana.",
+          "at": {"s": 20, "end": true}
+        }
+      ]
+    }
+  },
+  "pairs": {
+    "solfis|viv": [
+      {"through": {"s": 7, "end": true}, "text": "The golem pledged itself to her in Chapter 3."},
+      {"through": {"s": 21, "end": true}, "text": "The golem pledged itself to her in Chapter 3 and has guided her training since. Their fates are tied: it cannot recharge without her."}
+    ],
+    "arthur|viv": [
+      {"through": {"s": 16, "end": true}, "text": "She found the dragon hatchling and named her Arthur."},
+      {"through": {"s": 19, "end": true}, "text": "Her dragon. Arthur lives with her in the watchroom."}
+    ]
+  },
+  "joins": {
+    "viviane-saintlys": {"s": 5, "o": 10308, "q": "Viviane"}
+  }
+}
