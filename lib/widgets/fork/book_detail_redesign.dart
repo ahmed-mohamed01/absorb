@@ -72,6 +72,7 @@ class _ForkDetailUi {
 }
 
 final _forkDetailUi = Expando<_ForkDetailUi>();
+final _forkStoryRecaps = StoryRecapStore();
 
 IconData _forkReadStatusIcon(String s) => switch (s) {
       'want_to_read' => Icons.bookmark_add_outlined,
@@ -126,6 +127,49 @@ class _ForkSheetOption<T> {
 
 extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
   _ForkDetailUi get _ui => _forkDetailUi[this] ??= _ForkDetailUi();
+
+  /// The Story so far card, for a BookOrbit EPUB the reader is part way
+  /// through. The saved CFI decides whether the stored answer still fits.
+  List<Widget>? _forkStorySoFar(
+    AuthProvider auth,
+    LibraryProvider lib,
+    dynamic ebookFile,
+  ) {
+    final api = auth.apiService;
+    if (!auth.isBookOrbit ||
+        api is! BookOrbitApiService ||
+        ebookFile is! Map<String, dynamic>)
+      return null;
+    if (ebookExtFromFile(ebookFile) != '.epub') return null;
+    final ino = ebookFile['ino'];
+    final fileId = ino == null ? '' : '$ino';
+    final progress = lib.getEbookProgress(widget.itemId);
+    final cfi = lib.getProgressData(widget.itemId)?['ebookLocation'];
+    if (fileId.isEmpty ||
+        progress <= 0 ||
+        progress >= 1 ||
+        cfi is! String ||
+        cfi.isEmpty)
+      return null;
+    final offline = lib.isOffline;
+    final serverKey = '${api.baseUrl}#${auth.userId ?? ''}';
+    return [
+      const SizedBox(height: 16),
+      StorySoFarCard(
+        key: ValueKey((serverKey, fileId)),
+        cfi: cfi,
+        offline: offline,
+        watch: (position, {bool full = false}) => _forkStoryRecaps.watch(
+          api,
+          serverKey,
+          fileId,
+          position,
+          offline: offline,
+          full: full,
+        ),
+      ),
+    ];
+  }
 
   /// `_loadSimilar` has its answer, found or not, so an empty tab can say so
   /// instead of waiting.
@@ -445,6 +489,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
         const SizedBox(height: 8),
         _personalNoteBlock(cs, tt, auth),
       ],
+      ...?_forkStorySoFar(auth, lib, ebookFile),
       if (bookOrbitOnline || (!lib.isOffline && !isEbookOnly)) ...[
         const SizedBox(height: 16),
         _listeningStatsBlock(context, cs, tt, accent, title),

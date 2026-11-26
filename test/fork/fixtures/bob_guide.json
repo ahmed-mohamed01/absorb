@@ -1,0 +1,345 @@
+{
+  "format": 1,
+  "textKey": "3bce9845299756c524bf3ec16ff6911840efd2918bd86d038d5db4bda1cf5980",
+  "pipeline": "x1.te1.na2.me2.re2.ti2.li1.pr4.su1.as2",
+  "builtAt": "2026-11-20T19:57:57.818Z",
+  "language": "en",
+  "models": {"fast": "openai/gpt-oss-120b-Ultra", "careful": "openai/gpt-oss-120b-Ultra"},
+  "coverage": 1,
+  "fixesRevision": 0,
+  "sections": [
+    {"s": 4, "title": null, "chars": 12179, "h": "d3e79026"},
+    {"s": 5, "title": "Chapter 2: Up a Creek, no Paddle.", "chars": 33269, "h": "e22baf06"},
+    {"s": 6, "title": "Chapter 3: Harrak.", "chars": 29192, "h": "f60b8212"},
+    {"s": 7, "title": null, "chars": 18464, "h": "3b75354c"},
+    {"s": 8, "title": "Chapter 4: The Tools of Success", "chars": 21930, "h": "18299ef7"},
+    {"s": 9, "title": "Chapter 5: The Way to Salvation", "chars": 19758, "h": "4a74572d"},
+    {"s": 11, "title": null, "chars": 21000, "h": "8dcd695b"},
+    {"s": 12, "title": "Chapter 7: Toil and Trouble", "chars": 21529, "h": "0264fd22"},
+    {"s": 13, "title": "Chapter 8: Cassia’s last gift", "chars": 17596, "h": "0aa05a2d"},
+    {"s": 15, "title": "Chapter 9: On the Road Again.", "chars": 18516, "h": "c2ffe240"},
+    {"s": 16, "title": "Chapter 10: The Deadlands", "chars": 38694, "h": "9bbf779f"},
+    {"s": 17, "title": null, "chars": 10792, "h": "6d9cee78"},
+    {"s": 18, "title": null, "chars": 17794, "h": "460753ae"},
+    {"s": 19, "title": "Chapter 12: Duly Employed", "chars": 23650, "h": "428e7b3d"},
+    {"s": 20, "title": "Chapter 13: The Cleansing", "chars": 21241, "h": "df8a2e78"},
+    {"s": 21, "title": "Chapter 14: The Other Mind", "chars": 14902, "h": "d5ce41be"},
+    {"s": 22, "title": "Chapter 15: Hangover", "chars": 19119, "h": "33590e1b"},
+    {"s": 23, "title": null, "chars": 16237, "h": "8a8fc5c8"},
+    {"s": 24, "title": "Chapter 16: Ah, Fuck.", "chars": 22503, "h": "20e2b050"},
+    {"s": 25, "title": "Chapter 17: Like Rats", "chars": 16900, "h": "4393fc3e"},
+    {"s": 26, "title": "Chapter 18: The Bringer of Death", "chars": 5974, "h": "34e4604a"},
+    {"s": 27, "title": null, "chars": 23480, "h": "dcd71ff1"},
+    {"s": 28, "title": "Chapter 19: The Nerve of War", "chars": 32621, "h": "a17c7a8c"},
+    {"s": 29, "title": "Chapter 20: Kazar", "chars": 20185, "h": "dc1faac7"},
+    {"s": 30, "title": "Chapter 21: Down", "chars": 11480, "h": "1b4b9685"},
+    {"s": 31, "title": null, "chars": 3987, "h": "63ef4efa"},
+    {"s": 32, "title": "Chapter 22: The Local Flavor", "chars": 24190, "h": "1594a890"},
+    {"s": 33, "title": "Chapter 23: Shield", "chars": 24702, "h": "9d574555"},
+    {"s": 34, "title": "Chapter 24: Errands", "chars": 25325, "h": "47f1cfb6"}
+  ],
+  "entities": [
+    {
+      "key": "viv",
+      "name": "Viv",
+      "kind": "character",
+      "names": [
+        {"text": "Viv", "at": {"s": 4, "o": 11213, "q": "Viv"}},
+        {"text": "Viviane", "at": {"s": 5, "o": 10308, "q": "Viviane"}},
+        {"text": "Bob", "at": {"s": 7, "o": 13177, "q": "Bob"}},
+        {"text": "PRINCESS BOB", "at": {"s": 7, "o": 13243, "q": "PRINCESS BOB"}},
+        {"text": "BEEB", "at": {"s": 7, "o": 12528, "q": "BEEB"}},
+        {"text": "Your Grace", "at": {"s": 8, "o": 17266, "q": "Your Grace"}},
+        {"text": "Beebiane", "at": {"s": 8, "o": 17645, "q": "Beebiane"}},
+        {"text": "Viviane the Dread Gardener", "at": {"s": 16, "o": 10346, "q": "Viviane the Dread Gardener"}}
+      ],
+      "joins": [
+        {
+          "key": "viviane-saintlys",
+          "name": "Viviane Saint-Lys",
+          "names": [
+            {"text": "Viviane Saint-Lys", "at": {"s": 5, "o": 4580, "q": "Viviane Saint-Lys"}},
+            {"text": "Viv", "at": {"s": 21, "o": 2503, "q": "Viv"}}
+          ],
+          "lines": [
+            {"through": {"s": 5, "end": true}, "text": "24‑year‑old corporal medic at Mopti Airport"}
+          ],
+          "profiles": [],
+          "at": {"s": 13, "o": 112, "q": "Viv"}
+        },
+        {
+          "key": "viviane",
+          "name": "Viviane",
+          "names": [
+            {"text": "Viviane", "at": {"s": 13, "o": 3256, "q": "Viviane"}},
+            {"text": "Viv", "at": {"s": 13, "o": 112, "q": "Viv"}},
+            {"text": "Your Grace", "at": {"s": 13, "o": 1159, "q": "Your Grace"}},
+            {"text": "Bibiane", "at": {"s": 17, "o": 10424, "q": "Bibiane"}},
+            {"text": "Bveebveeahn", "at": {"s": 17, "o": 10506, "q": "Bveebveeahn"}}
+          ],
+          "lines": [],
+          "profiles": [],
+          "at": {"s": 13, "o": 112, "q": "Viv"}
+        }
+      ],
+      "lines": [
+        {"through": {"s": 16, "end": true}, "text": "24‑year‑old corporal medic, young mage witch explorer, scavenger survivor, trainer of dragonette"},
+        {"through": {"s": 18, "end": true}, "text": "24‑year‑old noble woman, Your Grace, medic corporal, mage explorer, dragonette trainer"},
+        {"through": {"s": 19, "end": true}, "text": "24‑year‑old noble woman, Your Grace, medic, watchtower-soldier, magic-student, dragonette trainer, Solfis’s assistant"},
+        {"through": {"s": 21, "end": true}, "text": "Teen female mage‑soldier, protagonist, black‑mana student, assists Solfis, seeks water"}
+      ],
+      "profiles": [
+        {"through": {"s": 21, "end": true}, "text": "Viviane Saint‑Lys, 24, former corporal medic and heir, now a mercenary witch of Fort Stone living with her dragon Arthur, continues to charge Solfis’s bone‑armed golem and aid the fort’s offensive."}
+      ],
+      "fixed": false
+    },
+    {
+      "key": "solfis",
+      "name": "Solfis",
+      "kind": "character",
+      "names": [
+        {"text": "Solfis", "at": {"s": 7, "o": 13410, "q": "Solfis"}},
+        {"text": "HX-013 Experimental Strike Golem", "at": {"s": 7, "o": 13363, "q": "HX-013 Experimental Strike Golem"}},
+        {"text": "Solphis", "at": {"s": 16, "o": 7562, "q": "Solphis"}},
+        {"text": "Your Grace", "at": {"s": 16, "o": 26237, "q": "Your Grace"}},
+        {"text": "Golem", "at": {"s": 18, "o": 380, "q": "Golem"}}
+      ],
+      "joins": [],
+      "lines": [
+        {"through": {"s": 18, "end": true}, "text": "Ancient war golem, guide, dragon‑bone supplier, magical trainer, central unit, Viv's advisor"},
+        {"through": {"s": 19, "end": true}, "text": "Ancient war golem, core unit, guide, dragon‑bone supplier, magical trainer, Viv’s advisor"},
+        {"through": {"s": 20, "end": true}, "text": "Ancient war golem, Viv’s advisor, black‑mana specialist, guide"},
+        {"through": {"s": 21, "end": true}, "text": "Ancient war golem, Viv's companion and advisor, black‑mana specialist, completed core enchantments"}
+      ],
+      "profiles": [
+        {"through": {"s": 19, "end": true}, "text": "Solfis, the HX‑013 Experimental Strike Golem core, now equipped with a makeshift bone arm harvested from a dragon wing, which doubles its size and raises its energy consumption, requiring a charge every few hours."}
+      ],
+      "fixed": false
+    },
+    {
+      "key": "arthur",
+      "name": "Arthur",
+      "kind": "character",
+      "names": [
+        {"text": "Arthur", "at": {"s": 15, "o": 8666, "q": "Arthur"}}
+      ],
+      "joins": [],
+      "lines": [
+        {"through": {"s": 17, "end": true}, "text": "Baby dragonette pet, trained companion raised by Viv, carried by narrator"},
+        {"through": {"s": 18, "end": true}, "text": "Baby dragonette, Viv's trained companion, eats jerky, carried by narrator"},
+        {"through": {"s": 19, "end": true}, "text": "Baby dragonette, Viv’s companion, kept in her room, observed by Solfis"},
+        {"through": {"s": 21, "end": true}, "text": "Tiny dragonette, Viv's companion, kept in her room, squawks, fed by Viv"}
+      ],
+      "profiles": [
+        {"through": {"s": 20, "end": true}, "text": "Arthur is Viv’s small female baby dragon, rescued and gradually tamed; she obeys basic commands and now feeds from Viv’s hand."}
+      ],
+      "fixed": false
+    },
+    {
+      "key": "cernit",
+      "name": "Cernit",
+      "kind": "character",
+      "names": [
+        {"text": "Cernit", "at": {"s": 16, "o": 31443, "q": "Cernit"}},
+        {"text": "Lieutenant Cernit", "at": {"s": 16, "o": 31432, "q": "Lieutenant Cernit"}}
+      ],
+      "joins": [],
+      "lines": [
+        {"through": {"s": 16, "end": true}, "text": "Lieutenant leading fort patrol"},
+        {"through": {"s": 18, "end": true}, "text": "Lieutenant, officer of multinational corps, leads fort patrol, negotiates payments"},
+        {"through": {"s": 19, "end": true}, "text": "Lieutenant, multinational corps, leads fort patrol, negotiates payments, magic-sword wielder, dormitory commander"},
+        {"through": {"s": 21, "end": true}, "text": "Multinational corps lieutenant, fort patrol leader, magic‑sword wielder, escorts Viv, fights undead"}
+      ],
+      "profiles": [
+        {"through": {"s": 21, "end": true}, "text": "Lieutenant Cernit, human officer of Fort Stone, negotiates Viv’s terms, provides food, quarters and magical items, and maps undead lairs for raids."}
+      ],
+      "fixed": false
+    },
+    {
+      "key": "benetti",
+      "name": "Benetti",
+      "kind": "character",
+      "names": [
+        {"text": "Benetti", "at": {"s": 16, "o": 32803, "q": "Benetti"}}
+      ],
+      "joins": [],
+      "lines": [
+        {"through": {"s": 18, "end": true}, "text": "Disgraced nobleman, mustachioed translator, struggles with conversation"},
+        {"through": {"s": 19, "end": true}, "text": "Disgraced nobleman, mustachioed translator, struggles conversing, magic-sword soldier, Cernit’s companion"},
+        {"through": {"s": 20, "end": true}, "text": "Disgraced nobleman, mustachioed translator, magic-sword soldier, Cernit’s companion, knight, Viv’s aide"},
+        {"through": {"s": 21, "end": true}, "text": "Disgraced nobleman, mustachioed translator, magic‑sword soldier, Cernit’s companion, knight, sarcastic"}
+      ],
+      "profiles": [
+        {"through": {"s": 16, "end": true}, "text": "Benetti is a disgraced noble serving with Cernit’s patrol, fluent in Old Imperial and providing commentary on Viv’s strange equipment and magic."}
+      ],
+      "fixed": false
+    },
+    {
+      "key": "jor",
+      "name": "Jor",
+      "kind": "character",
+      "names": [
+        {"text": "Jor", "at": {"s": 16, "o": 32846, "q": "Jor"}}
+      ],
+      "joins": [],
+      "lines": [
+        {"through": {"s": 18, "end": true}, "text": "Rider, member of the three, stoic man carrying heavy Solfis"},
+        {"through": {"s": 19, "end": true}, "text": "Rider, stoic, carries Solfis, gave Viv washbasin, Cernit’s companion"},
+        {"through": {"s": 20, "end": true}, "text": "Wounded rider, carries Solfis, Cernit’s companion, assists Viv with blade attacks"},
+        {"through": {"s": 21, "end": true}, "text": "Rider of the three, carries Solfis, Cernit’s companion, handles massive axe, quiet"}
+      ],
+      "profiles": [
+        {"through": {"s": 20, "end": true}, "text": "Jor is a silent rider in Cernit’s patrol who was wounded by an undead creature, leaving black‑mana‑tainted injuries."}
+      ],
+      "fixed": false
+    },
+    {
+      "key": "mouq",
+      "name": "Mouq",
+      "kind": "character",
+      "names": [
+        {"text": "Mouq", "at": {"s": 5, "o": 10342, "q": "Mouq"}}
+      ],
+      "joins": [],
+      "lines": [
+        {"through": {"s": 6, "end": true}, "text": "Unit member, upset by tragedy, mentioned seeing her intestine"},
+        {"through": {"s": 7, "end": true}, "text": "Viv's friend, unit member, upset by tragedy, saw her intestine"},
+        {"through": {"s": 11, "end": true}, "text": "Viv's friend, authority figure able to order people, unit member, saw intestine"},
+        {"through": {"s": 17, "end": true}, "text": "Viv's friend, authority figure, unit member, channels mystical combat power"}
+      ],
+      "profiles": [
+        {"through": {"s": 17, "end": true}, "text": "Mouq is the diagnostic interface Viv can channel to assess groups, used here to inspect a band of drunken soldiers."}
+      ],
+      "fixed": false
+    },
+    {
+      "key": "emeric",
+      "name": "Emeric",
+      "kind": "character",
+      "names": [
+        {"text": "Emeric", "at": {"s": 4, "o": 3373, "q": "Emeric"}}
+      ],
+      "joins": [],
+      "lines": [
+        {"through": {"s": 6, "end": true}, "text": "Disembodied soul, King of the Gods, seeking female host, grants spark"},
+        {"through": {"s": 21, "end": true}, "text": "Disembodied soul, King of Gods/Luck, seeks female host, grants spark, warns replacement"}
+      ],
+      "profiles": [
+        {"through": {"s": 21, "end": true}, "text": "Emeric, the King of the Gods and Luck deity, inhabits the body of a French special‑forces woman in Mali."}
+      ],
+      "fixed": false
+    },
+    {
+      "key": "fort-stone",
+      "name": "Fort Stone",
+      "kind": "place",
+      "names": [
+        {"text": "Fort Stone", "at": {"s": 16, "o": 31621, "q": "Fort Stone"}}
+      ],
+      "joins": [],
+      "lines": [],
+      "profiles": [],
+      "fixed": false
+    },
+    {
+      "key": "mali",
+      "name": "Mali",
+      "kind": "place",
+      "names": [
+        {"text": "Mali", "at": {"s": 4, "o": 10760, "q": "Mali"}}
+      ],
+      "joins": [],
+      "lines": [],
+      "profiles": [],
+      "fixed": false
+    }
+  ],
+  "ties": [
+    {
+      "key": "solfis|bonded_to|viv",
+      "a": "solfis",
+      "type": "bonded_to",
+      "b": "viv",
+      "label": "bonded to",
+      "at": {"s": 7, "o": 13267, "q": "PLEDGES ITSELF TO"},
+      "quotes": [
+        {"s": 7, "o": 13267, "q": "PLEDGES ITSELF TO"},
+        {"s": 13, "o": 254, "q": "sat on top of Solfis"},
+        {"s": 18, "o": 14859, "q": "fates were tied"}
+      ],
+      "count": 4,
+      "fixed": false
+    },
+    {
+      "key": "solfis|teaches|viv",
+      "a": "solfis",
+      "type": "teaches",
+      "b": "viv",
+      "label": "teaches",
+      "at": {"s": 16, "o": 7372, "q": "teach her more later"},
+      "quotes": [
+        {"s": 16, "o": 7372, "q": "teach her more later"}
+      ],
+      "count": 1,
+      "fixed": false
+    },
+    {
+      "key": "viv|works_for|cernit",
+      "a": "viv",
+      "type": "works_for",
+      "b": "cernit",
+      "label": "works for",
+      "at": {"s": 18, "o": 17723, "q": "Viv’s employ"},
+      "quotes": [
+        {"s": 18, "o": 17723, "q": "Viv’s employ"},
+        {"s": 29, "o": 14787, "q": "The one who hired me"}
+      ],
+      "count": 2,
+      "fixed": false
+    },
+    {
+      "key": "viv|owns|arthur",
+      "a": "viv",
+      "type": "owns",
+      "b": "arthur",
+      "label": "owns",
+      "at": {"s": 20, "o": 8808, "q": "the almost pet"},
+      "quotes": [
+        {"s": 20, "o": 8808, "q": "the almost pet"}
+      ],
+      "count": 1,
+      "fixed": false
+    },
+    {
+      "key": "arthur|bonded_to|viv",
+      "a": "arthur",
+      "type": "bonded_to",
+      "b": "viv",
+      "label": "bonded to",
+      "at": {"s": 25, "o": 6973, "q": "Arthur placing her"},
+      "quotes": [
+        {"s": 25, "o": 6973, "q": "Arthur placing her"}
+      ],
+      "count": 1,
+      "fixed": false
+    }
+  ],
+  "summaries": [
+    {"through": {"s": 4, "end": true}, "text": "After Emeric, the King of Gods, is thrown from the Apex Palace by his war‑goddess sister Maranor, he flees through a portal created by Maradoc."},
+    {"through": {"s": 5, "end": true}, "text": "Viviane Saint‑Lys awakens naked in the ruined throne room of the ancient empire on Nyil, where a magical interface greets her, gives her language, magic aptitude and a protective jumpsuit taken from a dead guard."},
+    {"through": {"s": 6, "end": true}, "text": "Viv awakens at dawn, decides she must find water, boots and food, and begins scouting the ruined city, checking her new stats and magical aptitude."},
+    {"through": {"s": 7, "end": true}, "text": "Viv forces the experimental war golem to reveal the location of a water cistern, fills her flasks and drinks, ending her dehydration."},
+    {"through": {"s": 8, "end": true}, "text": "I woke with mana poisoning, returned to the base, and Solfis warned me that the city’s black mana would kill me within days, ordering me to gather supplies."},
+    {"through": {"s": 9, "end": true}, "text": "I, Viv, returned to camp where the golem Solfis explained my mana poisoning and began teaching me basic breathing and conduit awareness."},
+    {"through": {"s": 11, "end": true}, "text": "I continued my training with Solfis, consolidating basic skills into advanced ones and reaching Meditative Trance Intermediate, allowing me to meditate while moving the mana‑charging hose despite frequent fatigue."},
+    {"through": {"s": 12, "end": true}, "text": "I, Viviane, continue toward the Imperial Scout Corps training base called the “ballsack,” still exhausted, poisoned and in pain as Solfis guides me."},
+    {"through": {"s": 13, "end": true}, "text": "Viviane, still suffering from mana poisoning, drinks the dragon‑blood potion, which restores her strength and lets her race to a healing spring at the mountain’s base."},
+    {"through": {"s": 15, "end": true}, "text": "Viviane explores the cavern settlement, discovers a massive dragon skeleton with broken eggs, and confronts a thief while a tiny white dragon hatchling, later named Arthur, scurries from her tent."},
+    {"through": {"s": 16, "end": true}, "text": "I crossed the dead plains, battling revenants and learning a black‑mana‑draining spell that siphons mana from the undead and kills them."},
+    {"through": {"s": 17, "end": true}, "text": "I, Viv, rode with the three armored knights to the fort, noting their black‑mana‑shielded armor and the horses’ magical stamina."},
+    {"through": {"s": 18, "end": true}, "text": "Viv meets officer Cernit, Benetti, Jor, and summons golem Solfis, who translates the local Barrae dialect and reveals they are on the western side of the island Param, near the large nation Baran."},
+    {"through": {"s": 19, "end": true}, "text": "I moved into a watchtower room, set up a den for Arthur, arranged a study with Solfis’s core, and, guided by Solfis, built and powered dragon‑bone arm for the golem, began calibrating it."},
+    {"through": {"s": 20, "end": true}, "text": "I rode with knights into the ruined town, blasting revenants, gut‑spillers and fast crawlers with my mana while Jor and the cavalry kept the undead at bay."},
+    {"through": {"s": 21, "end": true}, "text": "After Cernit praises the witch’s unexpected help, Viv finishes charging Solfis’s power core, feeds Arthur, and joins Cernit, Benetti and Jor for a second raid northward."}
+  ]
+}

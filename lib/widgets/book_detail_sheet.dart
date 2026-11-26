@@ -82,6 +82,7 @@ import 'fork/tinted_sheet.dart';
 import 'fork/menu_list.dart'; // Fork
 import '../services/fork/cover_frame.dart';
 import 'fork/editions_card.dart';
+import 'fork/story_so_far_card.dart'; // Fork
 import 'ebook_router.dart';
 import '../utils/duration_format.dart';
 import '../utils/url_file_download.dart';

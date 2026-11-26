@@ -79,9 +79,11 @@ import 'fork/word_reading_mode.dart';
 import 'fork/read_along_style_picker.dart'; // Fork
 import 'fork/menu_list.dart'; // Fork
 import 'fork/page_pictures.dart'; // Fork
+import 'fork/constellations.dart'; // Fork
 
 part 'fork/ebook_reader_settings.dart';
 part 'fork/ebook_reader_turns.dart'; // Fork
+part 'fork/ebook_reader_constellations.dart'; // Fork
 
 typedef _ReaderAction = ({
   IconData icon,
@@ -1505,6 +1507,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         'notes' => Icons.sticky_note_2_outlined,
         'autoscroll' => Icons.swap_vert_rounded,
         'chapters' => Icons.list_rounded,
+        'constellations' => kConstellationsIcon, // Fork
         _ => Icons.text_fields_rounded,
       };
 
@@ -1514,6 +1517,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         'notes' => l.readerBarNotes,
         'autoscroll' => l.readerAutoScroll,
         'chapters' => l.chapters,
+        'constellations' => kConstellationsTitle, // Fork
         _ => l.readerSettings,
       };
 
@@ -1521,6 +1525,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     switch (id) {
       case 'chapters':
         _showChapterList();
+      case 'constellations': _forkShowConstellations(); // Fork
       case 'bookmark':
         _toggleBookmark();
       case 'readalong':
@@ -1740,6 +1745,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     _curlShotTimer?.cancel();
     _controlsHideTimer?.cancel();
     _forkFreePictures(); // Fork
+    _forkConstellationsDispose(); // Fork
     // Restore system UI when leaving
     _setFullscreen(false);
     super.dispose();
@@ -3081,6 +3087,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   void _navigateToChapter(String href) {
+    _forkConstellationsRelease(); // Fork
     _userMoved('chapter');
     final escaped = href.replaceAll("'", "\\'");
     _epubController?.webViewController?.evaluateJavascript(
@@ -8768,6 +8775,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                             children: [
                               for (final id in const ['bookmark', 'readalong', 'notes', 'autoscroll', 'settings', 'chapters'])
                                 if (_barButtonShown(id)) Expanded(child: _barButton(id, fg, accent)),
+                              if (_forkConstellationsShown) Expanded(child: _barButton('constellations', fg, accent)), // Fork
                             ],
                           ),
                         ],
@@ -8785,6 +8793,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                 child: Center(child: _readAlongPrepCard(bg, fg, accent)),
               ),
             ),
+          _forkConstellationsBackChip(), // Fork
 
           // Selection toolbar - appears when text is selected. It spans the
           // screen so ten colors get room to be a decent size.

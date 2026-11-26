@@ -56,6 +56,7 @@ part 'fork/bookorbit_position_sync.dart';
 part 'fork/bookorbit_watchlist.dart';
 part 'fork/bookorbit_perf.dart';
 part 'fork/bookorbit_timing_index.dart';
+part 'fork/bookorbit_story_guide.dart'; // Fork
 part 'fork/bookorbit_library_picker.dart';
 part 'fork/bookorbit_open_routes.dart';
 part 'fork/bookorbit_history.dart';
