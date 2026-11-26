@@ -11,7 +11,7 @@ typedef TimingIndexSource = ({
   String fileId,
   String version,
   String ebookFileId,
-  List<({int id, double duration})> files,
+  TimingIndexAudio files,
   bool serverSyncs,
 });
 
@@ -53,7 +53,7 @@ extension ForkTimingIndexApi on BookOrbitApiService {
         debugPrint('[TimingIndex] $bookId: file $fileId is not the index BookOrbit uses (${state.indexFileId})');
         return null;
       }
-      final files = <({int id, double duration})>[];
+      final TimingIndexAudio files = [];
       for (final f in (media['audioFiles'] as List? ?? const []).whereType<Map>()) {
         final fid = int.tryParse('${f['ino']}');
         final d = (f['duration'] as num?)?.toDouble() ?? 0;
@@ -63,7 +63,12 @@ extension ForkTimingIndexApi on BookOrbitApiService {
       if (files.isEmpty) return null;
       return (
         fileId: fileId,
-        version: '$fileId:${ti?['version'] ?? ''}|$ebookFileId|${files.map((f) => '${f.id}:${f.duration}').join(',')}',
+        version: timingIndexVersion(
+          indexFileId: fileId,
+          indexVersion: '${ti?['version'] ?? ''}',
+          ebookFileId: ebookFileId,
+          files: files,
+        ),
         ebookFileId: ebookFileId,
         files: files,
         // As the position sync sheet reads it: edition sync on for the

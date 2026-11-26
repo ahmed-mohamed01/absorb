@@ -7,6 +7,10 @@
 // a book with no read-aloud. Pure Dart with no imports, so every state can
 // be pinned by a unit test. See FORK_NOTES.md.
 
+// The stale download check this model reports, re-exported for BookOrbit's
+// timing index API (a part of api_service.dart, which imports this file).
+export 'timing_index_download.dart';
+
 // ─── Server enums ───────────────────────────────────────────
 // Shared with the wire models in bookorbit_position_sync.dart, which parse
 // them from the server's strings.
@@ -207,6 +211,14 @@ abstract final class PositionSyncCopy {
   static const indexViaWhisper = 'Synced via Whisper';
   static const indexCantIndex = "Couldn't index";
   static const indexOutOfDate = 'Out of date';
+  static const indexDownloadStale = 'Download out of date';
+  static const indexDetailDownloadStale =
+      "This book's download is an older recording than the server's audio, so read along, syncing through the "
+      'timing index and creating a read-aloud are off on this phone. Download the book again to fix it.';
+  static const audioTextMismatch = 'Audio/text mismatch';
+  static const slotAudioTextMismatch =
+      "This book's download is an older recording than the server's audio. Download the book again to create a "
+      'read-aloud.';
   static const indexQueued = 'Queued';
   static const indexNotIndexed = 'Not indexed yet';
   static String indexQueuedAt(int position) => 'Queued #$position';
@@ -500,6 +512,11 @@ class SyncChainIndex {
 
   /// Why the switch is off, when the server said.
   final EditionSyncOffReason? offReason;
+
+  /// The book's download on this phone is another recording than the index
+  /// was made for: the index can't be followed, so sync shows off and locked,
+  /// and no read-aloud is offered.
+  final bool staleDownload;
   const SyncChainIndex({
     this.status = EditionSyncIndexStatus.none,
     this.on = false,
@@ -514,9 +531,13 @@ class SyncChainIndex {
     this.when,
     this.acting = false,
     this.offReason,
+    this.staleDownload = false,
   });
 
   bool get running => on && status == EditionSyncIndexStatus.running;
+
+  /// Sync shown on: switched on, and the download fits the index.
+  bool get syncOn => on && !staleDownload;
 }
 
 /// Upstream's per-book read-aloud sync between the read-aloud EPUB, the
@@ -1095,6 +1116,14 @@ EditionSyncStatus editionSyncStatus(SyncChainIndex i) {
     detail: PositionSyncCopy.indexDetailWhisper,
     actions: _present([retry()]),
   );
+  if (i.staleDownload) {
+    return const EditionSyncStatus(
+      ConnectorState.indexStale,
+      ChainTone.warning,
+      PositionSyncCopy.indexDownloadStale,
+      detail: PositionSyncCopy.indexDetailDownloadStale,
+    );
+  }
   if (!i.on) {
     final why = i.offReason;
     return EditionSyncStatus(
@@ -1226,12 +1255,16 @@ class EditionSyncCard {
 
   /// The switch is upstream's read-aloud sync rather than the index's.
   final bool readAlong;
+
+  /// The switch can't be flipped: the book's download doesn't fit the index.
+  final bool locked;
   const EditionSyncCard({
     required this.on,
     required this.status,
     this.acting = false,
     this.progress,
     this.readAlong = false,
+    this.locked = false,
   });
 
   /// How the editions are kept together, beside the footer's heading.
@@ -1242,7 +1275,8 @@ class EditionSyncCard {
       : PositionSyncCopy.qualifierViaTimings;
 
   factory EditionSyncCard.index(SyncChainIndex i) => EditionSyncCard(
-    on: i.on,
+    on: i.syncOn,
+    locked: i.staleDownload,
     acting: i.acting,
     status: editionSyncStatus(i),
     progress: i.running ? i.progress : null,
@@ -1269,7 +1303,7 @@ List<ChainAction> _present(List<ChainAction?> actions) => [for (final a in actio
 /// the book's edition sync.
 ChainConnectorRow _indexConnector(SyncChainIndex i) {
   final status = editionSyncStatus(i);
-  final off = !i.on;
+  final off = !i.on && !i.staleDownload;
   return _connectorRow(
     SyncEdition.ebook,
     SyncEdition.audiobook,
@@ -1283,8 +1317,8 @@ ChainConnectorRow _indexConnector(SyncChainIndex i) {
         : null,
           explainer: PositionSyncCopy.explainTimings,
     toggle: ChainSwitch(
-      on: i.on,
-      disabled: i.acting,
+      on: i.syncOn,
+      disabled: i.acting || i.staleDownload,
       onAction: ChainActionId.enableIndexSync,
       offAction: ChainActionId.disableIndexSync,
     ),
@@ -1582,6 +1616,9 @@ ChainReadAloudSlotRow? _readAloudSlot(SyncChainSnapshot s) {
   final job = slot.job;
   if (job != null) return _jobSlot(slot, job);
   final entry = slot.entry;
+  if (entry is ReadAloudEntryAvailable && s.index?.staleDownload == true) {
+    return _slotRow(slot, variant: ReadAloudSlotVariant.unavailable, note: PositionSyncCopy.slotAudioTextMismatch);
+  }
   if (entry is ReadAloudEntryAvailable) {
     final viaIndex = _readsAlongViaIndex(s);
     return _slotRow(slot,
@@ -1654,7 +1691,7 @@ int? _headerPriority(SyncChainSnapshot s) {
 }
 
 int countInSync(SyncChainSnapshot s) {
-  final pair = usesTimingIndex(s) && s.index!.on && s.index!.status == EditionSyncIndexStatus.ready;
+  final pair = usesTimingIndex(s) && s.index!.syncOn && s.index!.status == EditionSyncIndexStatus.ready;
   final readAloudAudio = _hasReadAloudPair(s) && s.readAloud.state == ReadAloudSyncState.enabled;
   final copies = s.ebook != null &&
       s.readAlong != null &&

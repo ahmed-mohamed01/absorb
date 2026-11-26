@@ -122,12 +122,21 @@ class _ForkEditionsCardState extends State<ForkEditionsCard> {
   _RequestState _request = _RequestState.checking;
   bool _submitting = false;
 
+  /// This book's download record as last seen, to tell its changes from
+  /// every other download's progress ticks.
+  Object? _seenPaths;
+  Object? _seenSession;
+
   @override
   void initState() {
     super.initState();
     // The page already holds this controller (prefetch and sync button), so
     // its state is there or on its way.
     _c = acquirePositionSync(widget.api, widget.itemId);
+    final dl = DownloadService();
+    _seenPaths = dl.getLocalPaths(widget.itemId);
+    _seenSession = dl.getCachedSessionData(widget.itemId);
+    dl.addListener(_onDownloads);
     widget.api.bookRequestAccess().then((a) {
       if (mounted) setState(() => _canRequest = a.canRequest && a.pairs);
     });
@@ -205,8 +214,21 @@ class _ForkEditionsCardState extends State<ForkEditionsCard> {
     };
   }
 
+  /// A download of this book came, went or changed: it may now fit its
+  /// timing index, or no longer.
+  void _onDownloads() {
+    final dl = DownloadService();
+    final paths = dl.getLocalPaths(widget.itemId);
+    final session = dl.getCachedSessionData(widget.itemId);
+    if (identical(paths, _seenPaths) && identical(session, _seenSession)) return;
+    _seenPaths = paths;
+    _seenSession = session;
+    unawaited(_c.recheckStaleDownload());
+  }
+
   @override
   void dispose() {
+    DownloadService().removeListener(_onDownloads);
     PositionSyncController.release(_c);
     super.dispose();
   }
@@ -240,7 +262,8 @@ class _ForkEditionsCardState extends State<ForkEditionsCard> {
             audioProgress: widget.progress,
             accent: widget.accent,
             buildProgress: _c.buttonProgress,
-            readAloudIndexReady: _c.index?.status == EditionSyncIndexStatus.ready,
+            readAloudIndexReady: _c.index?.status == EditionSyncIndexStatus.ready && !_c.staleDownload,
+            audioTextMismatch: _c.staleDownload,
             onOpen: _openSync,
             expanded: _expanded,
             onToggle: () => setState(() => _expanded = !_expanded),
@@ -511,6 +534,10 @@ class ForkEditionsList extends StatelessWidget {
   /// from, so its row is marked with a highlighter stroke.
   final bool readAloudIndexReady;
 
+  /// The book's download doesn't fit its timing index: the read-aloud row
+  /// says so instead of offering one.
+  final bool audioTextMismatch;
+
   /// Any row opens the Position sync sheet.
   final VoidCallback onOpen;
 
@@ -543,6 +570,7 @@ class ForkEditionsList extends StatelessWidget {
     this.expanded = false,
     this.buildProgress,
     this.readAloudIndexReady = false,
+    this.audioTextMismatch = false,
     this.download,
     this.request,
     this.sync,
@@ -811,7 +839,7 @@ class ForkEditionsList extends StatelessWidget {
         // Black whether or not it can be flipped, so a flip going through
         // doesn't swap the thumb's colour.
         thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.black87 : null),
-        onChanged: i.acting || onSyncSwitch == null ? null : onSyncSwitch,
+        onChanged: i.acting || i.locked || onSyncSwitch == null ? null : onSyncSwitch,
       ),
     );
   }
@@ -1041,8 +1069,12 @@ class ForkEditionsList extends StatelessWidget {
     final Widget? trailing;
     switch (r.gap!) {
       case WorkEditionGap.generate:
-        note = readAloudIndexReady ? _kAvailableViaIndex : _kNotCreated;
-        trailing = _pill(context, _kCreate, Icons.auto_awesome_rounded, onOpen);
+        note = audioTextMismatch
+            ? PositionSyncCopy.audioTextMismatch
+            : readAloudIndexReady
+            ? _kAvailableViaIndex
+            : _kNotCreated;
+        trailing = audioTextMismatch ? null : _pill(context, _kCreate, Icons.auto_awesome_rounded, onOpen);
       case WorkEditionGap.building:
         note = _kBuilding;
         trailing = spinner(buildProgress);

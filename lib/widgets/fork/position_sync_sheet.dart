@@ -10,6 +10,7 @@ import '../../providers/library_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/fork/position_sync_chain.dart';
 import '../../services/fork/position_sync_controller.dart';
+import '../../services/fork/timing_index_narration.dart';
 import '../adaptive_modal.dart';
 import '../overlay_toast.dart';
 import 'tinted_sheet.dart';
@@ -92,6 +93,7 @@ bool forkPositionSyncApplies(AuthProvider auth, LibraryProvider lib, String item
 /// loading after the frame (loading notifies, and the sheet may be
 /// listening). Release it with [PositionSyncController.release].
 PositionSyncController acquirePositionSync(BookOrbitApiService api, String itemId) {
+  PositionSyncController.staleDownloadCheck ??= forkStaleDownload;
   final c = PositionSyncController.acquire(api, int.parse(itemId));
   WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(c.loadInitial()));
   return c;

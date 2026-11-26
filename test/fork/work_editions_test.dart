@@ -119,6 +119,7 @@ void main() {
       ValueChanged<bool>? onIndexSync,
       ValueChanged<ChainActionId>? onIndexAction,
       Brightness brightness = Brightness.dark,
+      bool audioTextMismatch = false,
     }) async {
       tester.view.physicalSize = Size(width, 900);
       tester.view.devicePixelRatio = 1;
@@ -141,6 +142,7 @@ void main() {
                   sync: sync ?? (index == null ? null : EditionSyncCard.index(index)),
                   onSyncSwitch: onIndexSync,
                   onSyncAction: onIndexAction,
+                  audioTextMismatch: audioTextMismatch,
                 ),
             ),
           ),
@@ -232,6 +234,27 @@ void main() {
       final sw = tester.widget<Switch>(find.byType(Switch));
       expect(sw.onChanged, isNull);
       expect(sw.thumbColor?.resolve({WidgetState.selected, WidgetState.disabled}), Colors.black87);
+    });
+
+    testWidgets('a download that does not fit the index locks sync and offers no read-aloud', (tester) async {
+      var flipped = false;
+      await pump(
+        tester,
+        400,
+        1,
+        index: const SyncChainIndex(status: EditionSyncIndexStatus.ready, on: true, staleDownload: true),
+        audioTextMismatch: true,
+        onIndexSync: (_) => flipped = true,
+      );
+      expect(find.text(PositionSyncCopy.audioTextMismatch), findsOneWidget);
+      expect(find.text('Create'), findsNothing);
+      expect(find.text('Available via index'), findsNothing);
+      expect(find.text(PositionSyncCopy.indexDownloadStale), findsOneWidget);
+      final sw = tester.widget<Switch>(find.byType(Switch));
+      expect(sw.value, isFalse);
+      expect(sw.onChanged, isNull, reason: 'greyed out');
+      await tester.tap(find.byType(Switch));
+      expect(flipped, isFalse);
     });
 
     testWidgets(

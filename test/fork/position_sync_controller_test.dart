@@ -389,6 +389,53 @@ void main() {
     }
   });
 
+  group('a download that is not the audio the index was made for', () {
+    var stale = true;
+    final asked = <int>[];
+    setUp(() {
+      stale = true;
+      asked.clear();
+      PositionSyncController.staleDownloadCheck = (_, bookId) async {
+        asked.add(bookId);
+        return stale;
+      };
+    });
+    tearDown(() => PositionSyncController.staleDownloadCheck = null);
+
+    test('is known by the first load, so the card never shows sync on first', () async {
+      final (c, _) = await editionSyncBook(id: 90, enabled: true, stored: 'ready', readAloudMode: 'auto');
+      expect(asked, [90]);
+      expect(c.loaded, isTrue);
+      expect(c.staleDownload, isTrue);
+      expect(c.index?.staleDownload, isTrue);
+      expect(c.index?.syncOn, isFalse, reason: 'switched on at the server, shown off here');
+      final toggle = c.chain.rows.whereType<ChainConnectorRow>().single.toggle;
+      expect(toggle?.on, isFalse);
+      expect(toggle?.disabled, isTrue);
+      expect(c.indexButton, isNull, reason: 'no Rebuild while the download is the other recording');
+    });
+
+    test('clears once the book is downloaded again', () async {
+      final (c, _) = await editionSyncBook(id: 91, enabled: true, stored: 'ready', readAloudMode: 'auto');
+      expect(c.staleDownload, isTrue);
+      var changes = 0;
+      c.addListener(() => changes++);
+      stale = false;
+      await c.recheckStaleDownload();
+      expect(c.staleDownload, isFalse);
+      expect(c.index?.syncOn, isTrue);
+      expect(c.indexButton, IndexButton.rebuild);
+      expect(changes, greaterThan(0));
+    });
+
+    test('without a check nothing is stale', () async {
+      PositionSyncController.staleDownloadCheck = null;
+      final (c, _) = await editionSyncBook(id: 92, enabled: true, stored: 'ready', readAloudMode: 'auto');
+      expect(c.staleDownload, isFalse);
+      expect(c.index?.syncOn, isTrue);
+    });
+  });
+
   test('a server that keeps sync off says so instead of closing quietly', () async {
     final (c, requests) = await editionSyncBook(id: 71, serverOff: true);
     final notices = <PositionSyncNotice>[];

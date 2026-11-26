@@ -351,6 +351,27 @@ class PositionSyncController extends ChangeNotifier {
           progress: progress,
         );
 
+  /// Works out whether a book's download on this phone is another recording
+  /// than its timing index was made for. Set by the app, which has the
+  /// download records; without it nothing is ever stale (as in tests).
+  static Future<bool> Function(BookOrbitApiService api, int bookId)? staleDownloadCheck;
+
+  /// The book's download doesn't fit its timing index: sync shows off and
+  /// locked, and no read-aloud is offered. Read with the rest of the first
+  /// load, so the card never shows the other state first.
+  bool get staleDownload => _staleDownload;
+  bool _staleDownload = false;
+
+  /// Reads [staleDownload] again: the download or the index changed.
+  Future<void> recheckStaleDownload() async {
+    final check = staleDownloadCheck;
+    if (check == null) return;
+    final stale = await check(api, bookId);
+    if (_disposed || stale == _staleDownload) return;
+    _staleDownload = stale;
+    _changed();
+  }
+
   /// The Editions card's sync footer: upstream's read-aloud sync for a book
   /// with a read-aloud, else the timing index.
   EditionSyncCard? get card => editionSyncCard(snapshot, readAloudSaving: readAloudSaving);
@@ -395,6 +416,7 @@ class PositionSyncController extends ChangeNotifier {
       when: next == null ? null : describeNextRun(next, DateTime.now()),
       acting: editionSyncActing || readAloudSaving,
       offReason: e.syncEnabled ? (readAloudOff ? EditionSyncOffReason.readAloudSyncOff : null) : e.offReason,
+      staleDownload: _staleDownload,
     );
   }
 
@@ -489,7 +511,7 @@ class PositionSyncController extends ChangeNotifier {
       debugPrint('[PositionSync] book info for $bookId: $e');
     }
     if (_disposed) return;
-    await Future.wait([_loadProgress(), _indexFetchIfApplies(), _absLoadConfigured(), _loadCapability()]);
+    await Future.wait([_loadProgress(), _indexFetchIfApplies(), _absLoadConfigured(), _loadCapability(), recheckStaleDownload()]);
   }
 
   /// The sheet opened: read everything it shows again.
@@ -514,7 +536,8 @@ class PositionSyncController extends ChangeNotifier {
       _loadProgress(), _indexFetchIfApplies(),
       _absLoadConfigured(),
       _absLoad(),
-      _loadCapability()]);
+      _loadCapability(),
+      recheckStaleDownload()]);
   }
 
   Future<void> _loadProgress() async {
@@ -590,7 +613,10 @@ class PositionSyncController extends ChangeNotifier {
     try {
       final r = await api.editionSyncState(bookId);
       if (_disposed || req != _indexReq) return;
+      // A new or rebuilt index can fit a download the old one didn't.
+      final rebuilt = editionSync != null && editionSync!.indexFileId != r.indexFileId;
       editionSync = r;
+      if (rebuilt) unawaited(recheckStaleDownload());
     } catch (e) {
       // A failed poll keeps the last known state; the next tick retries.
       debugPrint('[PositionSync] edition sync state for $bookId: $e');
@@ -648,7 +674,7 @@ class PositionSyncController extends ChangeNotifier {
   /// reach the book or only an admin could turn it on.
   IndexButton? get indexButton {
     final e = editionSync;
-    if (!_indexApplies || e == null || !e.eligible || e.hasReadAlong) return null;
+    if (!_indexApplies || e == null || !e.eligible || e.hasReadAlong || _staleDownload) return null;
     if (!e.syncEnabled && _indexBlocked.contains(e.offReason)) return null;
     // A rebuild comes back stale, not queued: the server keeps the old
     // index's date until the new one is done.

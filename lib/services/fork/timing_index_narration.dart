@@ -16,9 +16,11 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../api_service.dart';
+import '../download_service.dart';
 import '../media_overlay.dart';
 import '../user_account_service.dart';
 import 'timing_index.dart';
+import 'timing_index_download.dart';
 import 'timing_index_script.dart';
 
 typedef _Kept = ({String version, TimingIndexNarration narration});
@@ -59,7 +61,10 @@ Future<MediaOverlay?> forkTimingIndexOverlay(ApiService? api, String itemId) {
 Future<bool> forkTimingIndexKeepsSpots(ApiService? api, String itemId) async {
   if (api is! BookOrbitApiService) return false;
   try {
-    return (await api.timingIndexSource(itemId))?.serverSyncs ?? false;
+    final source = await api.timingIndexSource(itemId);
+    // Through an index that doesn't fit the download playing, the server
+    // would put the page somewhere else than the voice.
+    return source != null && source.serverSyncs && _downloadFits(itemId, source.files);
   } catch (_) {
     return false;
   }
@@ -106,7 +111,10 @@ Future<MediaOverlay?> _load(BookOrbitApiService api, String itemId, String scope
     final kept = _known[scope] ?? await _read(scope, null);
     debugPrint('[TimingIndex] $itemId: server not reached (${e.runtimeType}) - '
         '${kept == null ? 'no' : 'using the'} copy kept here');
-    return kept == null ? null : _hand(scope, kept);
+    if (kept == null) return null;
+    final files = timingIndexVersionFiles(kept.version);
+    if (files != null && !_downloadFits(itemId, files)) return null;
+    return _hand(scope, kept);
   }
   if (source == null) {
     // The server says there is none to follow: the kept copy goes too, or
@@ -115,6 +123,10 @@ Future<MediaOverlay?> _load(BookOrbitApiService api, String itemId, String scope
     await _forget(scope);
     return null;
   }
+  // The player plays a download when there is one, and a download made
+  // before the server's audio was replaced is another recording: following
+  // it with this index puts the highlight minutes away from the voice.
+  if (!_downloadFits(itemId, source.files)) return null;
   final known = _known[scope];
   if (known != null && known.version == source.version) return known.narration.overlay;
   final kept = await _read(scope, source.version);
@@ -137,6 +149,56 @@ Future<MediaOverlay?> _load(BookOrbitApiService api, String itemId, String scope
     debugPrint('[TimingIndex] $itemId: index ${source.fileId} not read (${e.runtimeType})');
     return null;
   }
+}
+
+/// Whether the download of [itemId], if any, is the audio [files] describes.
+bool _downloadFits(String itemId, TimingIndexAudio files) {
+  final why = _staleReason(itemId, files);
+  if (why == null) return true;
+  debugPrint('[TimingIndex] $itemId: the download is not the audio the index was made for ($why) - '
+      'not followed; download the book again');
+  return false;
+}
+
+/// The last answer per book, kept while its download record and index files
+/// are the same objects, as read along asks on every sentence lookup. A
+/// handful of books at most; dropped wholesale past [_staleMemoCap].
+final Map<String, ({Object? paths, Object? session, TimingIndexAudio files, String? why})> _staleReasonMemo = {};
+const _staleMemoCap = 32;
+
+/// Why the download of [itemId] is not the audio [files] describes; null when
+/// it is, or there is no download.
+String? _staleReason(String itemId, TimingIndexAudio files) {
+  final dl = DownloadService();
+  final paths = dl.getLocalPaths(itemId);
+  final session = dl.getCachedSessionData(itemId);
+  final seen = _staleReasonMemo[itemId];
+  if (seen != null && identical(seen.paths, paths) && identical(seen.session, session) && identical(seen.files, files)) {
+    return seen.why;
+  }
+  final why = paths == null || paths.isEmpty ? null : downloadMismatch(session, files);
+  if (_staleReasonMemo.length >= _staleMemoCap) _staleReasonMemo.clear();
+  _staleReasonMemo[itemId] = (paths: paths, session: session, files: files, why: why);
+  return why;
+}
+
+/// Whether [bookId]'s download on this phone is another recording than its
+/// current timing index was made for. Offline, the copy kept here says which
+/// audio that was. False without a download or an index.
+Future<bool> forkStaleDownload(BookOrbitApiService api, int bookId) async {
+  final itemId = '$bookId';
+  final paths = DownloadService().getLocalPaths(itemId);
+  if (paths == null || paths.isEmpty) return false;
+  TimingIndexAudio? files;
+  try {
+    files = (await api.timingIndexSource(itemId))?.files;
+  } catch (e) {
+    if (!_unreachable(e)) return false;
+    final scope = _scope(itemId);
+    final kept = _known[scope] ?? await _read(scope, null);
+    files = kept == null ? null : timingIndexVersionFiles(kept.version);
+  }
+  return files != null && _staleReason(itemId, files) != null;
 }
 
 /// The index in [a].$1 laid on the audiobook of [a].$2. Null when it isn't
