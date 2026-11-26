@@ -470,7 +470,7 @@ Then read the log of each changed file (`git log <last synced commit>..upstream/
 | `lib/services/progress_sync_service.dart` (tested in `test/fork/offline_finish_sync_test.dart`) | The flush keeps a queued finish at position 0 (a book with no audio, an EPUB) instead of dropping it as empty. The queued ebook position flush passes the time it was queued as `editedAt`, so BookOrbit keeps a newer position from another device. | Yes |
 | `lib/widgets/author_card.dart` | The author image is keyed by `CoverCache.keyFor` (one argument plus the import). | No |
 | `lib/widgets/series_card.dart` | Covers are keyed by `CoverCache.keyFor` (one argument each plus the import). | No |
-| `lib/widgets/cover_badges.dart` | Badge icons are `CachedIcon` (plus the import). | No |
+| `lib/widgets/cover_badges.dart` | Badge icons are `CachedIcon` (plus the import). The Finished / Downloaded row sits in a `FittedBox(scaleDown)`, so on a narrow cover it shrinks instead of overflowing (two lines). | Yes (the overflow fix) |
 | `lib/widgets/episode_detail_sheet.dart` | The blurred cover background is a `StillBlur` (blurred once, not every frame). | Yes |
 | `lib/widgets/episode_detail_sheet.dart` (menus) | The episode menus leave out Add/Remove Now Playing on phones (`forkNoNowPlaying`, one line plus the import). | No |
 | `lib/widgets/episode_list_sheet.dart` | The blurred cover background is a `StillBlur`. Upstream's `dart:ui` import stays, unused since, under an `unnecessary_import` ignore (one line). | Yes |
