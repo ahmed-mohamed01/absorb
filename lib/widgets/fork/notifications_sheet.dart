@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'theme/surfaces.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -333,7 +334,11 @@ class _SheetState extends State<_Sheet> {
               return Dismissible(
                 key: ValueKey(n.id),
                 onDismissed: (_) => _dismiss(n),
-                child: _Row(notification: n, onTap: () => _open(n)),
+                child: forkCardContent(
+                  context,
+                  _Row(notification: n, onTap: () => _open(n)),
+                  margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                ),
               );
             },
           ),

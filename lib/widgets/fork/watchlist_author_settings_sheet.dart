@@ -3,6 +3,7 @@
 // library per format, refresh, pause and unfollow. Also the owned count the
 // author sheet shows for a Watchlist author. See FORK_NOTES.md.
 import 'package:flutter/material.dart';
+import 'theme/backdrop.dart' show forkPanelDecoration; // Fork
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
@@ -198,10 +199,10 @@ class _WatchlistAuthorSettingsSheetState extends State<_WatchlistAuthorSettingsS
     final tt = Theme.of(context).textTheme;
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
-      decoration: BoxDecoration(
+      decoration: forkPanelDecoration(context, BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      )), // Fork
       child: ListView(
         shrinkWrap: true,
         padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(context).viewPadding.bottom + 16),

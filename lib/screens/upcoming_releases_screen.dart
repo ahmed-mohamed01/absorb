@@ -26,6 +26,7 @@ import '../widgets/series_books_sheet.dart';
 import '../widgets/stackable_sheet.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/tints.dart';
+import '../widgets/fork/theme/hooks.dart'; // Fork
 
 class UpcomingReleasesScreen extends StatefulWidget {
   /// Opens the Scan series chooser as soon as the screen is up, for entry
@@ -837,7 +838,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
                         color: cs.primary.withValues(alpha: Tints.faint),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: cs.primary.withValues(alpha: 0.2)),
-                      ),
+                      ).forkChip(context), // Fork
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.refresh_rounded, size: 14, color: cs.primary),
                         const SizedBox(width: 4),
@@ -854,7 +855,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
                     decoration: BoxDecoration(
                       color: cs.onSurface.withValues(alpha: 0.06),
                       shape: BoxShape.circle,
-                    ),
+                    ).forkChip(context), // Fork
                     child: Icon(Icons.tune_rounded, size: 18, color: cs.onSurfaceVariant),
                   ),
                 ),
@@ -962,7 +963,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
                           color: _sortByDate ? cs.primary.withValues(alpha: Tints.soft) : cs.onSurface.withValues(alpha: 0.06),
                           borderRadius: BorderRadius.circular(20),
                           border: _sortByDate ? Border.all(color: cs.primary.withValues(alpha: 0.3)) : null,
-                        ),
+                        ).forkChip(context), // Fork
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.calendar_today_rounded, size: 13,
                             color: _sortByDate ? cs.primary : cs.onSurfaceVariant),
@@ -1133,7 +1134,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
           color: selected ? cs.primary.withValues(alpha: Tints.soft) : cs.onSurface.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: selected ? cs.primary.withValues(alpha: 0.3) : cs.onSurface.withValues(alpha: 0.1)),
-        ),
+        ).forkChip(context), // Fork
         child: Text(label, style: TextStyle(
           color: selected ? cs.primary : cs.onSurfaceVariant,
           fontSize: 12, fontWeight: FontWeight.w600,
@@ -1269,11 +1270,11 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
             side: selected
                 ? BorderSide(color: cs.primary, width: 1.5)
                 : BorderSide.none,
-          ),
+          ).forkCard(context), // Fork
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 100),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Row(crossAxisAlignment: forkCardRowAlignment(context, CrossAxisAlignment.start), children: [ // Fork
               // Cover
               Align(
                 alignment: Alignment.topLeft,
@@ -1333,7 +1334,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
                         ),
                       ),
                   ]),
-                ),
+                ).forkCover(context), // Fork
               ),
               // Details
               Expanded(
@@ -1439,7 +1440,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cs.onSurface),
                 ),
               ),
-            ]),
+            ]).forkSection(context, text: result.seriesName, trailing: Text('$totalCount', style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant))), // Fork
           ),
           // Upcoming books
           ...result.upcomingBooks.map((book) => _buildBookCard(cs, tt, l, book, result.seriesName, isUpcoming: true, seriesAsin: result.audibleAsin)),
@@ -1484,11 +1485,11 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
             side: selected
                 ? BorderSide(color: cs.primary, width: 1.5)
                 : BorderSide.none,
-          ),
+          ).forkCard(context), // Fork
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 100),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Row(crossAxisAlignment: forkCardRowAlignment(context, CrossAxisAlignment.start), children: [ // Fork
               // Cover
               Align(
                 alignment: Alignment.topLeft,
@@ -1552,7 +1553,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
                         ),
                       ),
                   ]),
-                ),
+                ).forkCover(context), // Fork
               ),
               // Details
               Expanded(
@@ -2201,7 +2202,7 @@ class _SkippedSeriesSheetState extends State<_SkippedSeriesSheet> {
             side: selected
                 ? BorderSide(color: cs.primary, width: 1.5)
                 : BorderSide.none,
-          ),
+          ).forkCard(context), // Fork
           clipBehavior: Clip.antiAlias,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),

@@ -13,6 +13,7 @@ import '../../services/fork/position_sync_controller.dart';
 import '../adaptive_modal.dart';
 import '../overlay_toast.dart';
 import 'tinted_sheet.dart';
+import 'theme/backdrop.dart';
 
 // For the book page's parts, which reach the sync state through this file.
 export '../../services/fork/position_sync_controller.dart' show PositionSyncController;
@@ -205,7 +206,7 @@ class _PositionSyncSheetState extends State<_PositionSyncSheet> {
       child: Container(
         // The book page's own cover gradient, so the sheet reads as part of it.
         decoration: forkTintedSheetDecoration(context, widget.tint),
-        child: ListenableBuilder(
+        child: forkSheetBackdropBehind(context, ListenableBuilder(
           listenable: _c,
           // The handle sits outside the list so dragging it always closes the
           // sheet. The list shrinks to its page; while the page fits, it takes
@@ -238,7 +239,7 @@ class _PositionSyncSheetState extends State<_PositionSyncSheet> {
               ),
             ),
           ]),
-        ),
+        )),
       ),
     );
   }

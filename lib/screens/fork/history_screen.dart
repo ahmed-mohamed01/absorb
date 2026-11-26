@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../widgets/fork/theme/format_chip.dart';
 
 import '../../widgets/fork/mini_player.dart' show ForkOverCard, forkCardRoom, forkSwitcherInset;
 import 'package:provider/provider.dart';
@@ -2321,7 +2322,7 @@ class _FormatChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final audio = forkIsListeningFormat(format);
-    return Container(
+    return forkFormatChip(context, format: format, label: format.toUpperCase(), original: Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: audio ? const Color(0xFF8A5600) : cs.onSurface.withValues(alpha: 0.12),
@@ -2335,7 +2336,7 @@ class _FormatChip extends StatelessWidget {
           letterSpacing: 0.5,
         ),
       ),
-    );
+    ));
   }
 }
 

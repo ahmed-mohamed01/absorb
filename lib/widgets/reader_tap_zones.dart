@@ -373,7 +373,7 @@ class _PresetThumb extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
       ),
       clipBehavior: Clip.antiAlias,
-      child: CustomPaint(painter: _ThumbPainter(zones)),
+      child: ClipRRect(borderRadius: BorderRadius.circular(selected ? 3.5 : 5), child: CustomPaint(painter: _ThumbPainter(zones))), // Fork: inside the border
     );
   }
 }

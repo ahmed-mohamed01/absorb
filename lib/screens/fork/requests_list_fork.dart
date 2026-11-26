@@ -505,7 +505,7 @@ class _ForkRequestListState extends _RequestListState {
           child: Padding(
             padding: const EdgeInsets.all(11),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center, // even gaps above and below the cover
               children: [
                 _rowCover(context, r),
                 const SizedBox(width: 12),

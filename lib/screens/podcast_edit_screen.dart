@@ -263,7 +263,7 @@ class _PodcastEditScreenState extends State<PodcastEditScreen> {
                         border: _coverUrlCtrl.text == url ? Border.all(color: cs.primary, width: 2) : null,
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, imageUrl: url, fit: BoxFit.cover),
+                      child: ClipRRect(borderRadius: BorderRadius.circular(_coverUrlCtrl.text == url ? 6 : 8), child: CachedNetworkImage(imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet, imageUrl: url, fit: BoxFit.cover)), // Fork: inside the ring
                     ),
                   ),
               ],

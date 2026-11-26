@@ -10,6 +10,7 @@
 // library_picker_sheet.dart builds it through [forkLibraryPicker]. Plain
 // English text. See FORK_NOTES.md.
 import 'package:flutter/material.dart';
+import 'theme/backdrop.dart' show forkPanelDecoration; // Fork
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -194,10 +195,10 @@ class _ForkLibraryPickerState extends State<ForkLibraryPicker> {
     final bottomPad = MediaQuery.of(context).viewPadding.bottom;
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-      decoration: BoxDecoration(
+      decoration: forkPanelDecoration(context, BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      )), // Fork
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

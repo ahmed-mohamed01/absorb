@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../l10n/app_localizations.dart';
 import '../services/notes_service.dart';
 import 'adaptive_modal.dart';
+import 'fork/theme/backdrop.dart' show forkPanelDecoration; // Fork
 import '../utils/share_origin.dart';
 
 /// Bottom sheet displaying notes for a library item.
@@ -184,10 +185,10 @@ class _NotesSheetState extends State<NotesSheet> {
     final l = AppLocalizations.of(context)!;
 
     return Container(
-      decoration: BoxDecoration(
+      decoration: forkPanelDecoration(context, BoxDecoration( // Fork
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      )), // Fork
       child: Column(
         children: [
           // Handle

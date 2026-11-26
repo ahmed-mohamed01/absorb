@@ -653,7 +653,7 @@ class _ForkRequestSearchState extends _RequestSearchState {
         padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center, // even gaps above and below the cover
           children: [
             _cover(context, work.coverUrl, width: 58),
             const SizedBox(width: 12),

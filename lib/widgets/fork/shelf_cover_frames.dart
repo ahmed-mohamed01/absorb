@@ -29,7 +29,11 @@ class ForkShelfFrames {
   /// shared slot to line up: [slotOf]'s or [forkGridSlot]'s.
   final bool mixed;
 
-  ForkShelfFrames._(this.fallback, this.ownFrames, this.hasPortrait, this.mixed);
+  /// The widest cover shape on the shelf: a list row's cover box, so every
+  /// row's text starts at the same place and narrower covers centre in it.
+  final double widest;
+
+  ForkShelfFrames._(this.fallback, this.ownFrames, this.hasPortrait, this.mixed, this.widest);
 
   /// The shapes of [entities] on a shelf whose cover setting is [fallback].
   factory ForkShelfFrames(List<dynamic> entities, double fallback, {required bool ownFrames}) {
@@ -41,6 +45,7 @@ class ForkShelfFrames {
       ownFrames,
       shapes.isEmpty ? fallback < 1.0 : shapes.any((f) => f < 1.0),
       shapes.length > 1,
+      shapes.isEmpty ? fallback : shapes.reduce((a, b) => a > b ? a : b),
     );
   }
 

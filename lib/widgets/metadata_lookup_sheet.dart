@@ -9,6 +9,7 @@ import '../services/api_service.dart';
 import '../services/metadata_override_service.dart';
 import '../utils/desktop_workspace.dart';
 import 'overlay_toast.dart';
+import 'fork/theme/surfaces.dart' show kForkCentreCovers; // Fork
 
 const double metadataFieldPickerDesktopMaxWidth = 540;
 const double metadataFieldPickerDesktopMaxHeight = 720;
@@ -643,7 +644,7 @@ class _MetadataLookupSheetState extends State<MetadataLookupSheet>
         borderRadius: BorderRadius.circular(14),
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Row(crossAxisAlignment: kForkCentreCovers ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [ // Fork
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: SizedBox(

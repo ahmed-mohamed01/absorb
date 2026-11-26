@@ -6,6 +6,8 @@ import 'grow_from_origin.dart';
 import 'fork/sheet_fling_carry.dart'; // Fork
 import 'fork/sheet_opening.dart'; // Fork
 import '../services/fork/theme/corners.dart'; // Fork
+import 'fork/theme/backdrop.dart'; // Fork
+import 'fork/theme/route_backdrop.dart' show forkWithSolidGround; // Fork
 
 const int maxSheetDepth = 3;
 final List<Route<dynamic>> _activeSheetRoutes = [];
@@ -152,7 +154,7 @@ class _StackableSheetState extends State<_StackableSheet> {
       snap: true,
       expand: false,
       builder: (ctx, scrollController) {
-        final content = carrySheetFling(widget.builder(ctx, scrollController), scrollController); // Fork
+        final content = carrySheetFling(forkWithSolidGround(ctx, (ctx) => widget.builder(ctx, scrollController)), scrollController); // Fork
         if (widget.showHandle) {
           final cs = Theme.of(context).colorScheme;
           return Container(
@@ -163,7 +165,7 @@ class _StackableSheetState extends State<_StackableSheet> {
               borderRadius:
                   BorderRadius.vertical(top: Radius.circular(ForkCorners.sheet ?? 28)), // Fork: the Corners setting
             ),
-            child: Column(
+            child: forkBackdropBehind(ctx, Column( // Fork
               children: [
                 const SizedBox(height: 12),
                 Center(
@@ -179,7 +181,7 @@ class _StackableSheetState extends State<_StackableSheet> {
                 const SizedBox(height: 12),
                 Expanded(child: content),
               ],
-            ),
+            )), // Fork
           );
         }
         return content;

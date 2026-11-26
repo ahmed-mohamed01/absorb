@@ -369,7 +369,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
           // sheet paints its own tinted backing, like the pick-from sheets.
           builder: (ctx, sc) => DecoratedBox(
             decoration: forkTintedSheetDecoration(ctx, _forkSheetTint),
-            child: ListView(controller: sc, padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
+            child: forkSheetBackdropBehind(ctx, ListView(controller: sc, padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
             forkSheetHandle(ctx),
             Text(_kBookInfo, style: _forkSectionHeading(tt)),
             const SizedBox(height: 16),
@@ -402,7 +402,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
                 ];
               }(),
             ]),
-          ])),
+          ]))),
         );
 
     return ListView(controller: widget.scrollController, padding: EdgeInsets.fromLTRB(16, 8, 16, 32 + MediaQuery.of(context).viewPadding.bottom), children: [

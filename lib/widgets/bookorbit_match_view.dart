@@ -8,6 +8,7 @@ import '../l10n/app_localizations.dart';
 import '../services/api_service.dart';
 import '../services/bookorbit_match.dart';
 import 'overlay_toast.dart';
+import 'fork/theme/surfaces.dart' show kForkCentreCovers; // Fork
 
 typedef MatchUpdate = ({Map<String, dynamic> metadata, String? coverUrl});
 
@@ -354,7 +355,7 @@ class _BookOrbitMatchViewState extends State<BookOrbitMatchView> with AutomaticK
           }),
           child: Padding(
             padding: const EdgeInsets.all(10),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Row(crossAxisAlignment: kForkCentreCovers ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [ // Fork
               _cover(c.coverUrl),
               const SizedBox(width: 12),
               Expanded(
