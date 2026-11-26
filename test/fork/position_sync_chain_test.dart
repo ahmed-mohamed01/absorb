@@ -381,7 +381,27 @@ void main() {
       expect(slot.secondary?.id, ChainActionId.modifyReadAloud);
       final lead = chain.rows[chain.rows.length - 2] as ChainConnectorRow;
       expect(lead.toggle, isNull);
-      expect(lead.qualifier, PositionSyncCopy.offNoReadAlong);
+      expect(lead.qualifier, PositionSyncCopy.readAloudViaIndex);
+      expect(lead.tone, ChainTone.muted);
+      expect(slot.viaIndex, isTrue);
+      expect(slot.note, PositionSyncCopy.slotViaIndex);
+    });
+
+    test('without a ready index the slot says not created yet', () {
+      for (final index in [
+        null,
+        const SyncChainIndex(status: EditionSyncIndexStatus.queued, on: true),
+        const SyncChainIndex(status: EditionSyncIndexStatus.ready),
+      ]) {
+        final slot = only<ChainReadAloudSlotRow>(buildSyncChain(snap(
+            ebook: _ebook, audiobook: _audio, index: index, slot: const SyncChainReadAloudSlot(entry: ReadAloudEntryAvailable()))));
+        expect(slot.viaIndex, isFalse);
+        expect(slot.note, PositionSyncCopy.slotNotCreated);
+        final chain = buildSyncChain(snap(
+            ebook: _ebook, audiobook: _audio, index: index, slot: const SyncChainReadAloudSlot(entry: ReadAloudEntryAvailable())));
+        final lead = chain.rows[chain.rows.length - 2] as ChainConnectorRow;
+        expect(lead.qualifier, PositionSyncCopy.offNoReadAlong);
+      }
     });
 
     test('a request in flight locks the buttons and spins its own', () {

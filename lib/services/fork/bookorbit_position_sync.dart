@@ -51,6 +51,9 @@ class EditionSyncBookStateWire {
   final bool canRunNow;
   final bool canRetry;
 
+  /// A ready index can be rebuilt from scratch.
+  final bool canReindex;
+
   /// The book file that is the timing index, once one is built.
   final int? indexFileId;
 
@@ -71,6 +74,7 @@ class EditionSyncBookStateWire {
     this.whisperFallback = false,
     this.canRunNow = false,
     this.canRetry = false,
+    this.canReindex = false,
     this.indexFileId,
     this.offReason,
   });
@@ -93,6 +97,7 @@ class EditionSyncBookStateWire {
       whisperFallback: index['whisperFallback'] == true,
       canRunNow: j['canRunNow'] == true,
       canRetry: j['canRetry'] == true,
+      canReindex: j['canReindex'] == true,
       offReason: j['syncEnabled'] == true ? null : _psEnum(EditionSyncOffReason.values, j['effectiveReason']),
     );
   }
@@ -540,6 +545,12 @@ extension ForkPositionSyncApi on BookOrbitApiService {
   );
 
   Future<EditionSyncBookStateWire> runEditionSyncNow(int bookId) => _ps(() async => EditionSyncBookStateWire.fromJson(_psMap(await _boPost('/edition-sync/books/$bookId/run')) ?? const {}),
+  );
+
+  /// Marks a ready index stale and queues it to be built again from scratch.
+  Future<EditionSyncBookStateWire> reindexEditionSync(int bookId) => _ps(
+    () async =>
+        EditionSyncBookStateWire.fromJson(_psMap(await _boPost('/edition-sync/books/$bookId/reindex')) ?? const {}),
   );
 
   Future<EditionSyncBookStateWire> retryEditionSync(int bookId) => _ps(

@@ -18,6 +18,14 @@ import 'position_sync_chain.dart';
 
 enum PositionSyncNoticeKind { success, error, info }
 
+/// The timing index button in the read-aloud card and on the options page:
+/// build a new one, retry a failed one, update an out-of-date one, rebuild a
+/// ready one, or show that one is already on its way.
+enum IndexButton { build, retry, update, rebuild, queued, running }
+
+/// Off reasons only an admin can clear; the index button stays away.
+const _indexBlocked = {EditionSyncOffReason.serverDisabled, EditionSyncOffReason.permissionDenied};
+
 class PositionSyncNotice {
   final PositionSyncNoticeKind kind;
   final String message;
@@ -300,7 +308,7 @@ class PositionSyncController extends ChangeNotifier {
   /// Edition sync reaches this reader and the book is one it can index.
   bool get _indexApplies => perms.editionSync && _lacksReadAlong;
 
-  bool get busy => editionSyncActing || readAloudSaving || jobAction != null || absBusy != null;
+  bool get busy => editionSyncActing || indexGenerating || readAloudSaving || jobAction != null || absBusy != null;
 
   /// Two of the book's own files to sync, or Audiobookshelf for its audio.
   /// Until the first answers are in the button shows its loading look rather
@@ -632,6 +640,59 @@ class PositionSyncController extends ChangeNotifier {
   Future<bool> runIndexNow() => _indexAct(() => api.runEditionSyncNow(bookId));
 
   Future<bool> retryIndex() => _indexAct(() => api.retryEditionSync(bookId));
+
+  /// A generateIndex request is in flight, which spins the index button.
+  bool indexGenerating = false;
+
+  /// What the index button offers, or null where the timing index doesn't
+  /// reach the book or only an admin could turn it on.
+  IndexButton? get indexButton {
+    final e = editionSync;
+    if (!_indexApplies || e == null || !e.eligible || e.hasReadAlong) return null;
+    if (!e.syncEnabled && _indexBlocked.contains(e.offReason)) return null;
+    // A rebuild comes back stale, not queued: the server keeps the old
+    // index's date until the new one is done.
+    final waiting = e.status == EditionSyncIndexStatus.queued || e.status == EditionSyncIndexStatus.stale;
+    return switch (e.status) {
+      EditionSyncIndexStatus.running => IndexButton.running,
+      _ when e.syncEnabled && waiting && e.pinned => IndexButton.queued,
+      // A server from before rebuilds sends no canReindex: nothing to offer.
+      EditionSyncIndexStatus.ready => e.canReindex || !e.syncEnabled ? IndexButton.rebuild : null,
+      EditionSyncIndexStatus.failed => IndexButton.retry,
+      EditionSyncIndexStatus.stale => IndexButton.update,
+      _ => IndexButton.build,
+    };
+  }
+
+  /// Queues the book's timing index to be built now. Turns edition sync on,
+  /// and read-aloud sync with it, when either is off, then runs, retries or
+  /// rebuilds as the server allows; a ready index is discarded and built
+  /// again from scratch. False, with a notice, when nothing was queued.
+  Future<bool> generateIndex() async {
+    if (indexGenerating) return true;
+    indexGenerating = true;
+    _changed();
+    try {
+      final wasOn = editionSync?.syncEnabled == true;
+      if (!wasOn && !await setIndexSync(true)) return false;
+      if (info?.readAloudSync.mode == ReadAloudSyncMode.disabled && !await setReadAloudSync(true)) return false;
+      final e = editionSync;
+      if (e == null || !e.syncEnabled) {
+        _notice(PositionSyncNoticeKind.error, PositionSyncCopy.toastIndexSyncOff);
+        return false;
+      }
+      if (e.canReindex) return await _indexAct(() => api.reindexEditionSync(bookId));
+      if (e.canRetry) return await retryIndex();
+      if (e.canRunNow) return await runIndexNow();
+      // Turning sync on already pinned it, or a run already has it.
+      if (!wasOn || indexButton == IndexButton.queued || indexButton == IndexButton.running) return true;
+      _notice(PositionSyncNoticeKind.error, PositionSyncCopy.toastIndexFailed);
+      return false;
+    } finally {
+      indexGenerating = false;
+      _changed();
+    }
+  }
 
   /// One of edition sync's actions, from the sheet or the Editions card.
   Future<bool> runIndexAction(ChainActionId id) => switch (id) {

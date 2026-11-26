@@ -18,6 +18,8 @@ import 'dart:math';
 import '../media_overlay.dart';
 import '../scoped_prefs.dart';
 
+export 'read_along_calm.dart';
+
 const forkReadAlongStillProgress = .55;
 const forkReadAlongDimOpacity = .55;
 
@@ -204,6 +206,11 @@ double forkNarrationWordRate({
   return speed / span;
 }
 
+/// Stops (or lets go again) the read along mark sliding between words, for
+/// while a sheet opens over the page and is up.
+String forkNarrationCalmSource(bool on) =>
+    'window.__absorbMO && __absorbMO.calm && __absorbMO.calm($on)';
+
 /// Lights sentence [id] of [href] in highlight [style] (see
 /// `ForkReadAlongStyle`), marking the word [fill] of the way through its text
 /// (-1: following by sentence), moving on by [rate] of the sentence a second
@@ -247,7 +254,22 @@ String forkNarrationShowTimedSource(
 /// What `_narrationTick` evaluates for [clip] of [overlay] at [heard]
 /// seconds: the sentence lit in the chosen style, by word when [wordMode],
 /// moving on between ticks while [playing] at [speed].
+///
+/// [calm]: the reader's menu or a sheet is up, so the mark jumps instead of
+/// sliding while they animate (see [forkNarrationCalmSource]).
 String forkNarrationShow(
+  MediaOverlay overlay,
+  OverlayClip clip,
+  double heard,
+  bool wordMode,
+  bool playing,
+  double speed, {
+  bool calm = false,
+}) =>
+    '${forkNarrationCalmSource(calm)}; '
+    '${_forkNarrationShowSource(overlay, clip, heard, wordMode, playing, speed)}';
+
+String _forkNarrationShowSource(
   MediaOverlay overlay,
   OverlayClip clip,
   double heard,
@@ -316,6 +338,15 @@ const String forkNarrationWordScript =
   MO.hlStyles = ['classic', 'glide', 'marker', 'pen', 'lamp', 'ink'];
   MO.hlNames = ['absorb-mo-heard', 'absorb-mo-fade'];
   MO.reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // While a sheet is over the page the mark jumps instead of sliding. Any
+  // animation in the web view makes Android redraw it every vsync, which
+  // held the sheet's own animation to about 30 frames a second.
+  MO.calmed = false;
+  MO.calm = function(on) {
+    MO.calmed = !!on;
+    var fx = MO.fx;
+    if (fx && fx.layer) fx.layer.classList.toggle('absorb-mo-calm', MO.calmed);
+  };
   MO.fx = MO.fx || null;
 
   // Upstream's own look: the sentence coloured, nothing of this script's.
@@ -356,8 +387,10 @@ const String forkNarrationWordScript =
     // cannot establish a stacking context.
     var css = '#absorb-mo-fx { position: absolute; left: 0; top: 0; width: 0; height: 0;' +
       ' pointer-events: none; }' +
-      ' #absorb-mo-fx > div { position: absolute; left: 0; top: 0; z-index: 2147483000;' +
-      ' will-change: transform; }' +
+      ' #absorb-mo-fx > div { position: absolute; left: 0; top: 0; z-index: 2147483000; }' +
+      // Only the pill and glow move as a whole. A group of its own layer
+      // is one more blended surface the size of the page.
+      ' #absorb-mo-fx > .absorb-mo-pill, #absorb-mo-fx > .absorb-mo-glow { will-change: transform; }' +
       ' #absorb-mo-fx .absorb-mo-g { transition: opacity 240ms ' + ease + '; }' +
       ' #absorb-mo-fx .absorb-mo-g > div { position: absolute; left: 0; top: 0; }' +
       ' #absorb-mo-fx .absorb-mo-g.absorb-mo-out { opacity: 0 !important; transition-duration: 280ms; }' +
@@ -366,7 +399,9 @@ const String forkNarrationWordScript =
       ', opacity 220ms ' + ease + '; }' +
       ' #absorb-mo-fx .absorb-mo-glow { transition-duration: 320ms; }' +
       ' @media (prefers-reduced-motion: reduce) { #absorb-mo-fx .absorb-mo-pill,' +
-      ' #absorb-mo-fx .absorb-mo-glow { transition: opacity 160ms linear; } }';
+      ' #absorb-mo-fx .absorb-mo-glow { transition: opacity 160ms linear; } }' +
+      ' #absorb-mo-fx.absorb-mo-calm .absorb-mo-pill, #absorb-mo-fx.absorb-mo-calm .absorb-mo-glow,' +
+      ' #absorb-mo-fx.absorb-mo-calm .absorb-mo-g { transition: none !important; }';
     if (s === 'classic' || (s === 'ink' && !w)) css += wbase.css();
     if (s === 'ink' && w) {
       var rgb = wordHeardRgb(MO.fx);
@@ -680,10 +715,11 @@ const String forkNarrationWordScript =
   };
 
   function wordLayer(fx) {
-    var doc = fx.doc, win = fx.win;
+    var doc = fx.doc;
     if (!fx.layer) {
       var layer = fx.layer = doc.createElement('div');
       layer.id = 'absorb-mo-fx';
+      if (MO.calmed) layer.classList.add('absorb-mo-calm');
       layer.setAttribute('aria-hidden', 'true');
       fx.pill = doc.createElement('div');
       fx.pill.className = 'absorb-mo-pill';
@@ -696,7 +732,14 @@ const String forkNarrationWordScript =
     if (fx.g) {
       var old = fx.g;
       old.className = 'absorb-mo-g absorb-mo-out';
-      win.setTimeout(function() { old.remove(); }, 320);
+      // Timers in the book's frame can stall on Android WebView. Fading
+      // groups left behind pile up as blended layers until the page runs
+      // out of tile memory and stops drawing parts of itself, so each new
+      // sentence drops the earlier ones, and the timer runs out here.
+      fx.layer.querySelectorAll('.absorb-mo-out').forEach(function(el) {
+        if (el !== old) el.remove();
+      });
+      setTimeout(function() { old.remove(); }, 320);
     }
     fx.g = doc.createElement('div');
     fx.g.className = 'absorb-mo-g';
@@ -760,12 +803,22 @@ const String forkNarrationWordScript =
       (doc.head || doc.documentElement).appendChild(st);
     }
     try { win.CSS.highlights.set('absorb-mo-fade', new win.Highlight(old.cloneRange())); } catch (e) { return; }
+    // Rewriting the sheet each frame reparses it and restyles the whole
+    // chapter; one rule's colour, set only when it changes, does not.
+    st.textContent = '::highlight(absorb-mo-fade) { }';
+    var rule = st.sheet && st.sheet.cssRules[0];
+    var shown = '';
     var start = win.performance.now();
     var step = function() {
       var t = Math.min(1, (win.performance.now() - start) / 420);
       var e = 1 - Math.pow(1 - t, 3);
       var c = [0, 1, 2].map(function(i) { return Math.round(from[i] + (to[i] - from[i]) * e); });
-      st.textContent = '::highlight(absorb-mo-fade) { color: rgb(' + c.join(', ') + '); }';
+      var colour = 'rgb(' + c.join(', ') + ')';
+      if (colour !== shown) {
+        shown = colour;
+        if (rule) rule.style.color = colour;
+        else st.textContent = '::highlight(absorb-mo-fade) { color: ' + colour + '; }';
+      }
       fx.fadeRaf = t < 1 ? win.requestAnimationFrame(step) : 0;
       if (t === 1) { win.CSS.highlights.delete('absorb-mo-fade'); st.textContent = ''; }
     };

@@ -308,6 +308,59 @@ void main() {
     },
   );
 
+  test('old sentence highlights never pile up in the book frame', () {
+    // Timers in the book's iframe can stall on Android WebView, so the
+    // fading group must not rely on one to leave: each new sentence drops
+    // the ones before, and the timer runs on the reader page.
+    expect(
+      forkNarrationWordScript,
+      contains("layer.querySelectorAll('.absorb-mo-out')"),
+    );
+    expect(forkNarrationWordScript, isNot(contains('win.setTimeout')));
+  });
+
+  test('a sheet over the page stops the mark sliding until it is gone', () {
+    expect(forkNarrationCalmSource(true), contains('__absorbMO.calm(true)'));
+    expect(forkNarrationCalmSource(false), contains('__absorbMO.calm(false)'));
+    // Each tick says whether the reader's menu or a sheet is up, so the
+    // mark stops sliding while they animate and slides again after.
+    final calm = forkNarrationShow(
+      overlay,
+      second,
+      115,
+      true,
+      true,
+      1,
+      calm: true,
+    );
+    expect(calm, startsWith('${forkNarrationCalmSource(true)};'));
+    expect(calm, contains('showWords("c1.xhtml", "s2"'));
+    expect(
+      forkNarrationShow(overlay, second, 115, true, true, 1),
+      startsWith('${forkNarrationCalmSource(false)};'),
+    );
+    expect(forkNarrationWordScript, contains('MO.calm = function(on)'));
+    expect(
+      forkNarrationWordScript,
+      contains('#absorb-mo-fx.absorb-mo-calm .absorb-mo-pill'),
+    );
+  });
+
+  test('only the moving pill and glow get a layer of their own', () {
+    expect(
+      forkNarrationWordScript,
+      contains('.absorb-mo-glow { will-change: transform; }'),
+    );
+    expect(
+      forkNarrationWordScript,
+      isNot(contains('z-index: 2147483000; will-change')),
+    );
+  });
+
+  test('the ink fade sets one rule instead of rewriting its sheet', () {
+    expect(forkNarrationWordScript, contains('rule.style.color = colour'));
+  });
+
   test('the word script rides in the narration bootstrap', () {
     expect(narrationBootstrap(0xFFFF0000), contains('MO.showWords'));
   });

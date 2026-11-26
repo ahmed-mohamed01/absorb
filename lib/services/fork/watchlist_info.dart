@@ -3,6 +3,8 @@
 
 import '../api_service.dart';
 
+export 'watchlist_view_prefs.dart';
+
 /// One community rating of a watchlist work.
 class WatchlistRating {
   final String source;
@@ -262,7 +264,11 @@ class WatchlistInfo {
   /// precision never claims a day it does not know (`Nov`, `Nov 2027`, `2027`).
   /// With no precision, January 1 is read as a year-only date. Days are
   /// counted from the UTC day, the one BookOrbit splits Recent and Upcoming on.
-  static String? releaseLabel(DateTime? date, {String? precision}) {
+  ///
+  /// With [compact], for a cover too narrow for a full date, a date further
+  /// off than a month leaves out its year when it is within a year of today
+  /// (`Mar 4`) and its day otherwise (`Mar 2028`).
+  static String? releaseLabel(DateTime? date, {String? precision, bool compact = false}) {
     if (date == null) return null;
     if (precision == 'year' || (precision == null && date.month == 1 && date.day == 1)) return '${date.year}';
     final now = DateTime.now().toUtc();
@@ -278,6 +284,7 @@ class WatchlistInfo {
     if (ago > 1 && ago <= 30) return '$ago days ago';
     if (ago == -1) return 'tomorrow';
     if (ago < -1 && ago >= -30) return 'in ${-ago} days';
+    if (compact) return ago.abs() < 365 ? '$month ${date.day}' : '$month ${date.year}';
     return date.year == now.year ? '$month ${date.day}' : '$month ${date.day}, ${date.year}';
   }
 
@@ -304,10 +311,31 @@ class WatchlistInfo {
     return f == null ? null : releaseDateFor(f);
   }
 
+  /// How much of [cardDate] is known: 'day', 'month' or 'year'.
+  String? get cardPrecision {
+    final f = _cardFormat;
+    return f == null ? null : precisionFor(f);
+  }
+
   /// [releaseLabel] for [cardDate].
   String? get cardBadge {
     final f = _cardFormat;
     return f == null ? null : releaseLabel(releaseDateFor(f), precision: precisionFor(f));
+  }
+
+  /// [cardBadge] short enough for a narrow (ebook) cover.
+  String? get cardBadgeCompact {
+    final f = _cardFormat;
+    return f == null ? null : releaseLabel(releaseDateFor(f), precision: precisionFor(f), compact: true);
+  }
+
+  /// The card's series line, `#13 · Path of Ascension`, or null when the
+  /// work is in no series.
+  String? get seriesLine {
+    final name = seriesName?.trim() ?? '';
+    if (name.isEmpty) return null;
+    final index = seriesIndex?.trim() ?? '';
+    return index.isEmpty ? name : '#$index · $name';
   }
 
   /// `Nov 14, 2026`, `Nov 2026` or `2026`, for "Released ..." lines.

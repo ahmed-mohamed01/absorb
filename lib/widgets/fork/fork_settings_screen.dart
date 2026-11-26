@@ -53,6 +53,26 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
     });
   }
 
+  static String _clock(BuildContext context, int minutes) =>
+      TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60).format(context);
+
+  Future<void> _pickNightTime({required bool start}) async {
+    final current = start
+        ? ForkSettings.unattendedNightStart
+        : ForkSettings.unattendedNightEnd;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
+    );
+    if (picked == null) return;
+    final m = picked.hour * 60 + picked.minute;
+    await ForkSettings.setUnattendedNightHours(
+      start ? m : ForkSettings.unattendedNightStart,
+      start ? ForkSettings.unattendedNightEnd : m,
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -126,7 +146,7 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
             title: const Text('Ask if still listening'),
             subtitle: Text(
               'After ${ForkSettings.unattendedMinutes} min without a touch or a player control, a chime and a one-minute fade. '
-              'Tap, shake or press the headset to carry on; otherwise it pauses and goes back to where you last touched it',
+              'Tap, shake or press the headset to carry on; otherwise it pauses where it is and asks if you are there',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             value: ForkSettings.stillListeningCheck,
@@ -139,9 +159,8 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
           SwitchListTile(
             title: const Text("Don't finish books while away"),
             subtitle: Text(
-              'Near the end of a book, after 10 min without a touch, it asks if you are still listening and, '
-              'unanswered, stops just before the end and goes back to where you last touched it, '
-              'so the book is not marked finished unheard',
+              'Near the end of a book, after 10 min without a touch, the same chime and fade, '
+              'and a pause just before the end at the latest, so the book is not marked finished unheard',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             value: ForkSettings.unattendedEndGuard,
@@ -151,6 +170,42 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
               if (mounted) setState(() {});
             },
           ),
+          SwitchListTile(
+            title: const Text('Only at night'),
+            subtitle: Text(
+              !ForkSettings.unattendedNightOnly
+                  ? 'Both checks run at any time of day'
+                  : ForkSettings.unattendedNightStart ==
+                        ForkSettings.unattendedNightEnd
+                  ? 'Night starts and ends at the same time, so both checks run all day'
+                  : 'Both checks run only between ${_clock(context, ForkSettings.unattendedNightStart)} and ${_clock(context, ForkSettings.unattendedNightEnd)}',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            value: ForkSettings.unattendedNightOnly,
+            onChanged: (v) async {
+              ForkHaptics.toggle(v);
+              await ForkSettings.setUnattendedNightOnly(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          if (ForkSettings.unattendedNightOnly) ...[
+            ListTile(
+              title: const Text('Night starts'),
+              trailing: Text(
+                _clock(context, ForkSettings.unattendedNightStart),
+                style: tt.bodyMedium,
+              ),
+              onTap: () => _pickNightTime(start: true),
+            ),
+            ListTile(
+              title: const Text('Night ends'),
+              trailing: Text(
+                _clock(context, ForkSettings.unattendedNightEnd),
+                style: tt.bodyMedium,
+              ),
+              onTap: () => _pickNightTime(start: false),
+            ),
+          ],
           ListTile(
             title: const Text('Away after'),
             subtitle: Text(

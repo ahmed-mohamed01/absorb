@@ -2810,7 +2810,7 @@ class LibraryScreenState extends State<LibraryScreen>
     int initialTab = 0,
   }) async {
     if (WatchlistInfo.isLibrary(context.read<LibraryProvider>().selectedLibraryId)) {
-      if (_currentTab == 0) showWatchlistSortSheet(context, onChanged: _applyWatchlistSort);
+      if (_currentTab == 0) showWatchlistSortSheet(context, onChanged: _applyWatchlistSort, onLook: _applyWatchlistLook);
       return;
     }
     await _filterData.now();

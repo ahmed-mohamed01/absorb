@@ -690,6 +690,76 @@ class _PositionSyncSheetState extends State<_PositionSyncSheet> {
     );
   }
 
+  /// Create, with an options button beside it that opens Modify. A light
+  /// accent fill keeps it ahead of the outlined index button below.
+  Widget _splitCreate(BuildContext context, ChainAction create, ChainAction modify, {bool pending = false}) {
+    final cs = Theme.of(context).colorScheme;
+    final createOn = !create.disabled && !_c.busy;
+    final modifyOn = !modify.disabled && !_c.busy;
+    const radius = Radius.circular(14);
+    return Container(
+      height: 48,
+      decoration: BoxDecoration(
+        color: _accent.withValues(alpha: 0.14),
+        borderRadius: const BorderRadius.all(radius),
+        border: Border.all(color: _accent.withValues(alpha: 0.45)),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              enabled: createOn,
+              label: create.label,
+              excludeSemantics: true,
+              child: InkWell(
+              borderRadius: const BorderRadius.horizontal(left: radius),
+              onTap: createOn ? () => _runAction(create) : null,
+              child: Opacity(
+                opacity: createOn ? 1 : 0.4,
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  if (pending)
+                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  else
+                    Icon(Icons.auto_awesome_rounded, size: 20, color: _accent),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(create.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cs.onSurface)),
+                  ),
+                ]),
+              ),
+            ),
+            ),
+          ),
+          Container(width: 1, height: 28, color: _accent.withValues(alpha: 0.45)),
+          Semantics(
+            button: true,
+            enabled: modifyOn,
+            label: modify.label,
+            excludeSemantics: true,
+            child: Tooltip(
+            message: modify.label,
+            child: InkWell(
+              borderRadius: const BorderRadius.horizontal(right: radius),
+              onTap: modifyOn ? () => _runAction(modify) : null,
+              child: SizedBox(
+                width: 52,
+                height: 48,
+                child: Icon(Icons.tune_rounded,
+                    size: 20, color: cs.onSurfaceVariant.withValues(alpha: modifyOn ? 1 : 0.4)),
+              ),
+            ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _slotRow(BuildContext context, ChainReadAloudSlotRow r) {
     final cs = Theme.of(context).colorScheme;
     final muted = cs.onSurfaceVariant;
@@ -698,6 +768,7 @@ class _PositionSyncSheetState extends State<_PositionSyncSheet> {
       ReadAloudSlotVariant.queued => _tag(PositionSyncCopy.tagQueued, muted),
       ReadAloudSlotVariant.review => _tag(PositionSyncCopy.tagReview, _tone(context, ChainTone.warning)),
       ReadAloudSlotVariant.failed => _tag(PositionSyncCopy.tagFailed, _tone(context, ChainTone.destructive)),
+      _ when r.viaIndex => _tag(PositionSyncCopy.tagViaIndex, _tone(context, ChainTone.success)),
       _ => null,
     };
     final action = r.action;
@@ -748,7 +819,19 @@ class _PositionSyncSheetState extends State<_PositionSyncSheet> {
           const SizedBox(height: 10),
           Text(PositionSyncCopy.safeToClose, style: TextStyle(fontSize: 12, color: muted)),
         ],
-        if (action != null || secondary != null) ...[
+        if (r.variant == ReadAloudSlotVariant.notCreated && action != null && secondary != null) ...[
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _splitCreate(context, action, secondary, pending: r.pending == action.id),
+              if (_c.indexButton case final index?) ...[
+                const SizedBox(height: 8),
+                _indexButton(context, index, _c.busy),
+              ],
+            ]),
+          ),
+        ] else if (action != null || secondary != null) ...[
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.only(right: 6),
@@ -1038,9 +1121,63 @@ class _PositionSyncSheetState extends State<_PositionSyncSheet> {
             pending: _c.jobAction == ReadAloudPending.create,
             onPressed: busy || _language == null || epub == null ? null : _startFromOptions,
           ),
+          if (_c.indexButton case final index?) ...[
+            const SizedBox(height: 10),
+            _indexButton(context, index, busy),
+          ],
         ]),
       ),
     ];
+  }
+
+  /// Beneath Create read-aloud: builds the timing index instead, or rebuilds
+  /// a ready one from scratch. Outlined in the card's neutral border so it
+  /// stays secondary to Create.
+  Widget _indexButton(BuildContext context, IndexButton kind, bool busy) {
+    final cs = Theme.of(context).colorScheme;
+    final (icon, label) = switch (kind) {
+      IndexButton.build => (Icons.sync_rounded, PositionSyncCopy.buildIndex),
+      IndexButton.retry => (Icons.refresh_rounded, PositionSyncCopy.retryIndexButton),
+      IndexButton.update => (Icons.sync_rounded, PositionSyncCopy.updateIndex),
+      IndexButton.rebuild => (Icons.restart_alt_rounded, PositionSyncCopy.rebuildIndex),
+      IndexButton.queued => (Icons.schedule_rounded, PositionSyncCopy.indexButtonQueued),
+      IndexButton.running => (Icons.sync_rounded, PositionSyncCopy.indexButtonRunning),
+    };
+    final idle = kind != IndexButton.queued && kind != IndexButton.running;
+    final spinning = _c.indexGenerating || kind == IndexButton.running;
+    return SizedBox(
+      height: 48,
+      child: OutlinedButton(
+        onPressed: busy || !idle ? null : () => unawaited(_generateIndex(kind)),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: cs.onSurface,
+          disabledForegroundColor: cs.onSurface.withValues(alpha: 0.45),
+          side: BorderSide(color: cs.onSurface.withValues(alpha: 0.18)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (spinning)
+            ...[const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 10)]
+          else
+            ...[Icon(icon, size: 20, color: idle && !busy ? _accent : null), const SizedBox(width: 10)],
+          Flexible(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _generateIndex(IndexButton kind) async {
+    if (kind == IndexButton.rebuild &&
+        !await _confirm(PositionSyncCopy.rebuildIndexTitle, PositionSyncCopy.rebuildIndexBody,
+            PositionSyncCopy.rebuildIndexConfirm)) {
+      return;
+    }
+    if (await _c.generateIndex() && mounted) _go(_Page.chain);
   }
 
   Widget _wideButton(BuildContext context,

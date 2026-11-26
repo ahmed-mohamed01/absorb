@@ -7,6 +7,7 @@ import 'books_sheet_shared.dart';
 import 'library_grid_tiles.dart';
 import 'fork/shelf_cover_frames.dart'; // Fork
 import 'fork/deferred_grid_cell.dart'; // Fork
+import 'fork/watchlist_release_row.dart'; // Fork
 import '../services/fork/cover_memory.dart' show coverGridScrollPhysics; // Fork
 part 'fork/library_books_tab_fork.dart'; // Fork
 

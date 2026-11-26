@@ -225,9 +225,24 @@ void main() {
     bool patchFails = false,
     bool readAloudFails = false,
     bool serverOff = false,
+    String? stored,
+    String offReason = 'excluded',
+    bool oldServer = false,
+    String readAloudMode = 'disabled',
   }) async {
     final requests = <String>[];
     var syncEnabled = enabled;
+    var pinned = false;
+    var mode = readAloudMode;
+    // As the server's resolveEditionSyncIndexStatus: a rebuilt index keeps
+    // its old date, so it reads stale until the new one is done.
+    final everIndexed = stored == 'ready' || stored == 'stale';
+    String status() => switch (stored) {
+          'ready' => 'ready',
+          'failed' => 'failed',
+          'stale' => everIndexed ? 'stale' : 'queued',
+          _ => syncEnabled ? 'queued' : 'none',
+        };
     final client = MockClient((req) async {
       final path = req.url.path.replaceFirst('/api/v1', '');
       requests.add('${req.method} $path${req.body.isEmpty ? '' : ' ${req.body}'}');
@@ -236,9 +251,12 @@ void main() {
             'eligible': true,
             'hasReadAlong': false,
             'syncEnabled': syncEnabled,
-            'effectiveReason': syncEnabled ? null : 'excluded',
-            'index': {'status': syncEnabled ? 'queued' : 'none'},
-            'canRunNow': true,
+            'effectiveReason': syncEnabled ? null : offReason,
+            'pinned': pinned,
+            'index': {'status': status()},
+            'canRunNow': syncEnabled && (status() == 'queued' || status() == 'stale'),
+            'canRetry': syncEnabled && status() == 'failed',
+            if (!oldServer) 'canReindex': syncEnabled && status() == 'ready',
           };
       Map<String, dynamic> book(String mode) => {
             'id': id,
@@ -258,11 +276,21 @@ void main() {
         case 'PATCH /edition-sync/books/ID/state':
           if (patchFails) return http.Response('{"message":"down"}', 500);
           syncEnabled = !serverOff && (jsonDecode(req.body) as Map)['syncEnabled'] == true;
+          if (syncEnabled && (stored == null || stored == 'stale')) pinned = true;
+          body = state();
+        case 'POST /edition-sync/books/ID/reindex':
+          stored = 'stale';
+          pinned = true;
+          body = state();
+        case 'POST /edition-sync/books/ID/run' || 'POST /edition-sync/books/ID/retry':
+          if (stored == 'failed') stored = null;
+          pinned = true;
           body = state();
         case 'GET /books/ID':
-          body = book('disabled');
+          body = book(mode);
         case 'PATCH /books/ID/read-aloud-sync':
           if (readAloudFails) return http.Response('{"message":"down"}', 500);
+          mode = 'auto';
           body = book('auto');
         case 'GET /books/ID/progress':
           body = [];
@@ -317,6 +345,69 @@ void main() {
     final (c, requests) = await editionSyncBook(id: 63, serverOff: true);
     expect(await c.setIndexSync(true), isTrue);
     expect(requests.where((r) => r.startsWith('PATCH /books/63/read-aloud-sync')), isEmpty);
+  });
+
+  test('Build timing index turns edition sync on, which queues the book', () async {
+    final (c, requests) = await editionSyncBook(id: 65);
+    expect(c.indexButton, IndexButton.build);
+    expect(await c.generateIndex(), isTrue);
+    expect(requests, contains('PATCH /edition-sync/books/65/state {"syncEnabled":true}'));
+    expect(requests, contains('PATCH /books/65/read-aloud-sync {"mode":"auto"}'));
+    expect(c.indexButton, IndexButton.queued);
+    expect(c.indexGenerating, isFalse);
+  });
+
+  test('Rebuild discards a ready index and shows it queued, though the server says stale', () async {
+    final (c, requests) = await editionSyncBook(id: 66, enabled: true, stored: 'ready', readAloudMode: 'auto');
+    expect(c.indexButton, IndexButton.rebuild);
+    expect(await c.generateIndex(), isTrue);
+    expect(requests, contains('POST /edition-sync/books/66/reindex'));
+    expect(requests.where((r) => r.startsWith('POST /edition-sync/books/66/run')), isEmpty);
+    expect(c.editionSync?.status, EditionSyncIndexStatus.stale);
+    expect(c.indexButton, IndexButton.queued);
+  });
+
+  test('a failed index offers Retry, an out-of-date one Update', () async {
+    final (failed, failedRequests) =
+        await editionSyncBook(id: 67, enabled: true, stored: 'failed', readAloudMode: 'auto');
+    expect(failed.indexButton, IndexButton.retry);
+    expect(await failed.generateIndex(), isTrue);
+    expect(failedRequests, contains('POST /edition-sync/books/67/retry'));
+    expect(failed.indexButton, IndexButton.queued);
+
+    final (stale, staleRequests) = await editionSyncBook(id: 68, enabled: true, stored: 'stale', readAloudMode: 'auto');
+    expect(stale.indexButton, IndexButton.update);
+    expect(await stale.generateIndex(), isTrue);
+    expect(staleRequests, contains('POST /edition-sync/books/68/run'));
+    expect(stale.indexButton, IndexButton.queued);
+  });
+
+  test('only an admin can turn sync on: no index button', () async {
+    for (final (i, reason) in [(0, 'server_disabled'), (1, 'permission_denied')]) {
+      final (c, _) = await editionSyncBook(id: 69 + i, offReason: reason);
+      expect(c.indexButton, isNull, reason: reason);
+    }
+  });
+
+  test('a server that keeps sync off says so instead of closing quietly', () async {
+    final (c, requests) = await editionSyncBook(id: 71, serverOff: true);
+    final notices = <PositionSyncNotice>[];
+    c.onNotice = notices.add;
+    expect(await c.generateIndex(), isFalse);
+    expect(notices.single.message, PositionSyncCopy.toastIndexSyncOff);
+    expect(requests.where((r) => r.startsWith('POST')), isEmpty);
+  });
+
+  test('read-aloud sync off is turned back on, or the rebuilt index would go unused', () async {
+    final (c, requests) = await editionSyncBook(id: 72, enabled: true, stored: 'ready');
+    expect(await c.generateIndex(), isTrue);
+    expect(requests, contains('PATCH /books/72/read-aloud-sync {"mode":"auto"}'));
+    expect(requests, contains('POST /edition-sync/books/72/reindex'));
+  });
+
+  test('a server from before rebuilds offers no Rebuild', () async {
+    final (c, _) = await editionSyncBook(id: 73, enabled: true, stored: 'ready', readAloudMode: 'auto', oldServer: true);
+    expect(c.indexButton, isNull);
   });
 
   test('an action that is not edition sync\'s sends nothing', () async {

@@ -9,67 +9,151 @@ const watchlistOwnedEbook = Color(0xFF4F9D6C);
 const watchlistOwnedAudio = Color(0xFF8C6CD0);
 const watchlistMissing = Color(0xFFE0A24A);
 const watchlistUpcoming = Color(0xFF7DA2E0);
+const watchlistDate = Color(0xFFE8B36A);
 
-/// The card's date top-left, the series number top-right and one tile per
-/// format the card covers bottom-left (ebook first), drawn over a cover in a
-/// Stack.
+/// The card's date top-left with one small tile per format the card covers
+/// under it (ebook first), and its series line along the bottom, drawn over
+/// a cover in a Stack. On a cover too narrow for the full date, the date
+/// drops its year ([WatchlistInfo.cardBadgeCompact]).
 class WatchlistCoverBadges extends StatelessWidget {
   final Map<String, dynamic> item;
 
   const WatchlistCoverBadges({super.key, required this.item});
 
+  static const _dateStyle = TextStyle(
+    color: Color(0xFF2A1A05),
+    fontSize: 9,
+    fontWeight: FontWeight.w700,
+  );
+
   @override
   Widget build(BuildContext context) {
     final info = WatchlistInfo.of(item);
     if (info == null) return const SizedBox.shrink();
-    final label = info.cardBadge;
-    final index = info.seriesIndex;
-    final hasIndex = index != null && index.isNotEmpty;
+    final series = info.seriesLine;
     return Positioned.fill(
       child: IgnorePointer(
-        // The pills sit side by side on a narrow cover, so a large system
-        // font must not push them into each other.
+        // A large system font must not push the pill past a narrow cover.
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.3,
-          child: Stack(children: [
-            if (label != null)
-              Positioned(
-                top: 4,
-                left: 4,
-                right: hasIndex ? 36 : 4,
-                child: Align(alignment: Alignment.centerLeft, child: _pill(label)),
-              ),
-            if (hasIndex) Positioned(top: 4, right: 4, child: _pill('#$index')),
-            Positioned(
-              left: 4,
-              bottom: 4,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                for (final format in info.formats) ...[
-                  if (format != info.formats.first) const SizedBox(width: 3),
-                  WatchlistFormatTile(info: info, format: format),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final label = _label(context, info, constraints.maxWidth - 8);
+              return Stack(
+                children: [
+                  if (series != null)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x00000000), Color(0xCC000000)],
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(5, 14, 5, 4),
+                          child: Text(
+                            series,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFFE6E6E6),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                              height: 1.25,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    top: 4,
+                    left: 4,
+                    right: 4,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (label != null) _pill(label),
+                        if (label != null) const SizedBox(height: 3),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final format in info.formats) ...[
+                              if (format != info.formats.first)
+                                const SizedBox(width: 3),
+                              WatchlistFormatTile(
+                                info: info,
+                                format: format,
+                                size: 16,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
-              ]),
-            ),
-          ]),
+              );
+            },
+          ),
         ),
       ),
     );
   }
 
+  /// The full date when it fits in [width], else the compact one.
+  static String? _label(
+    BuildContext context,
+    WatchlistInfo info,
+    double width,
+  ) {
+    final full = info.cardBadge;
+    if (full == null || !width.isFinite) return full;
+    // Measured in the style the pill's Text draws in, the app's font included.
+    final style = DefaultTextStyle.of(context).style.merge(_dateStyle);
+    final scaler = MediaQuery.textScalerOf(context);
+    final key = '$full|${style.fontFamily}|${scaler.scale(_dateStyle.fontSize!)}';
+    // A grid repeats a few dates over many cards and rebuilds them as it
+    // scrolls: each date is measured once.
+    final measured = _widths[key] ??= _measure(full, style, scaler);
+    if (_widths.length > 400) _widths.clear();
+    return measured + 10 <= width ? full : info.cardBadgeCompact;
+  }
+
+  static final _widths = <String, double>{};
+
+  static double _measure(String text, TextStyle style, TextScaler scaler) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
   static Widget _pill(String text) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w600)),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+    decoration: BoxDecoration(
+      color: watchlistDate,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: _dateStyle,
+    ),
+  );
 }
 
-/// One 24x24 tile saying where a format stands: filled when owned, an amber
+/// One [size]-square tile (24 by default) saying where a format stands: filled when owned, an amber
 /// outline when missing, a dashed blue outline when still to come, and a
 /// download arrow (or its percent, once known) while a request is fetching it.
 class WatchlistFormatTile extends StatelessWidget {
@@ -118,7 +202,7 @@ class WatchlistFormatTile extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       child: Text('$percent%',
                           maxLines: 1,
-                          style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w800, color: watchlistUpcoming)),
+                          style: TextStyle(fontSize: size * (size < 20 ? 0.42 : 0.36), fontWeight: FontWeight.w800, color: watchlistUpcoming)),
                     ),
                   ),
                 )
