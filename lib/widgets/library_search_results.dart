@@ -14,6 +14,7 @@ import 'book_detail_sheet.dart';
 import 'episode_list_sheet.dart';
 import 'narrator_books_sheet.dart';
 import 'series_books_sheet.dart';
+import 'fork/theme/hooks.dart'; // Fork
 
 class BookResultTile extends StatelessWidget {
   final Map<String, dynamic> item;
@@ -136,7 +137,7 @@ class BookResultTile extends StatelessWidget {
                       ),
                   ],
                 ),
-              ),
+              ).forkCover(context), // Fork
               Expanded(
                 child: Padding(
                   padding:
@@ -337,7 +338,7 @@ class EpisodeResultTile extends StatelessWidget {
                         errorWidget: (_, __, ___) => _ph(cs),
                       )
                     : _ph(cs),
-              ),
+              ).forkCover(context), // Fork
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

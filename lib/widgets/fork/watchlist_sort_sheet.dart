@@ -5,10 +5,14 @@
 // library_screen.dart opens this instead for the Watchlist. See FORK_NOTES.md.
 
 import 'package:flutter/material.dart';
+import 'theme/backdrop.dart' show forkPanelDecoration; // Fork
 
 import '../../screens/library_screen.dart';
 import '../../services/api_service.dart';
+import '../../services/fork/watchlist_view_prefs.dart';
 import '../library_sort_filter_sheet.dart';
+import '../tints.dart';
+import 'segmented.dart';
 
 enum WatchlistSort { date, title, author }
 
@@ -43,21 +47,23 @@ class WatchlistSortChoice {
 }
 
 /// Opens the sheet; [onChanged] runs after every change, with
-/// [WatchlistSortChoice] already updated.
-Future<void> showWatchlistSortSheet(BuildContext context, {required VoidCallback onChanged}) {
-  return showModalBottomSheet(
+/// [WatchlistSortChoice] already updated. A View or Cover change runs
+/// [onLook] instead when given: it only redraws the loaded cards.
+Future<void> showWatchlistSortSheet(BuildContext context, {required VoidCallback onChanged, VoidCallback? onLook}) {
+  return showModalBottomSheet( // Fork
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _WatchlistSortSheet(onChanged: onChanged),
+    builder: (_) => _WatchlistSortSheet(onChanged: onChanged, onLook: onLook),
   );
 }
 
 class _WatchlistSortSheet extends StatefulWidget {
   final VoidCallback onChanged;
+  final VoidCallback? onLook;
 
-  const _WatchlistSortSheet({required this.onChanged});
+  const _WatchlistSortSheet({required this.onChanged, this.onLook});
 
   @override
   State<_WatchlistSortSheet> createState() => _WatchlistSortSheetState();
@@ -70,13 +76,29 @@ class _WatchlistSortSheetState extends State<_WatchlistSortSheet> {
     (WatchlistSort.author, 'Author', Icons.person_rounded),
   ];
 
+  static const _statusIcons = {
+    'missing': Icons.remove_circle_outline_rounded,
+    'upcoming': Icons.schedule_rounded,
+    'in_progress': Icons.downloading_rounded,
+    'needs_attention': Icons.error_outline_rounded,
+    'in_library': Icons.library_books_rounded,
+  };
+
+  int _tab = 0;
+
+  /// As the Library sheet: a new sort takes its natural direction, and the
+  /// chosen one again flips it. The sheet stays open, the grid updating
+  /// behind it.
   void _pick(WatchlistSort sort) {
-    if (sort != WatchlistSortChoice.sort) {
-      WatchlistSortChoice.sort = sort;
-      WatchlistSortChoice.desc = WatchlistSortChoice.defaultDesc(sort);
-      widget.onChanged();
-    }
-    Navigator.pop(context);
+    setState(() {
+      if (sort == WatchlistSortChoice.sort) {
+        WatchlistSortChoice.desc = !WatchlistSortChoice.desc;
+      } else {
+        WatchlistSortChoice.sort = sort;
+        WatchlistSortChoice.desc = WatchlistSortChoice.defaultDesc(sort);
+      }
+    });
+    widget.onChanged();
   }
 
   void _toggleStatus(String status) {
@@ -88,20 +110,153 @@ class _WatchlistSortSheetState extends State<_WatchlistSortSheet> {
     widget.onChanged();
   }
 
-  void _setDesc(bool desc) {
-    if (desc == WatchlistSortChoice.desc) return;
-    setState(() => WatchlistSortChoice.desc = desc);
-    widget.onChanged();
+  // The setters change the choice before they save it, so the rebuild and
+  // the redraw already see it.
+  void _setView(WatchlistView view) {
+    WatchlistViewPrefs.setView(view);
+    setState(() {});
+    (widget.onLook ?? widget.onChanged)();
   }
+
+  void _setCover(WatchlistCover cover) {
+    WatchlistViewPrefs.setCover(cover);
+    setState(() {});
+    (widget.onLook ?? widget.onChanged)();
+  }
+
+  Widget _labelled(ColorScheme cs, String label, Widget control) => Row(children: [
+        SizedBox(
+          width: 68,
+          child: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: cs.onSurface)),
+        ),
+        Expanded(child: control),
+      ]);
+
+  Widget _viewTab(ColorScheme cs) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _labelled(
+            cs,
+            'Layout',
+            ForkSegmented<WatchlistView>(
+              segments: const [
+                ForkSegment(WatchlistView.grid, 'Grid', icon: Icons.grid_view_rounded),
+                ForkSegment(WatchlistView.list, 'List', icon: Icons.view_list_rounded),
+              ],
+              selected: WatchlistViewPrefs.view,
+              onChanged: _setView,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _labelled(
+            cs,
+            'Cover',
+            ForkSegmented<WatchlistCover>(
+              segments: const [
+                ForkSegment(WatchlistCover.primary, 'Primary'),
+                ForkSegment(WatchlistCover.ebook, 'Ebook'),
+                ForkSegment(WatchlistCover.audiobook, 'Audiobook'),
+              ],
+              selected: WatchlistViewPrefs.cover,
+              onChanged: _setCover,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            switch (WatchlistViewPrefs.cover) {
+              WatchlistCover.primary => 'The ebook cover when only the ebook is wanted, else the audiobook cover.',
+              WatchlistCover.ebook => 'Every release in its ebook cover.',
+              WatchlistCover.audiobook => 'Every release in its audiobook cover.',
+            },
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          ),
+        ],
+      );
+
+  Widget _directionChip(ColorScheme cs) {
+    final desc = WatchlistSortChoice.desc;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+          color: cs.primary.withValues(alpha: Tints.soft), borderRadius: BorderRadius.circular(12)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(desc ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded, size: 14, color: cs.primary),
+        const SizedBox(width: 4),
+        Text(desc ? 'DESC' : 'ASC', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cs.primary)),
+      ]),
+    );
+  }
+
+  Widget _sortTab(ColorScheme cs) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (sort, label, icon) in _options)
+            SheetOption(
+              icon: icon,
+              label: label,
+              selected: sort == WatchlistSortChoice.sort,
+              selectedColor: cs.primary,
+              trailing: sort == WatchlistSortChoice.sort ? _directionChip(cs) : null,
+              onTap: () => _pick(sort),
+            ),
+        ],
+      );
+
+  Widget _statusRow(ColorScheme cs, String status, String label) {
+    final on = WatchlistReleaseFilter.status.contains(status);
+    return GestureDetector(
+      onTap: () => _toggleStatus(status),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        margin: const EdgeInsets.only(bottom: 4),
+        decoration: BoxDecoration(
+          color: on ? cs.primary.withValues(alpha: Tints.soft) : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(children: [
+          Icon(_statusIcons[status] ?? Icons.label_rounded, size: 20, color: on ? cs.primary : cs.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                    color: on ? cs.primary : cs.onSurface)),
+          ),
+          Switch(value: on, onChanged: (_) => _toggleStatus(status), activeThumbColor: cs.primary),
+        ]),
+      ),
+    );
+  }
+
+  Widget _showTab(ColorScheme cs) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (status, label) in WatchlistReleaseFilter.options) _statusRow(cs, status, label),
+          const SizedBox(height: 4),
+          Text(
+            WatchlistReleaseFilter.status.isEmpty
+                ? 'Showing everything BookOrbit watches in this window, owned books included.'
+                : 'Showing only the picked kinds.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final picked = WatchlistReleaseFilter.status.length;
     return Container(
-      decoration: BoxDecoration(
+      decoration: forkPanelDecoration(context, BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      )), // Fork
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(context).viewPadding.bottom + 16),
         child: Column(
@@ -117,49 +272,19 @@ class _WatchlistSortSheetState extends State<_WatchlistSortSheet> {
               ),
             ),
             const SizedBox(height: 16),
-            Center(
-              child: Text(WatchlistReleaseFilter.when == WatchlistWhen.outNow ? 'Sort recent' : 'Sort upcoming',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: cs.primary)),
+            ForkSegmented<int>(
+              segments: [
+                const ForkSegment(0, 'Sort', icon: Icons.sort_rounded),
+                ForkSegment(1, 'Show', icon: Icons.filter_list_rounded, count: picked == 0 ? null : picked),
+                const ForkSegment(2, 'View', icon: Icons.view_module_rounded),
+              ],
+              selected: _tab,
+              onChanged: (tab) => setState(() => _tab = tab),
             ),
             const SizedBox(height: 12),
-            for (final (sort, label, icon) in _options)
-              SheetOption(
-                icon: icon,
-                label: label,
-                selected: sort == WatchlistSortChoice.sort,
-                selectedColor: cs.primary,
-                onTap: () => _pick(sort),
-              ),
-            const Divider(height: 24),
-            for (final desc in const [false, true])
-              SheetOption(
-                icon: desc ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
-                label: desc ? 'Descending' : 'Ascending',
-                selected: desc == WatchlistSortChoice.desc,
-                selectedColor: cs.primary,
-                onTap: () => _setDesc(desc),
-              ),
-            const Divider(height: 24),
-            Center(
-              child: Text('Show', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: cs.primary)),
-            ),
-            const SizedBox(height: 12),
-            Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-              for (final (status, label) in WatchlistReleaseFilter.options)
-                FilterChip(
-                  label: Text(label),
-                  selected: WatchlistReleaseFilter.status.contains(status),
-                  onSelected: (_) => _toggleStatus(status),
-                ),
-            ]),
-            const SizedBox(height: 8),
-            Text(
-              WatchlistReleaseFilter.status.isEmpty
-                  ? 'Showing everything BookOrbit watches in this window, owned books included.'
-                  : 'Showing only the picked kinds.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-            ),
+            // All tabs stay laid out, so the sheet keeps the tallest one's
+            // height and nothing jumps when switching.
+            IndexedStack(index: _tab, sizing: StackFit.loose, children: [_sortTab(cs), _showTab(cs), _viewTab(cs)]),
           ],
         ),
       ),

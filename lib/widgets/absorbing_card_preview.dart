@@ -51,7 +51,7 @@ class AbsorbingCardPreview extends StatelessWidget {
               listenable: Listenable.merge([flatNotifier, einkModeNotifier]),
               builder: (_, __) => flatNotifier.value || einkModeNotifier.value
                   ? const SizedBox.shrink()
-                  : forkGlowOr(context, const CoverGlow(height: height - 18)), // Fork
+                  : forkGlowOr(context, const CoverGlow(height: height - 18), borderRadius: BorderRadius.circular(19)), // Fork
             ),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),

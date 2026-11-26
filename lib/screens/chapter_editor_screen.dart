@@ -11,6 +11,7 @@ import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/audio_player_service.dart';
 import '../widgets/adaptive_modal.dart';
+import '../widgets/fork/theme/route_backdrop.dart' show forkSolidGround; // Fork
 import '../services/bookorbit_chapters.dart';
 import '../services/chapter_start_finder.dart';
 import '../services/download_service.dart';
@@ -1013,7 +1014,7 @@ class _ChapterEditBodyState extends State<ChapterEditBody>
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: forkSolidGround(Theme.of(context)), // Fork
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       desktopScrollWrap: false,
       builder: (_) => _ChapterLookupSheet(

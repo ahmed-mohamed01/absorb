@@ -73,6 +73,7 @@ import 'services/fork/connection_warmer.dart';
 import 'widgets/fork/back_gesture.dart';
 import 'services/fork/theme/theme_store.dart'; // Fork
 import 'widgets/fork/theme/theme_reveal.dart'; // Fork
+import 'widgets/fork/theme/route_backdrop.dart'; // Fork
 
 /// Global notifier so any widget (e.g. settings) can change the theme instantly.
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.dark);
@@ -539,7 +540,7 @@ class AbsorbApp extends StatelessWidget {
           );
         }
 
-            final pageTransition = isEink
+            final pageTransition = ForkBackdropTransitions(isEink // Fork
                 ? const PageTransitionsTheme(
                     builders: {
                       TargetPlatform.android: _InstantPageTransitionsBuilder(),
@@ -551,7 +552,7 @@ class AbsorbApp extends StatelessWidget {
                       TargetPlatform.android: ForkPageTransitionsBuilder(), // Fork
                       TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
                     },
-                  );
+                  )); // Fork
 
             return MaterialApp(
               navigatorKey: rootNavigatorKey,

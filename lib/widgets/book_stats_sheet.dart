@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/auth_provider.dart';
 import '../services/book_stats_service.dart';
+import 'fork/theme/backdrop.dart' show forkSheetBackdropBehind; // Fork
 
 /// Listening stats for one book: always the reader's own, plus a server-wide
 /// picture for admins (who listened, who finished, how long altogether).
@@ -21,7 +22,7 @@ Future<void> showBookStatsSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (ctx) => DraggableScrollableSheet(
+    builder: (ctx) => forkSheetBackdropBehind(ctx, DraggableScrollableSheet( // Fork
       expand: false,
       initialChildSize: 0.7,
       minChildSize: 0.4,
@@ -32,7 +33,7 @@ Future<void> showBookStatsSheet(
         episodeId: episodeId,
         scrollController: scrollController,
       ),
-    ),
+    )), // Fork
   );
 }
 

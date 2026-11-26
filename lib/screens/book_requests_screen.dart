@@ -16,6 +16,11 @@ import '../widgets/absorb_page_header.dart';
 import '../widgets/book_detail_sheet.dart';
 import '../widgets/overlay_toast.dart';
 import 'book_request_release_screen.dart';
+import 'fork/requests_fork_imports.dart'; // Fork
+
+part 'fork/requests_library_view.dart'; // Fork
+part 'fork/requests_search_fork.dart'; // Fork
+part 'fork/requests_list_fork.dart'; // Fork
 
 /// BookOrbit book requests: ask for a book the library doesn't have, follow
 /// your requests, and (for managers) approve or reject everyone's. Picking a
@@ -29,7 +34,7 @@ class BookRequestsScreen extends StatefulWidget {
   const BookRequestsScreen({super.key, this.initialQuery = '', this.openList = false});
 
   static Future<void> open(BuildContext context, {String query = '', bool openList = false}) =>
-      Navigator.push(
+      forkOpenRequestsInLibrary(context, query: query, openList: openList) ?? Navigator.push( // Fork: the Library's Requests
         context,
         MaterialPageRoute(builder: (_) => BookRequestsScreen(initialQuery: query, openList: openList)),
       );

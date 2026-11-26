@@ -2,6 +2,7 @@
 // Every setting only this fork has goes here, so Settings itself keeps one
 // hook line. See FORK_NOTES.md.
 import 'package:flutter/material.dart';
+import 'theme/surfaces.dart'; // Fork
 
 import '../../services/fork/fork_settings.dart';
 import '../../services/fork/haptics.dart';
@@ -78,7 +79,10 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Fork settings')),
+      appBar: AppBar(
+        toolbarHeight: forkPageToolbarHeight(context),
+        title: forkPageTitle(context, const Text('Fork settings'), title: 'Fork settings'),
+      ),
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [

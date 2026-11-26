@@ -2499,7 +2499,11 @@ class _ReaderAppearancePreview extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Column(
+          // Inside the 1 px border: the accent strip and the overflow fade
+          // would otherwise paint over its corners.
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(11),
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
@@ -2607,6 +2611,7 @@ class _ReaderAppearancePreview extends StatelessWidget {
                   ),
                 ),
             ],
+          ),
           ),
         ),
       ),

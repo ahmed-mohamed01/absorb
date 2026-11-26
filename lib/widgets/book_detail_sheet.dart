@@ -93,6 +93,7 @@ import '../screens/fork/watchlist_release_screen.dart';
 import 'fork/edit_metadata_page.dart';
 import 'fork/cover_flight.dart';
 import 'fork/mini_player.dart' show ForkMiniPlayer; // Fork
+import 'fork/theme/backdrop.dart'; // Fork
 part 'fork/book_detail_fork.dart';
 part 'fork/book_detail_redesign.dart';
 part 'fork/watchlist_detail.dart';
@@ -764,7 +765,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
       ),
       child: Stack(children: [
         // Cover-derived color gradient background - lighter than blurred image.
-        Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+        Positioned.fill(child: forkGlowOr(context, DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient( // Fork
           begin: Alignment.topCenter, end: Alignment.bottomCenter,
           stops: const [0.0, 0.4, 1.0],
           colors: [
@@ -772,7 +773,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
             Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.85),
             Theme.of(context).scaffoldBackgroundColor,
           ],
-        )))),
+        ))))), // Fork
         // Don't block sheet rendering on cover-scheme palette generation -
         // on iOS it can stall indefinitely when a download is saturating the
         // connection pool, leaving the sheet stuck with an undismissable

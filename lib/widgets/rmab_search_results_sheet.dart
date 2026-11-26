@@ -14,6 +14,7 @@ import 'rmab_config_sheet.dart'
     show kRmabBaseUrlKey, kRmabApiTokenKey, loadRmabCustomHeaders;
 import 'rmab_request_status_chip.dart';
 import 'stackable_sheet.dart';
+import 'fork/theme/surfaces.dart' show kForkCentreCovers; // Fork
 
 /// Open the RMAB search-results sheet, prefilled with [initialQuery] and
 /// running the first search automatically when the query is non-empty.
@@ -348,7 +349,7 @@ class _RmabResultRow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: kForkCentreCovers ? CrossAxisAlignment.center : CrossAxisAlignment.start, // Fork
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),

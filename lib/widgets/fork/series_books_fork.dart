@@ -318,7 +318,7 @@ extension _ForkSeriesLayout on _SeriesBooksSheetState {
         child: Card(
           elevation: 0,
           color: cs.surfaceContainerHigh,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: forkCardShape(context, RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () {
@@ -334,8 +334,10 @@ extension _ForkSeriesLayout on _SeriesBooksSheetState {
             child: SizedBox(
               height: 112,
               child: Row(children: [
-                ForkShelfCover( // Fork: each book's own shape
-                  frames: _forkFrames, item: book,
+                // Each cover at the row's full height, centred in a box as
+                // wide as the shelf's widest cover, so every row's text lines up.
+                forkCardCover(context, ForkShelfCover( // Fork: each book's own shape
+                  frames: _forkFrames, item: book, slot: _forkFrames.widest,
                   child: Stack(children: [
                     Positioned.fill(
                       child: coverUrl != null
@@ -380,7 +382,7 @@ extension _ForkSeriesLayout on _SeriesBooksSheetState {
                         child: CoverStateBadges(isDownloaded: isDownloaded, isFinished: false, isSkimmed: isSkimmed),
                       ),
                   ]),
-                ),
+                )),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

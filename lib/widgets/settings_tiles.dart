@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'expressive.dart';
 import 'tints.dart';
+import 'fork/theme/route_backdrop.dart' show forkSolidGround; // Fork
 
 /// A settings section's row on the main settings list: the section's icon on
 /// a tinted tile, its name, and a line of what it's set to now. Opens the
@@ -107,7 +108,7 @@ class SettingsPage extends StatelessWidget {
               pinned: true,
               delegate: _PinnedHeader(
                 height: pinnedHeight,
-                child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: pinned),
+                child: ColoredBox(color: forkSolidGround(Theme.of(context)), child: pinned), // Fork
               ),
             )
           else if (pinned != null)

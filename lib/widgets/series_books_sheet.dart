@@ -39,6 +39,7 @@ import 'fork/shelf_cover_frames.dart'; // Fork
 import 'fork/tinted_sheet.dart'; // Fork
 import '../services/fork/cover_frame.dart'; // Fork
 import 'fork/menu_list.dart'; // Fork
+import 'fork/theme/hooks.dart'; // Fork
 
 part 'fork/series_books_fork.dart'; // Fork
 
@@ -1405,7 +1406,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [tint, Colors.transparent],
+          colors: [forkBackdrop(context) == null ? tint : Colors.transparent, Colors.transparent], // Fork
         ),
       ),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -1561,7 +1562,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
               ),
           ],
         ),
-      ),
+      ).forkBackdropUnder(context), // Fork
     );
   }
 

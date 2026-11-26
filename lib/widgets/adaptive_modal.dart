@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../utils/desktop_workspace.dart';
 import 'desktop_wheel_scroll_region.dart';
+import 'fork/theme/hooks.dart'; // Fork
 
 enum DialogWidthClass {
   action(480),
@@ -118,7 +119,7 @@ Future<T?> showAdaptiveSheetDialog<T>({
       maxChildSize: maxChildSize,
       snap: snap,
       builder: (c, sc) => ModalSurface(desktop: false, child: builder(c, sc)),
-    ),
+    ).forkSurface(ctx, backgroundColor), // Fork
   );
 }
 
@@ -161,7 +162,7 @@ Future<T?> showAdaptiveActionMenu<T>({
     isDismissible: isDismissible,
     showDragHandle: showDragHandle,
     constraints: constraints,
-    builder: (ctx) => ModalSurface(desktop: false, child: builder(ctx)),
+    builder: (ctx) => forkAdaptiveSurface(ctx, backgroundColor, (ctx) => ModalSurface(desktop: false, child: builder(ctx))), // Fork
   );
 }
 
@@ -245,7 +246,7 @@ Future<T?> showDesktopModalDialog<T>({
                   onRouteDisposed: onRouteDisposed,
                 ),
               ),
-            ),
+            ).forkSurface(dialogContext, backgroundColor, desktop: true), // Fork
           ),
         ],
       ),

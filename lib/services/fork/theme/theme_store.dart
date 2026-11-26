@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:fork_assets/fork_assets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../main.dart' show applyThemeMode, themeNotifier;
+import '../../../main.dart' show applyThemeMode, flatNotifier, themeNotifier;
 import '../../api_service.dart';
 import '../../player_settings.dart';
 import '../../scoped_prefs.dart';
@@ -18,6 +18,7 @@ import 'bo_theme.dart';
 import '../corner_style.dart';
 import 'corners.dart';
 import 'fork_styles.dart';
+import 'surface_controls.dart';
 
 export 'corners.dart' show ForkCorners;
 
@@ -630,12 +631,14 @@ class ForkTheme {
       dialogTheme: t.dialogTheme.copyWith(backgroundColor: cs.surfaceContainer),
     );
     final r = ForkCorners.base;
-    if (r != null) return ForkCorners.shape(dressed, r, cardSide: cardSide);
-    // Absorb corners: upstream's shapes, the cards still bordered.
     final card = dressed.cardTheme.shape;
-    return card is RoundedRectangleBorder
-        ? dressed.copyWith(cardTheme: dressed.cardTheme.copyWith(shape: card.copyWith(side: cardSide)))
-        : dressed;
+    final shaped = switch (r) {
+      final radius? => ForkCorners.shape(dressed, radius, cardSide: cardSide),
+      null when card is RoundedRectangleBorder =>
+        dressed.copyWith(cardTheme: dressed.cardTheme.copyWith(shape: card.copyWith(side: cardSide))),
+      _ => dressed,
+    };
+    return isEink || flatNotifier.value ? shaped : forkSurfaceControls(shaped, r);
   }
 
   /// What main.dart rebuilds the theme on: the theme and the corner choice.

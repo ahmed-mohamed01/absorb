@@ -14,6 +14,7 @@ import '../services/bookorbit_mapper.dart';
 import '../utils/read_status.dart';
 import '../widgets/book_activity_card.dart';
 import '../widgets/overlay_toast.dart';
+import '../widgets/fork/theme/hooks.dart'; // Fork
 
 enum _Range { all, last30, last90, thisYear }
 
@@ -222,13 +223,14 @@ class _ReadingLogScreenState extends State<ReadingLogScreen> {
     final accent = widget.accent ?? cs.primary;
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: forkPageToolbarHeight(context), // Fork
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(l.readingLogTitle),
           Text(widget.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-        ]),
+        ]).forkTitle(context, title: l.readingLogTitle, subtitle: widget.title), // Fork
         actions: [
           PopupMenuButton<String>(
             tooltip: l.readingLogSortBy,
@@ -301,7 +303,7 @@ class _ReadingLogScreenState extends State<ReadingLogScreen> {
           color: cs.onSurface.withValues(alpha: 0.04),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: cs.onSurface.withValues(alpha: 0.08)),
-        ),
+        ).forkCard(context), // Fork
         child: child,
       );
 
@@ -310,7 +312,7 @@ class _ReadingLogScreenState extends State<ReadingLogScreen> {
             style: tt.labelSmall?.copyWith(
                 fontSize: 10, letterSpacing: 1, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant)),
         if (trailing != null) ...[const SizedBox(width: 8), Expanded(child: trailing)],
-      ]);
+      ]).forkSection(context, text: text, trailing: trailing); // Fork
 
   Widget _line(String label, Widget value, ColorScheme cs, TextTheme tt, {bool first = false}) => Container(
         height: 30,

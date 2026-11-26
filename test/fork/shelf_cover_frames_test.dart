@@ -28,6 +28,12 @@ void main() {
     expect(forkHasBothCovers(null), isFalse);
   });
 
+  test('list rows box every cover as wide as the shelf\'s widest one', () {
+    expect(ForkShelfFrames([_book(1), _book(2 / 3)], 1.0, ownFrames: true).widest, 1.0);
+    expect(ForkShelfFrames([_book(2 / 3)], 1.0, ownFrames: true).widest, closeTo(2 / 3, 1e-9));
+    expect(ForkShelfFrames([], 2 / 3, ownFrames: true).widest, closeTo(2 / 3, 1e-9));
+  });
+
   test('a mixed Dashboard shelf gives each book its shape in a portrait slot', () {
     final frames = ForkShelfFrames([_book(1), _book(2 / 3), _book()], 1.0, ownFrames: true);
     expect(frames.mixed, isTrue);

@@ -1,4 +1,4 @@
-import 'package:absorb/main.dart' show flatNotifier, gradientIntensityNotifier;
+import 'package:absorb/main.dart' show einkModeNotifier, flatNotifier, gradientIntensityNotifier;
 import 'package:absorb/services/fork/theme/bo_theme.dart';
 import 'package:absorb/services/fork/theme/theme_store.dart';
 import 'package:absorb/widgets/cover_glow.dart';
@@ -32,6 +32,7 @@ void main() {
   }
 
   tearDown(() {
+    einkModeNotifier.value = false;
     flatNotifier.value = false;
     gradientIntensityNotifier.value = 0.06;
   });
@@ -76,5 +77,40 @@ void main() {
     final decorations = await pump(tester);
     expect(decorations.whereType<ForkBackdropDecoration>(), isEmpty);
     expect(find.byType(CoverGlow), findsNothing);
+  });
+
+  testWidgets('a plain sheet paints the theme on its first frame and keeps its size', (tester) async {
+    ForkTheme.applyTemplate(boThemeTemplates.first);
+    const content = SizedBox(width: 140, height: 100);
+    await tester.pumpWidget(MaterialApp(
+      theme: theme,
+      home: Scaffold(
+        body: Builder(builder: (context) => forkSheetBackdropBehind(context, content)),
+      ),
+    ));
+
+    final backdrop = find.byWidgetPredicate(
+      (widget) => widget is DecoratedBox && widget.decoration is ForkBackdropDecoration,
+    );
+    expect(backdrop, findsOneWidget);
+    expect(tester.getSize(backdrop), const Size(140, 100));
+    expect(find.ancestor(of: backdrop, matching: find.byType(ClipRRect)), findsOneWidget);
+    expect(find.byType(CoverGlow), findsNothing);
+  });
+
+  testWidgets('plain sheets keep the original body in Absorb, black and e-ink modes', (tester) async {
+    const content = SizedBox(width: 140, height: 100);
+    const key = ValueKey('backdrop-context');
+    await tester.pumpWidget(const MaterialApp(home: SizedBox(key: key)));
+    final context = tester.element(find.byKey(key));
+    expect(forkSheetBackdropBehind(context, content), same(content));
+
+    ForkTheme.applyTemplate(boThemeTemplates.first);
+    flatNotifier.value = true;
+    expect(forkSheetBackdropBehind(context, content), same(content));
+
+    flatNotifier.value = false;
+    einkModeNotifier.value = true;
+    expect(forkSheetBackdropBehind(context, content), same(content));
   });
 }

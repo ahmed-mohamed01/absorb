@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'theme/surfaces.dart'; // Fork
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -451,7 +452,10 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
     if (api == null) return;
     Navigator.of(context).push(MaterialPageRoute(
       builder: (routeContext) => Scaffold(
-        appBar: AppBar(title: const Text(_kSearchOnline)),
+        appBar: AppBar(
+          toolbarHeight: forkPageToolbarHeight(routeContext),
+          title: forkPageTitle(routeContext, const Text(_kSearchOnline), title: _kSearchOnline),
+        ),
         body: ForkMatchView(
           api: api,
           itemId: widget.itemId,
@@ -573,11 +577,12 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          toolbarHeight: forkPageToolbarHeight(context),
+          title: forkPageTitle(context, Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             const Text(_kEditMetadata, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             Text(widget.bookTitle,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-          ]),
+          ]), title: _kEditMetadata, subtitle: widget.bookTitle),
           actions: [if (ready) _moreMenu()],
         ),
         bottomNavigationBar: ready && _canEdit ? _saveBar(cs, tt) : null,
@@ -1300,7 +1305,7 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-      decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(_kCardRadius)),
+      decoration: forkCardDecoration(context, BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(_kCardRadius))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         LayoutBuilder(builder: (context, box) {
           // Both covers at their own shape, the same height, as wide as fits.
@@ -1495,7 +1500,7 @@ class _Section extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(_kCardRadius)),
+      decoration: forkCardDecoration(context, BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(_kCardRadius))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(
           header: true,
