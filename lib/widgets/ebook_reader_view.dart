@@ -1767,6 +1767,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   void _toggleControls() {
     _wakeScreenAgain();
     setState(() => _showControls = !_showControls);
+    _forkMenuToggled(); // Fork
     _armControlsHide();
     if (AppPlatform.isTv) {
       if (!_showControls) {
@@ -5807,7 +5808,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
         await wc.evaluateJavascript(
             source: 'window.__absorbMO && __absorbMO.setColor("${cssHex(_readAlongColor)}")');
       }
-      final show = forkNarrationShow(n, clip, heard, _readAlongWordMode, player.isPlaying, player.speed); // Fork
+      final show = forkNarrationShow(n, clip, heard, _readAlongWordMode, player.isPlaying, player.speed, calm: _forkCalmWanted); // Fork
       var where = await wc.evaluateJavascript(
           source: show); // Fork
       if (where == '' || where == null) {
