@@ -9,6 +9,7 @@ import '../scoped_prefs.dart';
 import 'bt_route_offset.dart';
 import 'haptics.dart';
 import 'home_prefs.dart';
+import 'watchlist_view_prefs.dart';
 import 'sheet_opening.dart';
 import 'theme/theme_store.dart';
 
@@ -89,6 +90,7 @@ class ForkSettings {
     await ForkCorners.load();
     await ForkHomePrefs.load();
     await ForkHaptics.load();
+    await WatchlistViewPrefs.load();
   }
 
   static Future<void> setStillListeningCheck(bool value) async {

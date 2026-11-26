@@ -21,6 +21,23 @@ final _watchItems = BoundedMap<String, Map<String, dynamic>>(2000);
 /// the item cache must still find its covers.
 final _watchCovers = BoundedMap<String, String>(20000);
 
+/// What each item's cover is picked from, by item id, as long-lived as
+/// [_watchCovers] and for the same reason. Read by [_watchCoverUrl] and
+/// [_watchStampCover] with the current [WatchlistViewPrefs.cover].
+final _watchCoverSources = BoundedMap<String, WatchlistCoverSource>(20000);
+
+/// Gives Watchlist items already on screen the frame of the cover the
+/// current [WatchlistViewPrefs.cover] picks, so a Cover switch redraws the
+/// loaded cards in place instead of loading them again.
+void restampWatchlistCovers(Iterable<dynamic> items) {
+  for (final item in items) {
+    if (item is! Map) continue;
+    final source = _watchCoverSources['${item['id']}'];
+    final media = item['media'];
+    if (source != null && media is Map) media['coverAspectRatio'] = source.pick(WatchlistViewPrefs.cover).frame;
+  }
+}
+
 /// Followed authors from the last author list, as ABS author maps.
 final _watchAuthors = BoundedMap<String, Map<String, dynamic>>(2000);
 
@@ -160,6 +177,7 @@ void _watchlistClearCaches() {
   _watchAuthorReReadAt.clear();
   _watchItems.clear();
   _watchCovers.clear();
+  _watchCoverSources.clear();
   _watchAuthors.clear();
   _watchSummaries.clear();
 }
@@ -369,9 +387,9 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
       'media': {
         'id': id,
         'libraryItemId': id,
-        // No `coverAspectRatio`: it switches shelves to per-book shapes, and
-        // the Watchlist follows its library's cover setting like any other.
-        'coverPath': coverUrl != null ? '/watchlist/cover' : null,
+        // `coverAspectRatio` is stamped by _watchStampCover from the Cover
+        // setting, so grids draw each card in its cover's shape.
+        'coverPath': _watchHasCover(work) ? '/watchlist/cover' : null,
         'metadata': {
           'title': title,
           'titleIgnorePrefix': title,
@@ -421,7 +439,20 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
     _watchStampProgress(work, releases);
     if (remember) _watchItems[id] = item;
     if (coverUrl != null) _watchCovers[id] = coverUrl;
+    // Wanted is the work's, not this card's: Recent and Upcoming split a
+    // work's formats across two cards that share one id and one cover.
+    _watchCoverSources[id] = WatchlistCoverSource.of(work, _watchWorkFormats(work, authorModes as Map?));
+    _watchStampCover(item);
     return item;
+  }
+
+  /// Whether any picture can stand for [work]: its book art, its Audible
+  /// art or a library book that owns one of its formats.
+  static bool _watchHasCover(Map<String, dynamic> work) {
+    final ids = work['matchedBookIds'];
+    return work['coverUrl'] is String ||
+        work['audioCoverUrl'] is String ||
+        (ids is Map && ids.values.any((v) => v is num));
   }
 
   /// Writes `requestProgress` onto [work] for each format whose request is
@@ -453,7 +484,12 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
     if (w is! Map) return;
     final work = w['work'];
     if (work is Map<String, dynamic>) _watchStampProgress(work, (w['releases'] as Map?) ?? const {});
+    _watchStampCover(item);
   }
+
+  /// Gives [item] the frame of the cover the Cover setting picks for it, so
+  /// grids lay it out in that shape the way they do a library book.
+  void _watchStampCover(Map<String, dynamic> item) => restampWatchlistCovers([item]);
 
   /// A cached item by id: the item cache, else the last full release merge.
   Map<String, dynamic>? _watchItemFor(String itemId) {
@@ -841,8 +877,11 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
   Future<Map<String, dynamic>> _watchSeriesItemsPage(String seriesId, int page, int limit) async {
     final works = await _watchSeriesWorks(seriesId) ?? const [];
     final from = math.min(page * limit, works.length);
+    final slice = works.sublist(from, math.min(from + limit, works.length));
+    // The author's works are kept for a minute, maybe from before a Cover switch.
+    restampWatchlistCovers(slice);
     return {
-      'results': works.sublist(from, math.min(from + limit, works.length)),
+      'results': slice,
       'total': works.length,
       'limit': limit,
       'page': page,
@@ -934,10 +973,15 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
     final limit = (int.tryParse(q['limit'] ?? '') ?? 20).clamp(1, 100);
     switch (sub) {
       case 'personalized':
-        return BookOrbitApiService._json(await _cached(
+        final shelves = await _cached(
             'personalized:${ApiService.watchlistLibraryId}:${q['shelves'] ?? ''}:${q['limit'] ?? ''}',
             const Duration(seconds: 20),
-            () => _watchShelves(q)));
+            () => _watchShelves(q));
+        // Kept shelves may predate a Cover switch.
+        for (final shelf in shelves) {
+          restampWatchlistCovers((shelf['entities'] as List?) ?? const []);
+        }
+        return BookOrbitApiService._json(shelves);
       case 'items':
         final seriesId = _watchSeriesFilter(q['filter']);
         if (seriesId != null) return BookOrbitApiService._json(await _watchSeriesItemsPage(seriesId, page, limit));
@@ -1008,7 +1052,11 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
   }
 
   String _watchCoverUrl(String itemId) {
-    final cover = _watchCovers[_watchItemKey(itemId)] ?? '';
+    final key = _watchItemKey(itemId);
+    final pick = _watchCoverSources[key]?.pick(WatchlistViewPrefs.cover);
+    // An owned format shows the cover its library book has.
+    if (pick?.ownedBookId != null) return getCoverUrl('${pick!.ownedBookId}', coverSlot: pick.slot);
+    final cover = pick?.url ?? _watchCovers[key] ?? '';
     return BookOrbitMediaProxy.instance.urlFor('/api/v1/monitored/cover?url=${Uri.encodeQueryComponent(cover)}');
   }
 
@@ -1024,6 +1072,7 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
     w['work'] = work;
     final cover = work['coverUrl'];
     if (cover is String) _watchCovers[id] = cover;
+    _watchCoverSources[id] = WatchlistCoverSource.of(work, _watchWorkFormats(work, w['authorModes'] as Map?));
     final releases = w['releases'];
     if (releases is! Map) return;
     for (final format in _watchFormats) {
