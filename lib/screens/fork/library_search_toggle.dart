@@ -74,6 +74,8 @@ mixin _ForkSearchToggle on State<LibraryScreen>, TickerProvider {
   /// Opens the search box and focuses it once it is in the tree.
   void _forkOpenSearch() {
     if (!mounted) return;
+    // The search box lives in the library's header, which Book requests hide.
+    ForkRequestsLibrary.instance.close();
     if (!_forkSearchOpen) {
       // The header's icon swaps for the box; the rest follows the animation.
       setState(() => _forkSearchOpen = true);

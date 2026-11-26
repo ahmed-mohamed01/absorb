@@ -10,6 +10,7 @@
 // library_picker_sheet.dart builds it through [forkLibraryPicker]. Plain
 // English text. See FORK_NOTES.md.
 import 'package:flutter/material.dart';
+import 'theme/backdrop.dart' show forkPanelDecoration; // Fork
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -17,6 +18,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/library_provider.dart';
 import '../../screens/book_requests_screen.dart';
 import '../../services/api_service.dart';
+import '../../services/fork/requests_library.dart';
 import 'library_icon.dart';
 import 'library_picker_model.dart';
 import 'watchlist_picker_badge.dart';
@@ -32,26 +34,44 @@ Widget forkLibraryPicker(
 }) {
   final auth = ctx.read<AuthProvider>();
   final api = auth.apiService;
+  final account = ForkRequestsLibrary.accountOf(auth.serverUrl, auth.userId);
+  final requests = ForkRequestsLibrary.instance;
+  // While the Library shows Book requests, their row is the selected one.
+  final inRequests = api is BookOrbitApiService && requests.showsFor(account);
   return ForkLibraryPicker(
     libraries: libraries,
     title: l.selectLibrary,
     fallbackName: l.libraryFallback,
-    isSelected: (library) => library['id'] == lib.selectedLibraryId,
+    isSelected: (library) => !inRequests && library['id'] == lib.selectedLibraryId,
     onPick: (library, selected) {
       Navigator.pop(ctx);
-      if (!selected) lib.selectLibrary(library['id'] as String);
+      // A new library leaves the requests once it is selected (the Library
+      // listens), so the old one never shows in between.
+      if (library['id'] != lib.selectedLibraryId) {
+        lib.selectLibrary(library['id'] as String);
+      } else {
+        requests.close();
+      }
     },
     dockSummary: api is BookOrbitApiService ? api.forkDockSummary : null,
     watchlistUpcoming: api is BookOrbitApiService ? api.forkWatchlistUpcoming : null,
     requestsTitle: l.breqTitle,
-    requestsAccount: '${auth.serverUrl}|${auth.userId}',
-    canRequest: api is BookOrbitApiService ? api.forkCanRequestBooks : null,
+    requestsAccount: account,
+    requestsSelected: inRequests,
+    canRequest: api is BookOrbitApiService
+        ? () async {
+            final on = await api.forkCanRequestBooks();
+            // Read ahead, so the requests are ready by the time the row is tapped.
+            if (on == true) forkPreloadRequests(api, account).ignore();
+            return on;
+          }
+        : null,
     requestCount: api == null ? null : () async => (await api.bookRequests(limit: 1))?.total,
     onRequests: () {
       // The sheet's context goes away once it closes, so open from the navigator's.
       final nav = Navigator.of(ctx);
       nav.pop();
-      BookRequestsScreen.open(nav.context, openList: true);
+      if (!inRequests) BookRequestsScreen.open(nav.context, openList: true);
     },
   );
 }
@@ -69,6 +89,7 @@ class ForkLibraryPicker extends StatefulWidget {
     this.watchlistUpcoming,
     this.requestsTitle = 'Book requests',
     this.requestsAccount = '',
+    this.requestsSelected = false,
     this.canRequest,
     this.requestCount,
     this.onRequests,
@@ -96,6 +117,10 @@ class ForkLibraryPicker extends StatefulWidget {
   /// Who is signed in, so the last answer of [canRequest] is remembered per
   /// account.
   final String requestsAccount;
+
+  /// Whether the Library is showing Book requests, so their row is the
+  /// selected one.
+  final bool requestsSelected;
 
   /// Whether the user may request books; asked once when the sheet opens.
   /// The Book requests row shows only while this is true. Null means it could
@@ -170,10 +195,10 @@ class _ForkLibraryPickerState extends State<ForkLibraryPicker> {
     final bottomPad = MediaQuery.of(context).viewPadding.bottom;
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-      decoration: BoxDecoration(
+      decoration: forkPanelDecoration(context, BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      )), // Fork
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -225,6 +250,7 @@ class _ForkLibraryPickerState extends State<ForkLibraryPicker> {
       icon: Icon(Icons.playlist_add_rounded, size: 24, color: cs.primary),
       title: Text(widget.requestsTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: bookRequestsSubtitle(_requestCount),
+      selected: widget.requestsSelected,
       onTap: widget.onRequests!,
     );
   }

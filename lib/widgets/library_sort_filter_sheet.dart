@@ -8,6 +8,7 @@ import '../services/server_backend.dart';
 import 'fork/sort_sheet_height.dart';
 import 'tints.dart';
 import 'adaptive_modal.dart';
+import 'fork/theme/hooks.dart'; // Fork
 
 /// Which library tab the sort/filter sheet is being shown for.
 enum LibraryTab { library, series, authors, narrators, lists }
@@ -185,7 +186,7 @@ class _SortFilterSheetState extends State<SortFilterSheet> with SingleTickerProv
               indicatorColor: cs.primary, indicatorSize: TabBarIndicatorSize.label,
               dividerColor: Colors.transparent,
               tabs: _buildTabs(l),
-            )
+            ).forkSegmented(context) // Fork
           else
             Padding(
               padding: const EdgeInsets.only(bottom: 8),

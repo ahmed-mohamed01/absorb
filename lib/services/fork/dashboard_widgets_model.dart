@@ -40,6 +40,10 @@ class ForkWidgetBook {
   /// Whether the server has a cover for this book.
   final bool hasCover;
 
+  /// Whether the cover shown is an ebook's portrait one rather than an
+  /// audiobook's square one.
+  final bool portraitCover;
+
   /// Creates this value from the supplied fields.
   const ForkWidgetBook({
     required this.bookId,
@@ -47,6 +51,7 @@ class ForkWidgetBook {
     this.authors = const [],
     this.progress = 0,
     this.hasCover = false,
+    this.portraitCover = false,
   });
 }
 
@@ -261,10 +266,21 @@ ForkCurrentlyReading? _parseCurrentlyReading(Map data) {
             : const [],
         progress: progress.clamp(0.0, 1.0),
         hasCover: b['hasCover'] == true,
+        portraitCover: _portraitCover(b),
       ),
     );
   }
   return ForkCurrentlyReading(out);
+}
+
+/// Which cover BookOrbit shows for [b]: `coverVersion` starts with the face
+/// it shows (`ebook:` or `audio:`). Without one, a book with no audio can
+/// only show its ebook cover.
+bool _portraitCover(Map b) {
+  final version = b['coverVersion'];
+  if (version is String && version.startsWith('ebook:')) return true;
+  if (version is String && version.startsWith('audio:')) return false;
+  return b['hasAudio'] == false;
 }
 
 ForkReadingStreak _parseStreak(Map data) {
@@ -312,4 +328,6 @@ ForkReadingGoal _parseGoal(Map data) {
 /// player has no duration yet or still sits at zero before its seek lands,
 /// so the card keeps the server's progress until then.
 double? forkLiveFraction({required double seconds, required double total}) =>
-    total > 0 && seconds > 0 ? (seconds / total).clamp(0.0, 1.0).toDouble() : null;
+    total > 0 && seconds > 0
+    ? (seconds / total).clamp(0.0, 1.0).toDouble()
+    : null;

@@ -5,8 +5,10 @@
 // actions.
 // New text is plain constants (FORK_NOTES rule 4). See FORK_NOTES.md.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'theme/backdrop.dart' show forkBackdropBehind;
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -240,7 +242,14 @@ class _Panel extends StatelessWidget {
         border: Border.all(color: cs.outlineVariant),
         boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 16, offset: Offset(0, 6))],
       ),
-      child: child,
+      // Inside the 1 px border, so the backdrop leaves its corners showing.
+      child: forkBackdropBehind(
+        context,
+        child,
+        borderRadius: BorderRadius.circular(
+          math.max(0, forkCornerRadius(context) - 1),
+        ),
+      ),
     );
   }
 }

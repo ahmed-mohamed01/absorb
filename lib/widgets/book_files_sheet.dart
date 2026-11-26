@@ -20,6 +20,7 @@ import 'adaptive_modal.dart';
 import 'book_detail_sheet.dart' show showBookDetailSheet;
 import 'overlay_toast.dart';
 import 'read_along_panel.dart';
+import 'fork/theme/format_chip.dart'; // Fork
 
 enum _FileKind { audio, ebook, other }
 
@@ -459,7 +460,7 @@ class _BookFilesBodyState extends State<_BookFilesBody> {
       ]),
       if (shared.isNotEmpty) ...[
         const SizedBox(height: 8),
-        _SpecWrap(specs: shared),
+        _SpecWrap(specs: shared, format: forkSharedFormat(files.map((f) => f.format))), // Fork
       ],
       const SizedBox(height: 8),
       for (final f in files)
@@ -476,7 +477,8 @@ class _BookFilesBodyState extends State<_BookFilesBody> {
 class _SpecWrap extends StatelessWidget {
   final List<String> specs;
   final bool readAlong;
-  const _SpecWrap({required this.specs, this.readAlong = false});
+  final String? format; // Fork
+  const _SpecWrap({required this.specs, this.readAlong = false, this.format}); // Fork
 
   @override
   Widget build(BuildContext context) {
@@ -492,7 +494,7 @@ class _SpecWrap extends StatelessWidget {
           child: child,
         );
     return Wrap(spacing: 6, runSpacing: 6, children: [
-      for (final s in specs) chip(Text(s, style: tt.labelSmall)),
+      for (final s in specs) forkFileSpec(context, s, format, readAlong, chip(Text(s, style: tt.labelSmall))), // Fork
       if (readAlong)
         chip(Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.headphones_rounded, size: 12, color: cs.primary),
@@ -558,7 +560,7 @@ class _FileTile extends StatelessWidget {
               ],
               if (specs.isNotEmpty || entry.readAlong || roleLabel != null) ...[
                 const SizedBox(height: 6),
-                _SpecWrap(specs: [?roleLabel, ...specs], readAlong: entry.readAlong),
+                _SpecWrap(specs: [?roleLabel, ...specs], readAlong: entry.readAlong, format: entry.format), // Fork
               ],
             ]),
           ),

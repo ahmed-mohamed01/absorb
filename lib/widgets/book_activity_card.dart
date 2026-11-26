@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'expressive.dart';
+import 'fork/theme/format_chip.dart'; // Fork
 import 'package:intl/intl.dart';
 
 import '../l10n/app_localizations.dart';
@@ -236,7 +237,7 @@ class FormatChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final color = cs.onSurfaceVariant;
-    return Container(
+    return forkActivityFormatChip(context, format, Container( // Fork
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(3),
@@ -245,7 +246,7 @@ class FormatChip extends StatelessWidget {
       ),
       child: Text(format.toUpperCase(),
           style: TextStyle(fontSize: 9, height: 1, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: color)),
-    );
+    )); // Fork
   }
 }
 

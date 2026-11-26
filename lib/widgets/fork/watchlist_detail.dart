@@ -378,7 +378,8 @@ class _WatchlistDetailBodyState extends State<_WatchlistDetailBody> {
         border: Border.all(color: cs.onSurface.withValues(alpha: 0.06)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
+      // Inside the 1 px border, so the accent strip leaves its corners showing.
+      child: ClipRRect(borderRadius: BorderRadius.circular(13), child: IntrinsicHeight(
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Container(width: 4, color: edge),
           Expanded(
@@ -414,7 +415,7 @@ class _WatchlistDetailBodyState extends State<_WatchlistDetailBody> {
             ),
           ),
         ]),
-      ),
+      )),
     );
   }
 

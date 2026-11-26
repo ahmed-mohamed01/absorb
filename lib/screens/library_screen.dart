@@ -63,7 +63,8 @@ import 'fork/watchlist_library_refresh.dart'; // Fork
 import 'fork/deferred_load.dart'; // Fork
 import '../services/fork/single_book_series.dart'; // Fork
 import '../services/fork/cover_memory.dart' show coverGridScrollPhysics; // Fork
-import '../widgets/fork/mini_player.dart' show ForkStackOverCard, forkAboveCard; // Fork
+import '../widgets/fork/mini_player.dart' show ForkStackOverCard, forkAboveCard, forkCardRoom; // Fork
+import '../services/fork/requests_library.dart'; // Fork
 import '../widgets/fork/scroll_haptics.dart' show forkLibraryScrollTick, ForkHaptics; // Fork
 
 part 'fork/library_search_toggle.dart'; // Fork
@@ -463,7 +464,7 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class LibraryScreenState extends State<LibraryScreen>
-    with TickerProviderStateMixin, _ForkSearchToggle { // Fork
+    with TickerProviderStateMixin, _ForkSearchToggle, _ForkRequestsMode { // Fork
   // ── Search state ──
   final _searchController = TextEditingController();
   final _focusNode = FocusNode();
@@ -3206,6 +3207,7 @@ class LibraryScreenState extends State<LibraryScreen>
                   },
                   child: Builder(
                     builder: (ctx) {
+                      if (_forkRequestsOn) return _forkRequestsBody(cs); // Fork: Book requests
                       return _isInSearchMode
                           ? _buildSearchResults(
                               cs,

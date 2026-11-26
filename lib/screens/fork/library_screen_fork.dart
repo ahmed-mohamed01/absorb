@@ -2,6 +2,9 @@ part of '../library_screen.dart';
 
 const bool _kForkLibraryLayout = true;
 
+// Room under the request lists for the floating pills, as Stats keeps.
+const double _kForkRequestsPillRoom = 84;
+
 extension _ForkLibraryWatchlist on LibraryScreenState {
   void _applyWatchlistSort() {
     _loadGeneration++;
@@ -47,6 +50,7 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
   }
 
   Widget _forkTabPillRow(ColorScheme cs, List<String> labels) {
+    if (_forkRequestsOn) return _forkRequestPillRow(cs);
     final watchPills = WatchlistInfo.pills(context.read<LibraryProvider>().selectedLibraryId);
     return FittedBox(
                 fit: BoxFit.scaleDown,
@@ -129,4 +133,228 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
     );
   }
 
+  // The Requests pills, drawn as the library's are, with their totals.
+  Widget _forkRequestPillRow(ColorScheme cs) {
+    final req = ForkRequestsLibrary.instance;
+    final pill = NativeTabBar.floatingPill;
+    final ink = pill ? cs.onSecondaryContainer : cs.primary;
+    final barTheme = Theme.of(context).navigationBarTheme;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final p in req.pills)
+            Builder(builder: (context) {
+              final active = req.tab == p.tab;
+              return GestureDetector(
+                onTap: () {
+                  ForkHaptics.tap();
+                  req.selectTab(p.tab);
+                },
+                child: ExpressivePop(
+                  active: active,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeInOut,
+                    padding: EdgeInsets.symmetric(horizontal: active ? (pill ? 16 : 14) : 12, vertical: pill ? 9 : 8),
+                    decoration: BoxDecoration(
+                      color: !active
+                          ? Colors.transparent
+                          : (pill
+                              ? (barTheme.indicatorColor ?? cs.secondaryContainer)
+                              : cs.primary.withValues(alpha: Tints.soft)),
+                      borderRadius: BorderRadius.circular(pill ? 100 : 20),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(
+                        p.label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                          color: active ? ink : cs.onSurfaceVariant,
+                        ),
+                      ),
+                      if (p.count != null) ...[
+                        const SizedBox(width: 5),
+                        Text(
+                          '${p.count}',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: (active ? ink : cs.onSurfaceVariant).withValues(alpha: 0.75),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                      // Tapped again, the shown pill opens its settings.
+                      if (active) ...[
+                        const SizedBox(width: 4),
+                        Icon(Icons.sort_rounded, size: 14, color: ink),
+                      ],
+                    ]),
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+}
+
+/// Fork: Book requests in the Library. The real library stays selected
+/// underneath; picking any library, or another account, leaves them.
+mixin _ForkRequestsMode on State<LibraryScreen> {
+  LibraryProvider? _forkReqLib;
+  String? _forkReqLibId;
+
+  @override
+  void initState() {
+    super.initState();
+    ForkRequestsLibrary.instance.addListener(_forkRequestsChanged);
+    final lib = context.read<LibraryProvider>();
+    _forkReqLib = lib;
+    _forkReqLibId = lib.selectedLibraryId;
+    lib.addListener(_forkLibraryMaybeChanged);
+  }
+
+  @override
+  void dispose() {
+    ForkRequestsLibrary.instance.removeListener(_forkRequestsChanged);
+    _forkReqLib?.removeListener(_forkLibraryMaybeChanged);
+    super.dispose();
+  }
+
+  void _forkRequestsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _forkLibraryMaybeChanged() {
+    final id = _forkReqLib?.selectedLibraryId;
+    if (id == _forkReqLibId) return;
+    _forkReqLibId = id;
+    ForkRequestsLibrary.instance.close();
+  }
+
+  /// Whether the Library shows Book requests in place of its library.
+  bool get _forkRequestsOn {
+    final auth = context.read<AuthProvider>();
+    return auth.apiService is BookOrbitApiService &&
+        ForkRequestsLibrary.instance.showsFor(ForkRequestsLibrary.accountOf(auth.serverUrl, auth.userId));
+  }
+}
+
+/// Fork: shows Book requests on the Library for [serverUrl] and [userId]'s
+/// account; `forkOpenRequestsInLibrary` (shell_account.dart) calls it.
+void forkRequestsOpen(String? serverUrl, String? userId, {String query = '', bool openList = false}) =>
+    ForkRequestsLibrary.instance.open(
+      account: ForkRequestsLibrary.accountOf(serverUrl, userId),
+      query: query,
+      openList: openList,
+    );
+
+/// Fork: leaves Book requests for the library underneath.
+void forkRequestsClose() => ForkRequestsLibrary.instance.close();
+
+extension ForkRequestsInLibrary on LibraryScreenState {
+  /// Leaves a library search for the requests (its text, if any, went to
+  /// the request search) and brings the pills back.
+  void forkShowRequests() {
+    if (_isInSearchMode) {
+      _searchController.clear();
+      _onSearchChanged('');
+    }
+    _focusNode.unfocus();
+    _revealDriver.resetToShown();
+  }
+
+  /// The Library's body while it shows Book requests: its header with the
+  /// picker pill naming them, then the request view the pills pick.
+  Widget _forkRequestsBody(ColorScheme cs) {
+    final l = AppLocalizations.of(context)!;
+    final lib = context.watch<LibraryProvider>();
+    final auth = context.read<AuthProvider>();
+    final api = auth.apiService!;
+    final req = ForkRequestsLibrary.instance;
+    final desktop = isDesktopWorkspace(context);
+    final account = req.account;
+    return Column(
+      children: [
+        AbsorbPageHeader(
+          title: l.libraryTitle,
+          showBranding: !desktop,
+          // As the library header's: going offline stops a stream.
+          trailing: OfflineStatusIcon(
+            onTapWhenOnline: () {
+              lib.setManualOffline(true);
+              final dl = DownloadService();
+              final player = AudioPlayerService();
+              final itemId = player.currentItemId;
+              final epId = player.currentEpisodeId;
+              final dlKey = epId != null && itemId != null ? '$itemId-$epId' : itemId;
+              if (dlKey == null || !dl.isDownloaded(dlKey)) player.stop();
+            },
+          ),
+          actions: [
+            GestureDetector(
+              onTap: () => showLibraryPickerSheet(context, lib),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: cs.onSurface.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: cs.onSurface.withValues(alpha: 0.08)),
+                ),
+                child: SizedBox(
+                  height: 20,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.playlist_add_rounded, size: 18, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 140),
+                        child: Text(
+                          l.breqTitle,
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.unfold_more_rounded, size: 18, color: cs.onSurfaceVariant),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // The library header's row height, so the title sits as it does there.
+            const SizedBox(height: 48),
+          ],
+        ),
+        if (desktop)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Align(alignment: Alignment.centerLeft, child: _buildFloatingTabBar(cs, floating: false)),
+          ),
+        Expanded(
+          child: ForkRequestsView(
+            key: ValueKey('fork-requests-$account'),
+            api: api,
+            account: account,
+            tab: req.tab,
+            query: req.query,
+            queryGen: req.queryGen,
+            sheetGen: req.sheetGen,
+            onTotals: (t) => req.setTotals(account, t),
+            bottomInset: desktop ? 0 : _kForkRequestsPillRoom + forkCardRoom(context),
+            onAccess: (a) => req.setCanManage(account, a.canManage),
+          ),
+        ),
+      ],
+    );
+  }
 }

@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'theme/backdrop.dart' show forkPanelDecoration; // Fork
 import 'package:provider/provider.dart';
 
 import '../../providers/library_provider.dart';
@@ -15,7 +16,7 @@ import 'watchlist_formats_form.dart';
 
 /// Opens the sheet. Resolves once it closes.
 Future<void> showWatchlistAddAuthorSheet(BuildContext context, BookOrbitApiService api) {
-  return showModalBottomSheet(
+  return showModalBottomSheet( // Fork
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -147,10 +148,10 @@ class _WatchlistAddAuthorSheetState extends State<_WatchlistAddAuthorSheet> {
     final picked = _picked;
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
-      decoration: BoxDecoration(
+      decoration: forkPanelDecoration(context, BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      )), // Fork
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const SizedBox(height: 12),

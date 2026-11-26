@@ -21,6 +21,7 @@ import 'rmab_book_detail_sheet.dart';
 import 'rmab_config_sheet.dart' show kRmabBaseUrlKey, kRmabApiTokenKey;
 import 'stackable_sheet.dart';
 import 'tints.dart';
+import 'fork/theme/hooks.dart'; // Fork
 
 /// Show a bottom sheet with Audible series discovery results.
 /// Shows missing books and upcoming releases for a series.
@@ -445,11 +446,11 @@ class _AudibleSeriesSheetState extends State<AudibleSeriesSheet> {
             : owned
                 ? cs.surfaceContainerHigh.withValues(alpha: 0.5)
                 : cs.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)).forkCard(context), // Fork
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 100),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Row(crossAxisAlignment: forkCardRowAlignment(context, CrossAxisAlignment.start), children: [ // Fork
               // Cover - keep square regardless of row height
               Align(
                 alignment: Alignment.topLeft,
@@ -491,7 +492,7 @@ class _AudibleSeriesSheetState extends State<AudibleSeriesSheet> {
                       ),
                     ),
                 ]),
-              ),
+              ).forkCover(context), // Fork
               ),
               // Details
               Expanded(

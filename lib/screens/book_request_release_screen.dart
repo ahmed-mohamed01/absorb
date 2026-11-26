@@ -8,6 +8,9 @@ import '../services/api_service.dart';
 import '../services/book_requests.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/overlay_toast.dart';
+import 'fork/requests_fork_imports.dart'; // Fork
+
+part 'fork/release_picker_fork.dart'; // Fork
 
 /// Picks a release by hand for a book request: BookOrbit asks its indexers,
 /// the releases come back ranked by its release profile, and the one picked

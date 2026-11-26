@@ -11,6 +11,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/library_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/audio_player_service.dart';
+import '../../services/fork/cover_frame.dart' show forkPortraitFrame;
 import '../../services/fork/dashboard_widgets_model.dart';
 import '../../services/fork/dashboard_layout_model.dart';
 import '../../services/fork/home_prefs.dart';
@@ -705,12 +706,18 @@ class _CurrentlyReadingBody extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  // Centred: rows without an author line left a gap under the cover.
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    ClipRRect(
+                    // An ebook's portrait cover sits centred in the square's
+                    // box, so every row's text still starts on one line.
+                    SizedBox.square(
+                      dimension: 40,
+                      child: Center(
+                        child: ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: SizedBox(
-                        width: 40,
+                        width: b.portraitCover ? 40 * forkPortraitFrame : 40,
                         height: 40,
                         child: url == null
                             ? placeholder
@@ -724,6 +731,8 @@ class _CurrentlyReadingBody extends StatelessWidget {
                                 placeholder: (_, __) => placeholder,
                                 errorWidget: (_, __, ___) => placeholder,
                               ),
+                      ),
+                    ),
                       ),
                     ),
                     const SizedBox(width: 10),

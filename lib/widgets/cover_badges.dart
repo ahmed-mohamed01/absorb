@@ -96,7 +96,7 @@ class CoverStateBadges extends StatelessWidget {
   }
 
   Widget _row(IconData icon, String label, Color color) {
-    return Row(
+    return FittedBox(fit: BoxFit.scaleDown, child: Row( // Fork: shrinks to fit a narrow cover
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -104,7 +104,7 @@ class CoverStateBadges extends StatelessWidget {
         const SizedBox(width: 3),
         Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: color)),
       ],
-    );
+    )); // Fork
   }
 }
 

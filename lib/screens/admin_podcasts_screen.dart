@@ -17,6 +17,7 @@ import '../l10n/app_localizations.dart';
 import '../utils/desktop_workspace.dart';
 import '../utils/duration_format.dart';
 import '../widgets/tints.dart';
+import '../widgets/fork/theme/surfaces.dart' show forkTabIndicatorSize; // Fork
 
 /// Opens the podcast lookup used by the admin podcast manager.
 ///
@@ -1380,7 +1381,7 @@ class _PodcastDetailScreenState extends State<_PodcastDetailScreen> with SingleT
           labelColor: cs.primary,
           unselectedLabelColor: cs.onSurface.withValues(alpha: 0.3),
           indicatorColor: cs.primary,
-          indicatorSize: TabBarIndicatorSize.label,
+          indicatorSize: forkTabIndicatorSize(context, TabBarIndicatorSize.label), // Fork
           dividerColor: cs.onSurface.withValues(alpha: 0.06),
           tabs: [Tab(text: l.adminPodcastsTabDownloaded), Tab(text: l.adminPodcastsTabFeed), Tab(text: l.adminPodcastsTabSettings)],
           onTap: (i) {

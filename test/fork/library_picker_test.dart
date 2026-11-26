@@ -139,6 +139,31 @@ void main() {
     expect(find.byIcon(Icons.podcasts_rounded), findsOneWidget);
   });
 
+  testWidgets('while the Library shows Book requests, their row is the selected one', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ForkLibraryPicker(
+          libraries: const [
+            {'id': '1', 'name': 'Audiobooks', 'mediaType': 'book', 'bookCount': 9},
+            {'id': 'watchlist', 'name': 'Watchlist', 'watchlist': true, 'mediaType': 'book'},
+          ],
+          title: 'Select Library',
+          isSelected: (_) => false,
+          onPick: (_, _) {},
+          requestsAccount: 'in-requests',
+          requestsSelected: true,
+          canRequest: () async => true,
+          onRequests: () {},
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    final check = tester.getCenter(find.byIcon(Icons.check_rounded)).dy;
+    expect(check, closeTo(tester.getCenter(find.text('Book requests')).dy, 24));
+  });
+
   testWidgets('no Book requests row when the user may not request', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(

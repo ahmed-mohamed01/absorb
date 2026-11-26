@@ -23,6 +23,7 @@ import '../utils/duration_format.dart';
 import '../utils/app_platform.dart';
 import '../utils/share_origin.dart';
 import '../widgets/tints.dart';
+import '../widgets/fork/theme/surfaces.dart' show kForkCentreCovers; // Fork
 
 class AdminUsersScreen extends StatefulWidget {
   final List<dynamic> users;
@@ -630,7 +631,7 @@ class _UserDetailScreenState extends State<_UserDetailScreen> {
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: Row(crossAxisAlignment: kForkCentreCovers ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [ // Fork
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: coverUrl != null
