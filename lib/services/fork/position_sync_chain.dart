@@ -109,6 +109,7 @@ abstract final class PositionSyncCopy {
   static const offNotMatched = 'not matched';
   static const offSyncOffInSettings = 'sync off in Settings';
   static const offNoReadAlong = 'no read-aloud yet';
+  static const readAloudViaIndex = 'read-aloud via index'; // local
 
   static const chipPaused = 'Paused';
   static const chipNeedsReview = 'Needs review';
@@ -151,6 +152,8 @@ abstract final class PositionSyncCopy {
   static const toastAbsChanged = 'Audiobookshelf item changed.';
   static const toastAbsFailed = "Couldn't update Audiobookshelf sync.";
   static const toastEditionSyncFailed = "Couldn't update edition sync."; // local
+  static const toastIndexSyncOff = "Edition sync can't be turned on for this book, so it can't be indexed."; // local
+  static const toastIndexFailed = "The timing index couldn't be queued. Try again."; // local
   static const toastReadAloudSyncFailed = 'Could not update read-aloud progress sync.';
   static const toastReviewInBrowser = 'Review opens in BookOrbit.'; // local
   static const searchFailed = "Couldn't search for a match. Try again."; // local
@@ -243,6 +246,9 @@ abstract final class PositionSyncCopy {
   static const tagQueued = 'Queued'; // local
   static const tagReview = 'Review'; // local
   static const tagFailed = 'Failed'; // local
+  static const tagViaIndex = 'Via index'; // local
+  static const slotViaIndex =
+      'Read-aloud already works through the timing index. Creating a read-aloud EPUB is optional.'; // local
 
   static const reasons = <ReadAloudReason, String>{
     ReadAloudReason.workerUnavailable: 'The read-aloud worker is offline right now.',
@@ -318,6 +324,17 @@ abstract final class PositionSyncCopy {
   static const granularitySentence = 'Sentence by sentence';
   static const granularityWord = 'Word by word';
   static const modifyHint = 'It can take an hour or more. Your files keep syncing meanwhile.';
+  static const buildIndex = 'Build timing index';
+  static const retryIndexButton = 'Retry timing index';
+  static const updateIndex = 'Update timing index';
+  static const rebuildIndex = 'Rebuild timing index';
+  static const indexButtonQueued = 'Timing index queued';
+  static const indexButtonRunning = 'Building timing index…';
+  static const rebuildIndexTitle = 'Rebuild timing index?';
+  static const rebuildIndexBody =
+      'The current index is discarded and the book is indexed again from scratch, which can take an hour '
+      'or more. Read-along and position sync stop for everyone reading this book until it is done.';
+  static const rebuildIndexConfirm = 'Rebuild';
 }
 
 // ─── Helpers ────────────────────────────────────────────────
@@ -797,6 +814,9 @@ class ChainReadAloudSlotRow extends ChainRow {
 
   /// Queued or processing: the stage and its percent (null while queued).
   final ({String stage, int? percent})? progress;
+
+  /// No read-aloud EPUB, but a ready timing index already reads along.
+  final bool viaIndex;
   const ChainReadAloudSlotRow({
     required this.variant,
     required this.note,
@@ -805,6 +825,7 @@ class ChainReadAloudSlotRow extends ChainRow {
     this.cancel,
     this.pending,
     this.progress,
+    this.viaIndex = false,
   });
 }
 
@@ -1378,11 +1399,13 @@ ChainConnectorRow _epubCopiesConnector(SyncChainSnapshot s) {
 
 /// Leads into the read-aloud slot: nothing to sync yet, so a dashed rail
 /// with no switch.
-ChainConnectorRow _noReadAlongConnector() => _connectorRow(SyncEdition.readAlong, SyncEdition.audiobook,
+/// Says read-aloud via index instead while a ready timing index reads along.
+ChainConnectorRow _noReadAlongConnector({bool viaIndex = false}) =>
+    _connectorRow(SyncEdition.readAlong, SyncEdition.audiobook,
     state: ConnectorState.available,
     tone: ChainTone.muted,
-    pill: PositionSyncCopy.offNoReadAlong,
-    qualifier: PositionSyncCopy.offNoReadAlong,
+    pill: viaIndex ? PositionSyncCopy.readAloudViaIndex : PositionSyncCopy.offNoReadAlong,
+    qualifier: viaIndex ? PositionSyncCopy.readAloudViaIndex : PositionSyncCopy.offNoReadAlong,
     explainer: PositionSyncCopy.explainReadAlongAudio,
 );
 
@@ -1494,6 +1517,7 @@ ChainReadAloudSlotRow _slotRow(
   ChainAction? secondary,
   ChainAction? cancel,
   ({String stage, int? percent})? progress,
+  bool viaIndex = false,
 }) {
   final locked = slot.pending != null;
   return ChainReadAloudSlotRow(
@@ -1504,6 +1528,7 @@ ChainReadAloudSlotRow _slotRow(
     cancel: cancel?.lockedIf(locked),
     pending: slot.pending == null ? null : _pendingAction[slot.pending],
     progress: progress,
+    viaIndex: viaIndex,
   );
 }
 
@@ -1544,6 +1569,12 @@ ChainReadAloudSlotRow _jobSlot(SyncChainReadAloudSlot slot, SyncChainReadAloudJo
   }
 }
 
+/// No read-aloud EPUB, but the book's timing index is ready and on.
+bool _readsAlongViaIndex(SyncChainSnapshot s) {
+  final index = s.index;
+  return index != null && index.on && index.status == EditionSyncIndexStatus.ready;
+}
+
 /// Upstream hides its entry when the generator can never run here; a job it
 /// already holds still shows.
 ChainReadAloudSlotRow? _readAloudSlot(SyncChainSnapshot s) {
@@ -1552,9 +1583,11 @@ ChainReadAloudSlotRow? _readAloudSlot(SyncChainSnapshot s) {
   if (job != null) return _jobSlot(slot, job);
   final entry = slot.entry;
   if (entry is ReadAloudEntryAvailable) {
+    final viaIndex = _readsAlongViaIndex(s);
     return _slotRow(slot,
         variant: ReadAloudSlotVariant.notCreated,
-        note: PositionSyncCopy.slotNotCreated,
+        note: viaIndex ? PositionSyncCopy.slotViaIndex : PositionSyncCopy.slotNotCreated,
+        viaIndex: viaIndex,
         action: const ChainAction(ChainActionId.createReadAloud, PositionSyncCopy.createReadAloud),
         secondary: const ChainAction(ChainActionId.modifyReadAloud, PositionSyncCopy.actionModify),
     );
@@ -1568,7 +1601,7 @@ ChainReadAloudSlotRow? _readAloudSlot(SyncChainSnapshot s) {
 List<ChainRow> _readAloudSlotRows(SyncChainSnapshot s) {
   if (s.ebook == null || s.audiobook == null || s.readAlong != null) return const [];
   final slot = _readAloudSlot(s);
-  return slot != null ? [_noReadAlongConnector(), slot] : const [];
+  return slot != null ? [_noReadAlongConnector(viaIndex: slot.viaIndex), slot] : const [];
 }
 
 List<ChainRow> _withReadAlong(SyncChainSnapshot s, SyncChainEdition readAlong) {
