@@ -20,6 +20,9 @@ class ForkSettings {
   static const _stillListeningKey = 'forkStillListeningCheck';
   static const _unattendedEndGuardKey = 'forkUnattendedEndGuard';
   static const _unattendedMinutesKey = 'forkUnattendedMinutes';
+  static const _unattendedNightOnlyKey = 'forkUnattendedNightOnly';
+  static const _unattendedNightStartKey = 'forkUnattendedNightStart';
+  static const _unattendedNightEndKey = 'forkUnattendedNightEnd';
 
   /// Whether the Library grid, the Dashboard's shelves and their sheets and
   /// the author and narrator sheets draw each BookOrbit book in its own cover
@@ -36,12 +39,20 @@ class ForkSettings {
   /// chime and a fade ask "Still listening?" (unattended_listening.dart).
   static bool stillListeningCheck = true;
 
-  /// Whether, with nobody there for [unattendedMinutes], playback stops before
-  /// a book's end instead of finishing it unheard.
+  /// Whether, near a book's end with nobody there for 10 min (or
+  /// [unattendedMinutes] if shorter), the same fade and pause come first, and
+  /// a pause just short of the finish at the latest, instead of finishing it
+  /// unheard.
   static bool unattendedEndGuard = true;
 
   /// How long without a touch or a player control counts as away.
   static int unattendedMinutes = forkUnattendedDefaultMinutes;
+
+  /// Whether both checks above run only between [unattendedNightStart] and
+  /// [unattendedNightEnd] (minutes after midnight).
+  static bool unattendedNightOnly = true;
+  static int unattendedNightStart = forkUnattendedNightStartDefault;
+  static int unattendedNightEnd = forkUnattendedNightEndDefault;
 
   /// How stackable sheets open (sheet_opening.dart).
   static ForkSheetOpening sheetOpening = ForkSheetOpening.slide;
@@ -63,6 +74,14 @@ class ForkSettings {
     unattendedMinutes = forkUnattendedMinuteChoices.reduce(
       (a, b) => (saved - a).abs() <= (saved - b).abs() ? a : b,
     );
+    unattendedNightOnly =
+        await ScopedPrefs.getBool(_unattendedNightOnlyKey) ?? true;
+    unattendedNightStart =
+        await ScopedPrefs.getInt(_unattendedNightStartKey) ??
+        forkUnattendedNightStartDefault;
+    unattendedNightEnd =
+        await ScopedPrefs.getInt(_unattendedNightEndKey) ??
+        forkUnattendedNightEndDefault;
     sheetOpening = parseForkSheetOpening(
       await ScopedPrefs.getString(forkSheetOpenKey),
     );
@@ -85,6 +104,18 @@ class ForkSettings {
   static Future<void> setUnattendedMinutes(int value) async {
     unattendedMinutes = value;
     await ScopedPrefs.setInt(_unattendedMinutesKey, value);
+  }
+
+  static Future<void> setUnattendedNightOnly(bool value) async {
+    unattendedNightOnly = value;
+    await ScopedPrefs.setBool(_unattendedNightOnlyKey, value);
+  }
+
+  static Future<void> setUnattendedNightHours(int start, int end) async {
+    unattendedNightStart = start;
+    unattendedNightEnd = end;
+    await ScopedPrefs.setInt(_unattendedNightStartKey, start);
+    await ScopedPrefs.setInt(_unattendedNightEndKey, end);
   }
 
   static Future<void> setSheetOpening(ForkSheetOpening value) async {

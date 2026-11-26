@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:absorb/main.dart' show rootNavigatorKey;
 import 'package:absorb/services/fork/fork_settings.dart';
 import 'package:absorb/services/fork/unattended_listening.dart';
-import 'package:absorb/services/playback_history_service.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Player extends ChangeNotifier implements ForkAttentionPlayer {
@@ -23,11 +23,7 @@ class _Player extends ChangeNotifier implements ForkAttentionPlayer {
   double volume = 0.7;
   bool throwOnPause = false;
   bool notifyBeforePauseWait = false;
-  PlaybackEventType? seekLogAs;
-  String? seekLogDetail;
-  bool throwOnSeek = false;
   Completer<void>? pauseBlocked;
-  final oldPersistence = Completer<void>();
   double? pausedPosition;
   final calls = <String>[];
 
@@ -43,35 +39,20 @@ class _Player extends ChangeNotifier implements ForkAttentionPlayer {
   }
 
   @override
+  Future<void> play() async {
+    calls.add('play');
+    playing(true);
+  }
+
+  @override
   Future<void> pause() async {
+    expect(volume, 0);
     pausedPosition = position;
     calls.add('pause:$position');
     if (notifyBeforePauseWait) playing(false);
     if (pauseBlocked != null) await pauseBlocked!.future;
     if (throwOnPause) throw StateError('pause failed');
     playing(false);
-  }
-
-  // A regression to waiting for rewind persistence must block before pause.
-  Future<void> rewindAndSave(int seconds) async {
-    calls.add('rewind:$seconds');
-    await oldPersistence.future;
-    position -= seconds;
-  }
-
-  @override
-  Future<void> seekTo(
-    Duration value, {
-    PlaybackEventType logAs = PlaybackEventType.seek,
-    String? logDetail,
-  }) async {
-    seekLogAs = logAs;
-    seekLogDetail = logDetail;
-    expect(isPlaying, isTrue);
-    expect(volume, 0);
-    calls.add('seek:${value.inMilliseconds / 1000.0}');
-    if (throwOnSeek) throw StateError('seek failed');
-    position = value.inMilliseconds / 1000.0;
   }
 }
 
@@ -105,12 +86,17 @@ void main() {
   late int oldMinutes;
   late bool oldCheck;
   late bool oldGuard;
+  late bool oldNightOnly;
   late List<ForkAttentionCue> cues;
 
   setUp(() {
     oldMinutes = ForkSettings.unattendedMinutes;
     oldCheck = ForkSettings.stillListeningCheck;
     oldGuard = ForkSettings.unattendedEndGuard;
+    oldNightOnly = ForkSettings.unattendedNightOnly;
+    ForkSettings.unattendedNightOnly = true;
+    ForkSettings.unattendedNightStart = 22 * 60;
+    ForkSettings.unattendedNightEnd = 6 * 60;
     ForkSettings.unattendedMinutes = 45;
     ForkSettings.stillListeningCheck = true;
     ForkSettings.unattendedEndGuard = true;
@@ -136,6 +122,7 @@ void main() {
     ForkSettings.unattendedMinutes = oldMinutes;
     ForkSettings.stillListeningCheck = oldCheck;
     ForkSettings.unattendedEndGuard = oldGuard;
+    ForkSettings.unattendedNightOnly = oldNightOnly;
   });
 
   Future<void> windDown() async {
@@ -148,7 +135,7 @@ void main() {
     player.calls.clear();
   }
 
-  test('fade ticks stop without waiting for rewind persistence', () async {
+  test('an unanswered fade pauses where it is and asks', () async {
     await windDown();
     for (var second = 1; second <= 60; second++) {
       now = now.add(const Duration(seconds: 1));
@@ -160,46 +147,22 @@ void main() {
         player.calls.clear();
       }
     }
-    expect(player.calls, [
-      'volume:0.0',
-      'seek:100.0',
-      'pause:100.0',
-      'volume:0.7',
-    ]);
-    expect(player.pausedPosition, 100);
-    expect(player.oldPersistence.isCompleted, isFalse);
+    expect(player.calls, ['volume:0.0', 'pause:800.0', 'volume:0.7']);
+    expect(player.pausedPosition, 800);
     expect(player.isPlaying, isFalse);
     expect(fadeTimer.isActive, isFalse);
     expect(player.volume, 0.7);
     expect(attention.windingDown, isFalse);
+    expect(cues.last, ForkAttentionCue.stopped);
   });
 
-  test('restores pre-fade volume even when pause throws', () async {
+  test('restores pre-fade volume and does not ask when pause throws', () async {
     await windDown();
     player.position = 975;
     player.throwOnPause = true;
+    cues.clear();
     await attention.checkForTesting();
-    expect(player.calls, [
-      'volume:0.0',
-      'seek:100.0',
-      'pause:100.0',
-      'volume:0.7',
-    ]);
-    expect(player.volume, 0.7);
-  });
-
-  test('restores pre-fade volume even when seek throws', () async {
-    await windDown();
-    player.position = 975;
-    player.throwOnSeek = true;
-    await attention.checkForTesting();
-    expect(player.calls, [
-      'volume:0.0',
-      'seek:100.0',
-      'pause:975.0',
-      'volume:0.7',
-    ]);
-    expect(player.isPlaying, isFalse);
+    expect(player.calls, ['volume:0.0', 'pause:975.0', 'volume:0.7']);
     expect(player.volume, 0.7);
     expect(cues, isNot(contains(ForkAttentionCue.stopped)));
   });
@@ -212,12 +175,12 @@ void main() {
       player.pauseBlocked = Completer<void>();
       final stopping = attention.checkForTesting();
       await pumpEventQueue();
-      expect(player.pausedPosition, 100);
+      expect(player.pausedPosition, 975);
       expect(player.isPlaying, isTrue);
       expect(player.volume, 0);
       await attention.checkForTesting();
       expect(attention.windingDown, isFalse);
-      expect(player.calls, ['volume:0.0', 'seek:100.0', 'pause:100.0']);
+      expect(player.calls, ['volume:0.0', 'pause:975.0']);
       player.pauseBlocked!.complete();
       await stopping;
       expect(player.volume, 0.7);
@@ -244,56 +207,39 @@ void main() {
     },
   );
 
-  test('refreshes the touched position after a chapter seek settles', () async {
-    attention.touch();
-    player.totalDuration = 8000;
-    player.position = 7700;
-    now = now.add(const Duration(seconds: 5));
+  test('idle past the end-check point fades first, never a sudden stop', () async {
+    // The phone case: idle ran out at 98.2% of a long book, 1.75x.
+    player.totalDuration = 80623;
+    player.speed = 1.75;
+    player.position = 79197;
+    now = now.add(const Duration(minutes: 10));
     await attention.checkForTesting();
-    now = now.add(const Duration(minutes: 46));
-    player.position = 7900;
-    await attention.checkForTesting();
-    expect(player.pausedPosition, 7700);
-    expect(player.seekLogAs, PlaybackEventType.autoRewind);
-    expect(player.seekLogDetail, 'nobody listening');
+    expect(attention.windingDown, isTrue);
+    expect(player.calls, isEmpty);
+    expect(player.isPlaying, isTrue);
   });
 
-  test('refreshes the same item even while paused at ten seconds', () async {
-    attention.touch();
-    player.playing(false);
-    player.position = 500;
-    now = now.add(const Duration(seconds: 10));
-    await attention.checkForTesting();
-    now = now.add(const Duration(minutes: 46));
+  test('right at the finish line it pauses at once, without seeking', () async {
     player.position = 975;
-    player.playing(true);
+    now = now.add(const Duration(minutes: 10));
     await attention.checkForTesting();
-    expect(player.pausedPosition, 500);
+    expect(player.calls, ['volume:0.0', 'pause:975.0', 'volume:0.7']);
+    expect(cues, [ForkAttentionCue.stopped]);
   });
 
-  test('a touch that starts another book remembers that book', () async {
+  test('during the day with Only at night on, nothing happens', () async {
+    // The phone case was at 09:34.
+    now = DateTime(2026, 11, 26, 9, 24);
     attention.touch();
-    player.currentItemId = 'other';
-    player.position = 500;
-    now = now.add(const Duration(seconds: 5));
+    player.totalDuration = 80623;
+    player.position = 79197;
+    now = DateTime(2026, 11, 26, 9, 34, 32);
     await attention.checkForTesting();
-    player.position = 975;
-    now = now.add(const Duration(minutes: 46));
+    expect(attention.windingDown, isFalse);
+    expect(player.calls, isEmpty);
+    ForkSettings.unattendedNightOnly = false;
     await attention.checkForTesting();
-    expect(player.pausedPosition, 500);
-  });
-
-  test('a touch before playback captures the newly playing item', () async {
-    player.currentItemId = null;
-    attention.touch();
-    player.currentItemId = 'book';
-    player.position = 500;
-    now = now.add(const Duration(seconds: 5));
-    await attention.checkForTesting();
-    player.position = 975;
-    now = now.add(const Duration(minutes: 46));
-    await attention.checkForTesting();
-    expect(player.pausedPosition, 500);
+    expect(attention.windingDown, isTrue);
   });
 
   test('an active sleep timer suppresses the wind-down', () async {
@@ -309,22 +255,9 @@ void main() {
     attention.touch();
     now = now.add(const Duration(minutes: 46));
     player.playing(false);
-    player.position = 975;
     player.playing(true);
     await attention.checkForTesting();
-    expect(player.calls, [
-      'volume:0.0',
-      'seek:100.0',
-      'pause:100.0',
-      'volume:0.7',
-    ]);
-  });
-
-  test('without a rewind target it mutes, pauses and restores', () async {
-    now = now.add(const Duration(minutes: 46));
-    player.position = 975;
-    await attention.checkForTesting();
-    expect(player.calls, ['volume:0.0', 'pause:975.0', 'volume:0.7']);
+    expect(attention.windingDown, isTrue);
   });
 
   test('touch during wind-down restores volume and ends it', () async {
@@ -342,5 +275,79 @@ void main() {
     player.playing(false);
     expect(attention.windingDown, isFalse);
     expect(player.volume, 0.7);
+  });
+
+  group('Are you there? prompt', () {
+    Future<void> pauseAtFinish(WidgetTester tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: rootNavigatorKey, home: const SizedBox()),
+      );
+      player.position = 975;
+      now = now.add(const Duration(minutes: 10));
+      await attention.checkForTesting();
+      expect(cues, [ForkAttentionCue.stopped]);
+      player.calls.clear();
+    }
+
+    testWidgets('shows once, and Continue plays', (tester) async {
+      await pauseAtFinish(tester);
+      attention.askForTesting();
+      attention.askForTesting();
+      await tester.pumpAndSettle();
+      expect(find.text('Are you there?'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Are you there?'), findsNothing);
+      expect(player.calls, ['play']);
+      // Asked and answered: it does not come back.
+      attention.askForTesting();
+      await tester.pumpAndSettle();
+      expect(find.text('Are you there?'), findsNothing);
+    });
+
+    testWidgets('Not now leaves it paused', (tester) async {
+      await pauseAtFinish(tester);
+      attention.askForTesting();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Are you there?'), findsNothing);
+      expect(player.calls, isEmpty);
+      expect(player.isPlaying, isFalse);
+    });
+
+    testWidgets('playing from elsewhere closes it', (tester) async {
+      await pauseAtFinish(tester);
+      attention.askForTesting();
+      await tester.pumpAndSettle();
+      player.playing(true);
+      await tester.pumpAndSettle();
+      expect(find.text('Are you there?'), findsNothing);
+      expect(player.calls, isEmpty);
+    });
+
+    testWidgets('waits while off screen and asks on return', (tester) async {
+      await pauseAtFinish(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      attention.askForTesting();
+      await tester.pumpAndSettle();
+      expect(find.text('Are you there?'), findsNothing);
+      cues.clear();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      attention.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(cues, [ForkAttentionCue.stopped]);
+      attention.askForTesting();
+      await tester.pumpAndSettle();
+      expect(find.text('Are you there?'), findsOneWidget);
+    });
+
+    testWidgets('does not ask once another book is loaded', (tester) async {
+      await pauseAtFinish(tester);
+      player.currentItemId = 'other';
+      attention.askForTesting();
+      await tester.pumpAndSettle();
+      expect(find.text('Are you there?'), findsNothing);
+    });
   });
 }

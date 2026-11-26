@@ -5,9 +5,13 @@
 // - Still listening?: after a set time with no touch in the app and no press
 //   of a player control (notification, lock screen, headset, car), a chime
 //   and a one-minute fade. A tap, a shake or a headset press carries on;
-//   otherwise playback stops and goes back to where it was last touched.
-// - Don't finish while away: with nobody there, playback stops before the end
-//   of a book and goes back the same way, so it is never finished unheard.
+//   otherwise playback pauses where it is and the app asks "Are you there?"
+//   with a Continue button.
+// - Only at night (on by default): both of these run only in the set night
+//   hours, 22:00 to 06:00 unless changed.
+// - Don't finish while away: with nobody there near the end of a book, the
+//   same fade and pause come after 10 min, and never later than just short of
+//   the finish, so it is never finished unheard.
 //   Unheard finishes, each reopened in the morning, are what filled BookOrbit
 //   with repeated finished reads.
 //
@@ -26,7 +30,6 @@ import '../../main.dart' show rootNavigatorKey;
 import '../../widgets/overlay_toast.dart';
 import '../audio_player_service.dart';
 import '../sleep_timer_service.dart';
-import '../playback_history_service.dart' show PlaybackEventType;
 import 'fork_settings.dart';
 import 'unattended_policy.dart';
 
@@ -47,12 +50,8 @@ abstract interface class ForkAttentionPlayer {
   double get speed;
   double get volume;
   Future<void> setVolume(double value);
+  Future<void> play();
   Future<void> pause();
-  Future<void> seekTo(
-    Duration position, {
-    PlaybackEventType logAs = PlaybackEventType.seek,
-    String? logDetail,
-  });
   void addListener(VoidCallback listener);
   void removeListener(VoidCallback listener);
 }
@@ -76,13 +75,9 @@ class _AudioAttentionPlayer implements ForkAttentionPlayer {
   @override
   Future<void> setVolume(double value) => _service.setVolume(value);
   @override
-  Future<void> pause() => _service.pause();
+  Future<void> play() => _service.play(fromUi: true);
   @override
-  Future<void> seekTo(
-    Duration position, {
-    PlaybackEventType logAs = PlaybackEventType.seek,
-    String? logDetail,
-  }) => _service.seekTo(position, logAs: logAs, logDetail: logDetail);
+  Future<void> pause() => _service.pause();
   @override
   void addListener(VoidCallback listener) => _service.addListener(listener);
   @override
@@ -121,6 +116,10 @@ class ForkAttention with WidgetsBindingObserver {
   @visibleForTesting
   Future<void> checkForTesting() => _check();
 
+  /// Runs the real "Are you there?" cue, which tests otherwise replace.
+  @visibleForTesting
+  void askForTesting() => _askAreYouThere();
+
   @visibleForTesting
   void disposeForTesting() {
     _endWindDown(restoreVolume: true);
@@ -143,8 +142,6 @@ class ForkAttention with WidgetsBindingObserver {
   bool _started = false;
 
   late DateTime _touchedAt;
-  String? _touchedItemId;
-  double? _touchedPosition;
 
   // The wind-down of a "Still listening?" check.
   Timer? _windDown;
@@ -153,8 +150,11 @@ class ForkAttention with WidgetsBindingObserver {
   StreamSubscription? _shakeSub;
   DateTime _lastShake = DateTime(2000);
 
-  // The last unattended stop, offered back once the app is looked at.
-  ({String itemId, double from, double to})? _stopped;
+  // The item of the last unattended pause, asked about once the app is
+  // looked at, and the open "Are you there?" prompt.
+  String? _stopped;
+  bool _promptOpen = false;
+  BuildContext? _promptContext;
 
   bool get windingDown => _windDownStarted != null;
 
@@ -166,14 +166,9 @@ class ForkAttention with WidgetsBindingObserver {
     _periodicTimer(_tick, (_) => _check());
   }
 
-  /// Someone is there: remember when, and where in what.
+  /// Someone is there: remember when.
   void touch() {
     _touchedAt = _now();
-    final item = _player.currentItemId;
-    if (item != null) {
-      _touchedItemId = item;
-      _touchedPosition = _position;
-    }
     if (windingDown) _carryOn();
   }
 
@@ -190,18 +185,16 @@ class ForkAttention with WidgetsBindingObserver {
     final playing = _player.isPlaying;
     if (_stopping && !playing) unawaited(_restoreStopVolume());
     if (!playing && windingDown) _endWindDown(restoreVolume: true);
+    // Playing again from anywhere answers the question.
+    if (playing && !_stopping) {
+      _stopped = null;
+      _closePrompt();
+    }
   }
 
   Future<void> _check() async {
     if (_stopping) return;
     final playing = _player.isPlaying;
-    final item = _player.currentItemId;
-    if (_now().difference(_touchedAt) <= const Duration(seconds: 10) &&
-        item != null &&
-        (item == _touchedItemId || playing)) {
-      _touchedItemId = item;
-      _touchedPosition = _position;
-    }
     if (!playing) return;
     final action = unattendedAction(
       playing: playing,
@@ -215,6 +208,13 @@ class ForkAttention with WidgetsBindingObserver {
       position: _position,
       duration: _player.totalDuration,
       speed: _player.speed,
+      inHours:
+          !ForkSettings.unattendedNightOnly ||
+          unattendedInHours(
+            now: _now(),
+            startMinute: ForkSettings.unattendedNightStart,
+            endMinute: ForkSettings.unattendedNightEnd,
+          ),
     );
     switch (action) {
       case UnattendedAction.none:
@@ -246,7 +246,7 @@ class ForkAttention with WidgetsBindingObserver {
         unawaited(_buzz(const [0, 60]));
         return;
       case ForkAttentionCue.stopped:
-        _offerStopped();
+        _askAreYouThere();
         return;
       case ForkAttentionCue.windDown:
         break;
@@ -304,7 +304,7 @@ class ForkAttention with WidgetsBindingObserver {
     }
   }
 
-  /// Stops playback and goes back to where it was last touched.
+  /// Pauses playback where it is, to be picked up from the prompt.
   Future<void> _stop() async {
     if (_stopping) return;
     _stopping = true;
@@ -314,40 +314,17 @@ class ForkAttention with WidgetsBindingObserver {
       _endWindDown(restoreVolume: false);
       _stopped = null;
       final item = _player.currentItemId;
-      final from = _position;
-      final to = unattendedRewindTo(
-        itemId: item,
-        position: from,
-        touchedItemId: _touchedItemId,
-        touchedPosition: _touchedPosition,
-      );
       await _setStopVolume(0);
-      var rewound = false;
-      if (to != null) {
-        try {
-          // Seek has no persistence wait; pause immediately saves this spot.
-          await _player.seekTo(
-            Duration(milliseconds: (to * 1000).round()),
-            logAs: PlaybackEventType.autoRewind,
-            logDetail: 'nobody listening',
-          );
-          rewound = true;
-        } catch (e) {
-          debugPrint('[Unattended] Seek error: $e');
-        }
-      }
-      var paused = false;
       try {
         await _player.pause();
-        paused = true;
       } catch (e) {
         debugPrint('[Unattended] Pause error: $e');
+        return;
       }
-      if (!paused || !rewound || item == null || to == null) return;
-      _stopped = (itemId: item, from: from, to: to);
+      if (item == null) return;
+      _stopped = item;
       debugPrint(
-        '[Unattended] Stopped and went back ${unattendedSpan(from - to)}, '
-        '${from.toStringAsFixed(0)}s -> ${to.toStringAsFixed(0)}s',
+        '[Unattended] Paused at ${_position.toStringAsFixed(0)}s - asking if anyone is there',
       );
       _cue(ForkAttentionCue.stopped);
     } catch (e) {
@@ -359,24 +336,51 @@ class ForkAttention with WidgetsBindingObserver {
     }
   }
 
-  /// Says how far back the stop went, with a tap to return to where it was.
-  void _offerStopped() {
-    final s = _stopped;
-    if (s == null || !_onScreen) return;
+  /// Asks "Are you there?" once the app is on screen, with Continue to play.
+  void _askAreYouThere() {
+    final item = _stopped;
+    final ctx = rootNavigatorKey.currentContext;
+    if (item == null || ctx == null || !_onScreen || _promptOpen) {
+      return;
+    }
     _stopped = null;
-    _toast(
-      'Paused while nobody was listening and went back ${unattendedSpan(s.from - s.to)}. '
-      'Tap to return to where it stopped',
-      Icons.history_rounded,
-      onTap: () {
-        final here = _position;
-        if (_player.currentItemId == s.itemId && (here - s.to).abs() < 3) {
-          unawaited(
-            _player.seekTo(Duration(milliseconds: (s.from * 1000).round())),
-          );
-        }
+    if (_player.isPlaying || _player.currentItemId != item) return;
+    _promptOpen = true;
+    showDialog<bool>(
+      context: ctx,
+      builder: (dCtx) {
+        _promptContext = dCtx;
+        return AlertDialog(
+          icon: const Icon(Icons.bedtime_outlined),
+          title: const Text('Are you there?'),
+          content: const Text(
+            'Paused because nothing was touched for a while.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dCtx, true),
+              child: const Text('Continue'),
+            ),
+          ],
+        );
       },
-    );
+    ).then((go) {
+      _promptOpen = false;
+      _promptContext = null;
+      if (go == true && _player.currentItemId == item && !_player.isPlaying) {
+        unawaited(_player.play());
+      }
+    });
+  }
+
+  void _closePrompt() {
+    final ctx = _promptContext;
+    if (!_promptOpen || ctx == null || !ctx.mounted) return;
+    Navigator.pop(ctx, false);
   }
 
   @override
@@ -387,10 +391,10 @@ class ForkAttention with WidgetsBindingObserver {
   static bool get _onScreen =>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
-  static void _toast(String text, IconData icon, {VoidCallback? onTap}) {
+  static void _toast(String text, IconData icon) {
     final ctx = rootNavigatorKey.currentContext;
     if (ctx == null || !_onScreen) return;
-    showOverlayToast(ctx, text, icon: icon, onTap: onTap);
+    showOverlayToast(ctx, text, icon: icon);
   }
 
   Future<void> _listenForShake() async {
