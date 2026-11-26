@@ -29,6 +29,38 @@ void main() {
     );
   });
 
+  test('reads which cover shape each currently reading book shows', () {
+    final parsed = forkParseWidgetBatch(
+      ['currently-reading'],
+      {
+        'items': [
+          {
+            'type': 'currently-reading',
+            'data': {
+              'books': [
+                {'bookId': 1, 'coverVersion': 'ebook:5:-', 'hasAudio': false},
+                {'bookId': 2, 'coverVersion': 'audio:5:6', 'hasAudio': true},
+                {'bookId': 3, 'coverVersion': 'ebook:5:6', 'hasAudio': true},
+                {'bookId': 4, 'hasAudio': false},
+                {'bookId': 5, 'hasAudio': true},
+                {'bookId': 6},
+              ],
+            },
+          },
+        ],
+      },
+    );
+    final books = (parsed.widgets.single.data as ForkCurrentlyReading).books;
+    expect(books.map((b) => b.portraitCover), [
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
   test('parses all four payloads in requested order', () {
     final parsed = forkParseWidgetBatch(forkSupportedWidgetTypes, {
       'items': [
@@ -145,7 +177,10 @@ void main() {
     });
 
     test('a real position becomes a capped fraction', () {
-      expect(forkLiveFraction(seconds: 40254, total: 80508), closeTo(0.5, 1e-9));
+      expect(
+        forkLiveFraction(seconds: 40254, total: 80508),
+        closeTo(0.5, 1e-9),
+      );
       expect(forkLiveFraction(seconds: 90000, total: 80508), 1.0);
     });
   });
