@@ -18,6 +18,14 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
     _loadPage();
   }
 
+  // After a View or Cover change: the loaded cards in their new cover shape,
+  // in place. Nothing is fetched, so this works offline too.
+  void _applyWatchlistLook() {
+    restampWatchlistCovers(_items);
+    // ignore: invalid_use_of_protected_member
+    setState(() {});
+  }
+
   // After a Watchlist write: the cards already loaded, read again and swapped
   // in without leaving the user's place.
   Future<void> _refreshWatchlistInPlace() async {

@@ -11,6 +11,11 @@ extension _ForkLibraryBooksTab on LibraryBooksTab {
       items,
       coverAspectRatio,
     ); // Fork: each book's own shape
+    // Watchlist releases keep square slots, so a grid of only ebook covers
+    // stays as small as a mixed one rather than growing portrait cells.
+    final squareSlots = isWatchlistReleases(items);
+    final cellRatio = squareSlots ? forkCellRatioForSlot(1.0) : forkGridCellRatio(frames);
+    double slotOf(Object? item) => squareSlots ? 1.0 : forkGridSlot(frames, item);
 
     final headers = <Widget>[if (headerSliver != null) headerSliver!];
 
@@ -171,7 +176,19 @@ extension _ForkLibraryBooksTab on LibraryBooksTab {
               16,
               libraryGridBottomPadding(context),
             ),
-            sliver: SliverGrid(
+            // The Watchlist's releases as list rows when its View is List.
+            sliver: watchlistShowsList(items)
+                ? watchlistReleaseList(
+                    items: items,
+                    hasMore: hasMore,
+                    onIndex: maybeLoadAhead,
+                    trailing: (context) => loadFailed
+                        ? Center(child: TextButton(onPressed: onLoadMore, child: Text(l.retry)))
+                        : const Center(
+                            child: Padding(padding: EdgeInsets.all(16), child: AdaptiveSpinner(strokeWidth: 2)),
+                          ),
+                  )
+                : SliverGrid(
               gridDelegate: isDesktopWorkspace(context)
                   ? CoverTileGridDelegate(
                       maxCrossAxisExtent: desktopMaxCrossAxisExtent,
@@ -183,8 +200,8 @@ extension _ForkLibraryBooksTab on LibraryBooksTab {
                     )
                   : libraryGridDelegate(
                       context,
-                      // Fork: portrait cells only when every cover is
-                      childAspectRatio: forkGridCellRatio(frames),
+                      // Fork: portrait cells only when every cover is (always square for Watchlist releases)
+                      childAspectRatio: cellRatio,
                       desktopMaxCrossAxisExtent: desktopMaxCrossAxisExtent,
                       crossAxisCount: cols,
                       // Subtitles add a line under every title, and how much
@@ -193,7 +210,7 @@ extension _ForkLibraryBooksTab on LibraryBooksTab {
                       // second fixed ratio.
                       mainAxisExtent: showSubtitles
                           ? coverGridTileWidth(context) /
-                                    forkGridCellRatio(frames) +
+                                    cellRatio +
                                 coverGridSubtitleHeight(context)
                           : null,
                     ),
@@ -229,7 +246,7 @@ extension _ForkLibraryBooksTab on LibraryBooksTab {
                 }
                 final item = items[index];
                 if (item.containsKey('collapsedSeries')) {
-                  final slot = forkGridSlot(frames, item);
+                  final slot = slotOf(item);
                   return DeferredGridCell(
                     memo: (item, slot, coverGridTileSettings(context)),
                     builder: (_) => GridSeriesTile(
@@ -239,8 +256,11 @@ extension _ForkLibraryBooksTab on LibraryBooksTab {
                   );
                 }
                 final itemId = item['id'] as String?;
-                final ratio = frames.of(item); // Fork: each book's own shape
-                final slot = forkGridSlot(frames, item);
+                // Fork: each book's own shape. A Watchlist card always takes
+                // the shape of the cover its Cover setting picked, which
+                // "own cover shapes" being off must not crop.
+                final ratio = squareSlots ? watchlistTileFrame(item, frames.of(item)) : frames.of(item);
+                final slot = slotOf(item);
                 final selected =
                     itemId != null && selectedItemIds.contains(itemId);
                 final canToggle = itemId != null && onSelectionToggle != null;
