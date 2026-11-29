@@ -2,7 +2,8 @@ part of '../ebook_reader_view.dart';
 
 final _forkConstellations = Expando<ConstellationsSession>();
 final _forkConstellationsTried = Expando<bool>();
-final _forkStoryGuides = StoryGuideStore();
+final _forkConstellationsOpenedAt = Expando<DateTime>();
+final _forkStoryGuides = StoryGuideStore.shared;
 
 const _forkSpineHref =
     'var item = book.spine.get(s); return item ? item.href : null;';
@@ -26,6 +27,7 @@ extension _ForkConstellations on EbookReaderViewState {
 
   void _forkConstellationsStart() {
     _forkConstellationsTried[this] = true;
+    _forkConstellationsOpenedAt[this] = DateTime.now();
     final api = _readingApi;
     final ino = widget.ebookFile['ino'];
     final fileId = ino == null ? '' : '$ino';
@@ -43,7 +45,25 @@ extension _ForkConstellations on EbookReaderViewState {
       }),
     );
     session.addListener(() {
-      if (mounted) _forkSetState(() {});
+      if (!mounted) return;
+      _forkSetState(() {});
+      // The book page opened this reader to show the sheet, or to go to a
+      // passage picked in its own sheet; acted on once the guide is here.
+      // Checked only then, so the request waits for a slow guide.
+      final ask = session.guide == null
+          ? null
+          : ConstellationsOpenRequest.take(fileId);
+      if (ask != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final at = ask.jumpTo;
+          if (at == null) {
+            _forkShowConstellations();
+          } else {
+            unawaited(_forkConstellationsJumpFromPage(at));
+          }
+        });
+      }
     });
     _forkConstellations[this] = session;
   }
@@ -52,6 +72,13 @@ extension _ForkConstellations on EbookReaderViewState {
       '${api.baseUrl}#${context.read<AuthProvider>().userId ?? ''}';
 
   void _forkConstellationsDispose() {
+    final ino = widget.ebookFile['ino'];
+    if (ino != null) {
+      ConstellationsOpenRequest.clearFor(
+        '$ino',
+        openedAt: _forkConstellationsOpenedAt[this] ?? DateTime.now(),
+      );
+    }
     _forkConstellations[this]?.dispose();
     _forkConstellations[this] = null;
   }
@@ -82,6 +109,7 @@ extension _ForkConstellations on EbookReaderViewState {
     await showConstellationsSheet(
       context,
       state: session.state,
+      page: session.page,
       progress: _progress,
       offlineSavedAt: savedAt,
       theme: theme,
@@ -120,6 +148,17 @@ extension _ForkConstellations on EbookReaderViewState {
       unawaited(_forkConstellationsJump(at, chained: chained));
       return true;
     });
+  }
+
+  /// A passage picked, and confirmed, in the book page's sheet. The reader
+  /// opened at the saved spot, so that is the way back.
+  Future<void> _forkConstellationsJumpFromPage(GuideAnchor at) async {
+    final session = _forkConstellations[this];
+    if (session == null || session.guide == null) return;
+    final from = await _forkConstellationsHere(session);
+    if (!mounted) return;
+    if (from != null) session.freeze(from);
+    await _forkConstellationsJump(at);
   }
 
   /// The reader's page from epub.js, else the last relocation's CFI and the

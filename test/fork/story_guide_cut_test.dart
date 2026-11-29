@@ -219,25 +219,19 @@ void main() {
   });
 
   group('lines', () {
-    test('newest visible line leads, older ones are earlier', () {
+    test('the newest visible line leads', () {
       expect(_view(edge, 1, 99).byKey['anna']!.latestLine, isNull);
 
       final mid = _view(edge, 2, 0).byKey['anna']!;
       expect(mid.latestLine!.text, 'A girl');
-      expect(mid.earlierLines, isEmpty);
 
       final last = _view(edge, 3, null).byKey['anna']!;
       expect(last.latestLine!.text, 'A girl who ran');
-      expect(last.earlierLines.map((l) => l.text), ['A girl']);
     });
 
     test('profiles are preferred over lines', () {
       final violetta = _view(real, 4, 96).byKey['violetta']!;
       expect(violetta.latestLine!.text, 'The daughter of Lord Leverance.');
-      expect(
-        violetta.earlierLines.map((l) => l.text),
-        isNot(contains('Daughter of Lord Leverance who stole the egg')),
-      );
     });
 
     test('a join keeps its own lines while apart', () {
@@ -261,6 +255,69 @@ void main() {
       expect(_keys(view.inThisSection), containsAll(['anna', 'bert', 'cid']));
       expect(_keys(view.inThisSection), isNot(contains('dover')));
       expect(_keys(view.newInThisSection), ['bert', 'cid']);
+    });
+  });
+
+  group('story so far', () {
+    StoryGuide withSoFar() {
+      final json = _json('story_guide_payload.json');
+      json['soFar'] = [
+        {
+          'through': {'s': 3, 'end': true},
+          'text': 'Lord Leverance has lost the egg.',
+        },
+        {
+          'through': {'s': 4, 'end': true},
+          'text': 'Violetta has the egg and loves Tom.',
+        },
+      ];
+      return StoryGuide.fromJson(json);
+    }
+
+    test('the newest line whose end is behind the reader', () {
+      final g = withSoFar();
+      expect(_view(g, 4, 999).soFar, 'Lord Leverance has lost the egg.');
+      expect(_view(g, 5, 0).soFar, 'Violetta has the egg and loves Tom.');
+    });
+
+    test('nothing before the first line, or when the guide has none', () {
+      expect(_view(withSoFar(), 3, 999).soFar, isNull);
+      expect(_view(real, 5, 0).soFar, isNull);
+    });
+  });
+
+  group('in this chapter from the chronicle', () {
+    StoryGuide withTimeline() {
+      final json = _json('story_guide_edge.json');
+      json['builtAt'] = 'b';
+      json['chronicle'] = {
+        'version': 1,
+        'basis': 'b',
+        'entities': {
+          'dover': {
+            'timeline': [
+              {
+                'through': {'s': 2, 'end': true},
+                'at': {'s': 2, 'o': 30, 'q': 'Dover'},
+              },
+            ],
+          },
+        },
+      };
+      return StoryGuide.fromJson(json);
+    }
+
+    test('someone met earlier counts once their spot here is behind', () {
+      final guide = withTimeline();
+      expect(_keys(_view(guide, 2, 65).inThisSection), contains('dover'));
+      expect(
+        _keys(_view(guide, 2, 20).inThisSection),
+        isNot(contains('dover')),
+      );
+      expect(
+        _keys(_view(guide, 2, 65).newInThisSection),
+        isNot(contains('dover')),
+      );
     });
   });
 

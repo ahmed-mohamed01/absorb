@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import '../../services/fork/page_names.dart';
 import '../../services/fork/story_guide_anchors.dart';
 import '../../services/fork/story_guide_cut.dart';
 import '../../services/fork/story_guide_model.dart';
@@ -46,6 +47,8 @@ const _sectionTextScript =
     'return JSON.stringify(await window.forkStorySectionText(index));';
 const _pageEndScript =
     'return JSON.stringify(window.forkStoryPageEnd(quotes));';
+
+const _pageTextScript = 'return JSON.stringify(window.forkStoryPageText());';
 
 /// The reader's cut for [guide], read from the live page in the webview.
 class StoryCutBridge {
@@ -110,6 +113,23 @@ class StoryCutBridge {
       placedQuotes: {...list.whereType<String>()},
       matches: false,
     );
+  }
+
+  /// The text on screen and before it in its section, for who is on the
+  /// page. Null when the page or its guide section can't be read.
+  Future<ReaderPage?> page() async {
+    Map? json;
+    try {
+      json = _decode(await _call(_pageTextScript, const {}));
+    } catch (_) {
+      return null;
+    }
+    final index = json?['index'];
+    final before = json?['before'];
+    final text = json?['page'];
+    if (index is! int || before is! String || text is! String) return null;
+    final s = await guideSectionAt(index);
+    return s == null ? null : (s: s, before: before, page: text);
   }
 
   static ReaderCut _whole(int s) =>

@@ -90,3 +90,13 @@ final Map<String, GuideTieType> _byType = {
 };
 
 GuideTieType? guideTieType(String type) => _byType[type];
+
+/// What the other side of a [type] tie is to this person: `child` for
+/// "this person parent of them" ([outgoing]), `parent` the other way, and
+/// `sibling` either way. Null for a type not in the registry.
+String? familyRole(String type, {required bool outgoing}) {
+  final info = guideTieType(type);
+  if (info == null) return null;
+  final phrase = outgoing ? info.reverse ?? info.label : info.label;
+  return phrase.replaceFirst(RegExp(r' (of|to)$'), '');
+}

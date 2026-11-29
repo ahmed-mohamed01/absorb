@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:absorb/services/fork/corner_style.dart';
+import 'package:absorb/services/fork/page_names.dart';
 import 'package:absorb/services/fork/story_guide_cut.dart';
 import 'package:absorb/services/fork/story_guide_model.dart';
 import 'package:absorb/services/fork/theme/corners.dart';
@@ -10,8 +11,9 @@ import 'package:absorb/widgets/fork/constellations_entity.dart';
 import 'package:absorb/widgets/fork/constellations_list.dart';
 import 'package:absorb/widgets/fork/constellations_session.dart';
 import 'package:absorb/widgets/fork/constellations_sheet.dart';
-import 'package:absorb/widgets/fork/constellations_sky.dart';
+import 'package:absorb/widgets/fork/constellations_star_map.dart';
 import 'package:absorb/widgets/fork/constellations_story.dart';
+import 'package:absorb/widgets/fork/constellations_tie_web.dart';
 import 'package:absorb/widgets/fork/story_cut_bridge.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -48,13 +50,13 @@ ValueNotifier<GuideCut> _state(StoryGuide guide, int s, int? o) =>
 
 Widget _entityFake(ConstellationsEntityArgs a) => Text('entity:${a.entityKey}');
 
-Widget _skyFake(ConstellationsSkyArgs a) => const Text('sky');
-
 Future<void> _pump(
   WidgetTester tester,
   ValueListenable<GuideCut> state, {
   DateTime? offlineSavedAt,
   void Function(BuildContext, GuideAnchor)? onAskJump,
+  bool people = true,
+  ValueListenable<ReaderPage?>? page,
 }) async {
   tester.view.physicalSize = const Size(420, 900);
   tester.view.devicePixelRatio = 1;
@@ -64,15 +66,22 @@ Future<void> _pump(
       home: Scaffold(
         body: ConstellationsSheet(
           state: state,
+          page: page,
           progress: 0.41,
           offlineSavedAt: offlineSavedAt,
           onAskJump: onAskJump ?? (_, _) {},
           entityPageBuilder: _entityFake,
-          skyBuilder: _skyFake,
         ),
       ),
     ),
   );
+  await tester.pumpAndSettle();
+  if (people) await _toPeople(tester);
+}
+
+/// The sheet opens on Story; most tests here are about the lists.
+Future<void> _toPeople(WidgetTester tester) async {
+  await tester.tap(find.textContaining(RegExp(r'^People \d')));
   await tester.pumpAndSettle();
 }
 
@@ -81,6 +90,7 @@ Future<void> _open(
   WidgetTester tester,
   ValueListenable<GuideCut> state, {
   ConstellationsAskJump? onAskJump,
+  bool people = true,
 }) async {
   tester.view.physicalSize = const Size(420, 900);
   tester.view.devicePixelRatio = 1;
@@ -104,6 +114,7 @@ Future<void> _open(
   );
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
+  if (people) await _toPeople(tester);
 }
 
 ScrollController _sheetController(WidgetTester tester) => tester
@@ -116,12 +127,19 @@ Finder _rowNamed(String name) => find.descendant(
 );
 
 class _FakeBridge implements StoryCutBridge {
-  _FakeBridge(this.guide, this.next);
+  _FakeBridge(this.guide, this.next, {this.text});
 
   @override
   final StoryGuide guide;
   ReaderCut? next;
+  ReaderPage? text;
   int calls = 0;
+
+  @override
+  Future<ReaderPage?> page() async {
+    if (text == null) throw StateError('no page');
+    return text;
+  }
 
   @override
   Future<ReaderCut?> cut() async {
@@ -203,7 +221,7 @@ void main() {
       expect(find.text('Terms 0'), findsOneWidget);
       expect(find.byType(ConstellationsRow), findsNWidgets(people.length));
       for (final entry in people) {
-        expect(_rowNamed(entry.displayName), findsOneWidget);
+        expect(_rowNamed(entry.label), findsOneWidget);
       }
       expect(_rowNamed('Tom'), findsNothing);
       expect(find.text('Up to Ch 1'), findsOneWidget);
@@ -295,12 +313,12 @@ void main() {
                   args = a;
                   return Text('entity:${a.entityKey}');
                 },
-                skyBuilder: _skyFake,
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
+        await _toPeople(tester);
         await tester.tap(_rowNamed('Violetta'));
         await tester.pumpAndSettle();
 
@@ -380,12 +398,12 @@ void main() {
       await _open(tester, state);
       await tester.tap(_rowNamed('Lord Leverance'));
       await tester.pumpAndSettle();
-      expect(find.text('Earlier profile'), findsOneWidget);
-      expect(find.text('Later profile'), findsNothing);
+      expect(find.text('Earlier profile.'), findsOneWidget);
+      expect(find.text('Later profile.'), findsNothing);
 
       state.value = (guide: book, cut: _cut(4, 70));
       await tester.pumpAndSettle();
-      expect(find.text('Later profile'), findsOneWidget);
+      expect(find.text('Later profile.'), findsOneWidget);
 
       state.value = (
         guide: StoryGuide.fromJson(const {}),
@@ -393,14 +411,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Not met yet'), findsOneWidget);
-      expect(find.text('Later profile'), findsNothing);
-    });
-
-    testWidgets('the Sky opens from the header', (tester) async {
-      await _pump(tester, _state(guide, 3, 70));
-      await tester.tap(find.byTooltip('Sky'));
-      await tester.pumpAndSettle();
-      expect(find.text('sky'), findsOneWidget);
+      expect(find.text('Later profile.'), findsNothing);
     });
   });
 
@@ -436,6 +447,333 @@ void main() {
     });
   });
 
+  group('story first', () {
+    testWidgets('opens on Story with the reader\'s place on top', (
+      tester,
+    ) async {
+      await _pump(tester, _state(guide, 4, 20), people: false);
+      final here = find.text('You are here · Chapter 2');
+      expect(here, findsOneWidget);
+      final summary = find.text(guide.summaries[0].text);
+      expect(summary, findsOneWidget);
+      expect(
+        tester.getTopLeft(here).dy,
+        lessThan(tester.getTopLeft(summary).dy),
+      );
+    });
+
+    testWidgets('typing a name moves to People', (tester) async {
+      await _pump(tester, _state(guide, 3, 70), people: false);
+      await tester.enterText(find.byType(TextField), 'vio');
+      await tester.pumpAndSettle();
+      expect(_rowNamed('Violetta'), findsOneWidget);
+    });
+  });
+
+  group('on this page', () {
+    testWidgets('names on the page show above the chapter\'s others', (
+      tester,
+    ) async {
+      final page = ValueNotifier<ReaderPage?>((
+        s: 4,
+        before: '',
+        page: 'Violetta looked up.',
+      ));
+      await _pump(tester, _state(guide, 4, 20), people: false, page: page);
+      expect(find.text('In this chapter'), findsOneWidget);
+      expect(find.text('On this page'), findsOneWidget);
+      expect(find.text('Earlier in this chapter'), findsNothing);
+      final chips = tester
+          .widgetList<ActionChip>(find.byType(ActionChip))
+          .map((c) => (c.label as Text).data)
+          .toList();
+      expect(chips.first, 'Violetta');
+    });
+
+    testWidgets('a page from another chapter falls back to the chapter', (
+      tester,
+    ) async {
+      final page = ValueNotifier<ReaderPage?>((
+        s: 1,
+        before: '',
+        page: 'Violetta looked up.',
+      ));
+      await _pump(tester, _state(guide, 4, 20), people: false, page: page);
+      expect(find.text('On this page'), findsNothing);
+    });
+
+    testWidgets('a page read later replaces the chapter row', (tester) async {
+      final page = ValueNotifier<ReaderPage?>(null);
+      await _pump(tester, _state(guide, 4, 20), people: false, page: page);
+      expect(find.text('On this page'), findsNothing);
+      page.value = (s: 4, before: '', page: 'Violetta looked up.');
+      await tester.pumpAndSettle();
+      expect(find.text('On this page'), findsOneWidget);
+    });
+  });
+
+  group('story so far', () {
+    testWidgets('shows the newest line behind the cut', (tester) async {
+      final json = _fixtureJson();
+      json['soFar'] = [
+        {
+          'through': {'s': 3, 'end': true},
+          'text': 'Lord Leverance has lost the egg.',
+        },
+      ];
+      await _pump(
+        tester,
+        _state(StoryGuide.fromJson(json), 4, 20),
+        people: false,
+      );
+      expect(find.text('THE STORY SO FAR'), findsOneWidget);
+      expect(find.text('Lord Leverance has lost the egg.'), findsOneWidget);
+    });
+
+    testWidgets('a guide without it shows no box', (tester) async {
+      await _pump(tester, _state(guide, 4, 20), people: false);
+      expect(find.text('THE STORY SO FAR'), findsNothing);
+    });
+  });
+
+  group('ties', () {
+    Future<void> toTies(WidgetTester tester, {bool one = true}) async {
+      await tester.tap(find.text('Ties'));
+      await tester.pumpAndSettle();
+      if (!one) return;
+      await tester.tap(find.text('One'));
+      await tester.pumpAndSettle();
+    }
+
+    bool picked(WidgetTester tester, String name) => tester
+        .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, name))
+        .selected;
+
+    testWidgets('centres on the person on the page', (tester) async {
+      final page = ValueNotifier<ReaderPage?>((
+        s: 4,
+        before: '',
+        page: 'Violetta smiled.',
+      ));
+      await _pump(tester, _state(guide, 4, 100), people: false, page: page);
+      await toTies(tester);
+      expect(picked(tester, 'Violetta'), isTrue);
+      expect(find.byType(ConstellationsTieWeb), findsOneWidget);
+    });
+
+    testWidgets('a name on the web recentres it', (tester) async {
+      final page = ValueNotifier<ReaderPage?>((
+        s: 4,
+        before: '',
+        page: 'Violetta smiled.',
+      ));
+      await _pump(tester, _state(guide, 4, 100), people: false, page: page);
+      await toTies(tester);
+      await tester.tap(find.bySemanticsLabel(RegExp(r'^Lord Leverance, ')));
+      await tester.pumpAndSettle();
+      expect(picked(tester, 'Lord Leverance'), isTrue);
+      expect(picked(tester, 'Violetta'), isFalse);
+    });
+
+    testWidgets('opens on the All map; a tapped star shows its card', (
+      tester,
+    ) async {
+      await _pump(tester, _state(guide, 4, 100), people: false);
+      await toTies(tester, one: false);
+      final map = find.byType(InteractiveViewer);
+      expect(find.text('Show ties'), findsNothing);
+      expect(find.text('Through a tie'), findsOneWidget);
+      // The most important star sits in the middle of the map.
+      await tester.tapAt(tester.getCenter(map.first));
+      await tester.pumpAndSettle();
+      expect(find.text('Open'), findsOneWidget);
+      expect(find.text('Show ties'), findsOneWidget);
+
+      await tester.tap(find.text('Show ties'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConstellationsTieWeb), findsOneWidget);
+    });
+
+    testWidgets('a two-finger pinch zooms the All map', (tester) async {
+      await _open(tester, _state(guide, 4, 100), people: false);
+      await tester.tap(find.text('Ties'));
+      await tester.pumpAndSettle();
+      final viewer = find.byType(InteractiveViewer);
+      final mid = tester.getCenter(viewer);
+      final a = await tester.startGesture(mid - const Offset(20, 0));
+      final b = await tester.startGesture(mid + const Offset(20, 0));
+      for (var i = 1; i <= 10; i++) {
+        await a.moveTo(mid - Offset(20.0 + i * 8, 0));
+        await b.moveTo(mid + Offset(20.0 + i * 8, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+      final zoom = tester
+          .widget<InteractiveViewer>(viewer)
+          .transformationController!
+          .value
+          .getMaxScaleOnAxis();
+      expect(zoom, greaterThan(1.5));
+    });
+
+    testWidgets('the zoom buttons zoom in and back out', (tester) async {
+      await _pump(tester, _state(guide, 4, 100), people: false);
+      await tester.tap(find.text('Ties'));
+      await tester.pumpAndSettle();
+      double zoom() => tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+          .transformationController!
+          .value
+          .getMaxScaleOnAxis();
+      final zoomOut = find.byTooltip('Zoom out');
+      expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(of: zoomOut, matching: find.byType(IconButton)),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      expect(zoom(), greaterThan(1.2));
+
+      await tester.tap(zoomOut);
+      await tester.pumpAndSettle();
+      expect(zoom(), closeTo(1, 0.01));
+    });
+
+    testWidgets('a picked star\'s whole card is reached by scrolling up', (
+      tester,
+    ) async {
+      final page = ValueNotifier<ReaderPage?>((
+        s: 4,
+        before: '',
+        page: 'Violetta smiled.',
+      ));
+      await _pump(tester, _state(guide, 4, 100), people: false, page: page);
+      tester.view.physicalSize = const Size(420, 640);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ties'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ActionChip),
+          matching: find.text('Violetta'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final about = find.descendant(
+        of: find.byType(ConstellationsStarMap),
+        matching: find.text('The daughter of Lord Leverance.'),
+      );
+      expect(tester.widget<Text>(about).maxLines, isNull);
+      double mapTop() => tester.getTopLeft(find.byType(InteractiveViewer)).dy;
+
+      // A drag on the map pans it; the page stays where it is.
+      final before = mapTop();
+      await tester.drag(find.byType(InteractiveViewer), const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(mapTop(), before);
+
+      // A drag below it scrolls the map up and the whole card into view.
+      await tester.drag(find.text('Through a tie'), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(mapTop(), lessThan(before - 20));
+      expect(tester.getBottomLeft(find.text('Open')).dy, lessThan(640));
+      expect(tester.getBottomLeft(about).dy, lessThan(640));
+    });
+
+    testWidgets('Clear zooms back out to the whole map', (
+      tester,
+    ) async {
+      final page = ValueNotifier<ReaderPage?>((
+        s: 4,
+        before: '',
+        page: 'Violetta smiled.',
+      ));
+      await _pump(tester, _state(guide, 4, 100), people: false, page: page);
+      await tester.tap(find.text('Ties'));
+      await tester.pumpAndSettle();
+      Matrix4 zoom() => tester
+          .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+          .transformationController!
+          .value;
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ActionChip),
+          matching: find.text('Violetta'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      expect(zoom().getMaxScaleOnAxis(), greaterThan(1.2));
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(zoom(), Matrix4.identity());
+    });
+
+    testWidgets('on Ties the search hides, and a page name picks its star', (
+      tester,
+    ) async {
+      final page = ValueNotifier<ReaderPage?>((
+        s: 4,
+        before: '',
+        page: 'Violetta smiled.',
+      ));
+      await _pump(tester, _state(guide, 4, 100), people: false, page: page);
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.tap(find.text('Ties'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ActionChip),
+          matching: find.text('Violetta'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The map's card, not the character page.
+      expect(find.byType(ConstellationsEntityPage), findsNothing);
+      expect(find.text('Show ties'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ConstellationsStarMap),
+          matching: find.text('Violetta'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('One'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ActionChip),
+          matching: find.text('Violetta'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Violetta'))
+            .selected,
+        isTrue,
+      );
+    });
+
+    testWidgets('before any tie, says so', (tester) async {
+      await _pump(tester, _state(guide, 0, 0), people: false);
+      await toTies(tester);
+      expect(find.text('No ties yet up to this point.'), findsOneWidget);
+    });
+  });
+
   group('story fold', () {
     StoryGuide chapters({required bool titled}) => StoryGuide.fromJson({
       'sections': [
@@ -455,7 +793,7 @@ void main() {
       await _pump(tester, _state(chapters(titled: true), 5, null));
       await tester.tap(find.text('Story'));
       await tester.pumpAndSettle();
-      expect(find.text('Show up to Part 1'), findsOneWidget);
+      expect(find.text('Show Part 1 and earlier'), findsOneWidget);
       expect(find.text('Summary 1'), findsNothing);
       expect(find.text('Summary 2'), findsOneWidget);
     });
@@ -495,12 +833,11 @@ void main() {
         expect(timeline.evaluate().length, lessThan(300));
 
         await tester.scrollUntilVisible(
-          find.text('You are here'),
+          find.text('Summary 0'),
           450,
           maxScrolls: 80,
         );
-        expect(find.text('You are here'), findsOneWidget);
-        expect(find.text('Summary 299'), findsOneWidget);
+        expect(find.text('Summary 0'), findsOneWidget);
       },
     );
 
@@ -607,6 +944,33 @@ void main() {
       expect(bridge.calls, 2);
       expect(session.state.value.cut, _cut(4, 5));
     });
+
+    test(
+      'the page is read after each cut, and a failed read is null',
+      () async {
+        final guides = StreamController<StoryGuide?>();
+        late _FakeBridge bridge;
+        final session = ConstellationsSession(
+          guides: guides.stream,
+          bridgeFor: (g) => bridge = _FakeBridge(
+            g,
+            _cut(3, 70),
+            text: (s: 3, before: '', page: 'Violetta'),
+          ),
+          debounce: const Duration(milliseconds: 20),
+        );
+        addTearDown(session.dispose);
+        guides.add(guide);
+        await pumpEventQueue();
+        expect(session.page.value?.page, 'Violetta');
+
+        bridge.text = null;
+        session.relocated();
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await pumpEventQueue();
+        expect(session.page.value, isNull);
+      },
+    );
   });
 
   group('opening', () {
@@ -616,6 +980,17 @@ void main() {
       await _open(tester, _state(guide, 3, 70));
       expect(find.byType(DraggableScrollableSheet), findsOneWidget);
       expect(find.text(kConstellationsTitle), findsOneWidget);
+    });
+
+    testWidgets('opens and grows like the reader Settings sheet', (
+      tester,
+    ) async {
+      await _open(tester, _state(guide, 3, 70));
+      final sheet = tester.widget<DraggableScrollableSheet>(
+        find.byType(DraggableScrollableSheet),
+      );
+      expect(sheet.initialChildSize, 0.85);
+      expect(sheet.maxChildSize, 0.95);
     });
 
     testWidgets('the top corner follows the Corners setting', (tester) async {
@@ -685,16 +1060,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Sky takes no scroll controller', (tester) async {
-      await _open(tester, _state(guide, 3, 70));
-      final controller = _sheetController(tester);
-      await tester.tap(find.byTooltip('Sky'));
-      // The real Sky keeps animating, so it never settles.
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.byType(ConstellationsSky), findsOneWidget);
-      expect(controller.positions, isEmpty);
-      expect(tester.takeException(), isNull);
+    testWidgets('on the Ties map, dragging the card grows the sheet', (
+      tester,
+    ) async {
+      await _open(tester, _state(guide, 3, 70), people: false);
+      await tester.tap(find.text('Ties'));
+      await tester.pumpAndSettle();
+      expect(_sheetController(tester).positions, hasLength(1));
+      final top = tester.getTopLeft(find.byType(ConstellationsSheet)).dy;
+
+      await tester.drag(
+        find.textContaining('Tap a star'),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ConstellationsSheet), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byType(ConstellationsSheet)).dy,
+        lessThan(top - 20),
+      );
     });
 
     testWidgets('dragging the list down closes the sheet', (tester) async {

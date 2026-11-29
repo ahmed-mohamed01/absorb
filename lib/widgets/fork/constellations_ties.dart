@@ -176,7 +176,7 @@ class _ConstellationsTiesState extends State<ConstellationsTies> {
                           child: GestureDetector(
                             onTap: () => widget.onOpenEntity(key),
                             child: Text(
-                              row.other.displayName,
+                              row.other.label,
                               style: text.bodyLarge?.copyWith(
                                 color: colors.primary,
                                 fontWeight: FontWeight.w600,

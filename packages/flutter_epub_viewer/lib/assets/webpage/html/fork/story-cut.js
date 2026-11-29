@@ -119,3 +119,45 @@ window.forkStoryPageEnd = function (quotesJson) {
     return { index: index, o: null };
   }
 };
+
+// The chapter text before the page and the page itself, for who is on the
+// page. A start that can't be read takes the chapter's start, so the page
+// part only ever grows towards text already passed, never past the end.
+function forkStoryPageSlice(text, start, end) {
+  if (typeof end !== "number" || end < 0) return null;
+  end = Math.min(end, text.length);
+  if (typeof start !== "number" || start < 0 || start > end) start = 0;
+  return { before: text.slice(0, start), page: text.slice(start, end) };
+}
+
+window.forkStoryPageText = function () {
+  var index = null;
+  try {
+    var loc = rendition.location;
+    var end = loc && loc.end;
+    index = end ? end.index : null;
+    if (typeof index !== "number") return { index: null };
+    var contents = rendition.getContents().filter(function (c) {
+      return c.sectionIndex === index;
+    })[0];
+    if (!contents) return { index: index };
+    var root = forkStoryRoot(contents.document);
+    var endRange = contents.range(end.cfi);
+    if (!root || !endRange) return { index: index };
+    var nodes = forkStoryTextNodes(root);
+    var o = forkStoryLiveOffset(root, nodes, endRange.endContainer, endRange.endOffset);
+    var start = null;
+    if (loc.start && loc.start.index === index) {
+      var startRange = contents.range(loc.start.cfi);
+      if (startRange) {
+        start = forkStoryLiveOffset(root, nodes, startRange.startContainer, startRange.startOffset);
+      }
+    }
+    var text = nodes.map(function (node) { return node.nodeValue; }).join("");
+    var slice = forkStoryPageSlice(text, start, o);
+    if (!slice) return { index: index };
+    return { index: index, before: slice.before, page: slice.page };
+  } catch (e) {
+    return { index: index };
+  }
+};

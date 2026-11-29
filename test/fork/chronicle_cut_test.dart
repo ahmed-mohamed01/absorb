@@ -162,17 +162,15 @@ void main() {
       viv.abilities!.items.map((i) => i.name),
       isNot(contains('Double cast')),
     );
-    expect(viv.newAbilities, contains('Yoink'));
-    expect(viv.newAbilities, isNot(contains('Black Hedge Witch')));
   });
 
-  test('at the end of Ch 14 Viv shows 12 entries and double cast is new', () {
+  test('at the end of Ch 14 Viv shows 12 entries and double cast', () {
     final viv = _at(bob, _endCh14.$1, _endCh14.$2).pages['viv']!;
 
     expect(viv.timeline, hasLength(12));
     expect(viv.timeline.last.chapter, 'Ch 14');
     expect((viv.abilities!.through as GuideSectionEnd).s, 21);
-    expect(viv.newAbilities, {'Double cast'});
+    expect(viv.abilities!.items.map((i) => i.name), contains('Double cast'));
   });
 
   test('a section end entry stays hidden on the last page of its section', () {
@@ -461,7 +459,6 @@ void main() {
     expect(viv.shownNames.where((n) => n.text == 'Viv'), hasLength(1));
     expect(viv.shownNames.map((n) => n.at.s), everyElement(lessThan(6)));
     expect(viv.latestLine, isNull);
-    expect(viv.earlierLines, isEmpty);
     final page = at.pages['viv']!;
     expect(page.about, isNull);
     expect(page.now, isNull);

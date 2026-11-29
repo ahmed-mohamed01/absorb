@@ -19,6 +19,7 @@ class _FakeReader {
   final Map<int, String> texts;
   Map<String, Object?>? pageEnd;
   Set<String> placed = {};
+  Map<String, Object?>? pageText;
   final List<Object?> quoteCalls = [];
   final List<int> textCalls = [];
 
@@ -43,6 +44,10 @@ class _FakeReader {
               if (placed.contains(q)) q,
           ],
       });
+    }
+    if (body.contains('forkStoryPageText')) {
+      final page = pageText;
+      return page == null ? null : jsonEncode(page);
     }
     throw StateError('unexpected script');
   }
@@ -361,6 +366,39 @@ void main() {
       );
 
       _expectCut(await bridge.cut(), 0, null);
+    });
+  });
+
+  group('page', () {
+    StoryCutBridge bridge(_FakeReader reader) => StoryCutBridge.withCall(
+      _guide([
+        {'s': 0, 'chars': 5, 'h': _h('front')},
+        {'s': 1, 'chars': _one.length, 'h': _h(_one)},
+      ]),
+      reader.call,
+    );
+
+    test('the page text comes with its guide section', () async {
+      final reader = _FakeReader(
+        texts: {1: _one},
+        pageEnd: null,
+      )..pageText = {'index': 1, 'before': 'Chapter one. ', 'page': 'Anna ran'};
+      expect(await bridge(reader).page(), (
+        s: 1,
+        before: 'Chapter one. ',
+        page: 'Anna ran',
+      ));
+    });
+
+    test('a page the guide cannot place gives nothing', () async {
+      final unmapped = _FakeReader(texts: {4: 'other'}, pageEnd: null)
+        ..pageText = {'index': 4, 'before': '', 'page': 'x'};
+      expect(await bridge(unmapped).page(), isNull);
+      final noText = _FakeReader(texts: {1: _one}, pageEnd: null)
+        ..pageText = {'index': 1};
+      expect(await bridge(noText).page(), isNull);
+      final failed = _FakeReader(texts: {1: _one}, pageEnd: null);
+      expect(await bridge(failed).page(), isNull);
     });
   });
 }

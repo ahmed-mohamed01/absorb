@@ -3,6 +3,10 @@
 /// ignored; a malformed anchor parses as one that is never visible.
 library;
 
+import 'story_guide_card.dart';
+
+export 'story_guide_card.dart';
+
 part 'story_guide_chronicle.dart';
 
 /// A place in the book: spine index [s] and either a quote or the section end.
@@ -80,6 +84,7 @@ class GuideJoin {
     required this.lines,
     required this.profiles,
     required this.at,
+    this.card,
   });
 
   final String key;
@@ -90,6 +95,9 @@ class GuideJoin {
 
   /// From here on the join is part of its entity.
   final GuideAnchor at;
+
+  /// Plus's entry card; null for other builds.
+  final GuideCard? card;
 
   late final GuideAnchor firstSeen = _earliest(names);
 }
@@ -103,6 +111,7 @@ class GuideEntity {
     required this.joins,
     required this.lines,
     required this.profiles,
+    this.card,
   });
 
   final String key;
@@ -114,6 +123,9 @@ class GuideEntity {
 
   /// Empty for guides built before profiles.
   final List<GuideLine> profiles;
+
+  /// Plus's entry card; null for other builds.
+  final GuideCard? card;
 
   late final GuideAnchor firstSeen = _earliest(names);
 }
@@ -192,8 +204,12 @@ class StoryGuide {
     required this.summaries,
     required this.sections,
     required this.links,
+    this.soFar = const [],
     this.builtAt = '',
     this.chronicle,
+    this.events = const [],
+    this.strands = const [],
+    this.nonfiction = false,
   });
 
   factory StoryGuide.fromJson(Map<String, dynamic> json) {
@@ -204,8 +220,12 @@ class StoryGuide {
       summaries: _list(json['summaries'], _line),
       sections: _list(json['sections'], _section),
       links: _list(json['links'], _link),
+      soFar: _list(json['soFar'], _line),
       builtAt: builtAt,
       chronicle: GuideChronicle.fromJson(json['chronicle'], builtAt: builtAt),
+      events: _list(json['events'], GuideEvent.fromJson),
+      strands: _list(json['strands'], GuideStrand.fromJson),
+      nonfiction: json['mode'] == 'nonfiction',
     );
   }
 
@@ -214,10 +234,19 @@ class StoryGuide {
   final List<GuideLine> summaries;
   final List<GuideSection> sections;
   final List<GuideLink> links;
+
+  /// The story up to each line's end in a sentence or two, in reading order.
+  /// Builds before the field existed have none.
+  final List<GuideLine> soFar;
   final String builtAt;
 
   /// Absent, or made for another build of the guide.
   final GuideChronicle? chronicle;
+
+  /// Plus's dated story events, for the events under an entry's Now.
+  final List<GuideEvent> events;
+  final List<GuideStrand> strands;
+  final bool nonfiction;
 
   late final Map<int, GuideSection> _sectionsByS = {
     for (final section in sections) section.s: section,
@@ -270,6 +299,7 @@ GuideJoin? _join(Map json) {
     lines: _list(json['lines'], _line),
     profiles: _list(json['profiles'], _line),
     at: GuideAnchor.fromJson(json['at']),
+    card: GuideCard.fromJson(json['card']),
   );
 }
 
@@ -284,6 +314,7 @@ GuideEntity? _entity(Map json) {
     joins: _list(json['joins'], _join),
     lines: _list(json['lines'], _line),
     profiles: _list(json['profiles'], _line),
+    card: GuideCard.fromJson(json['card']),
   );
 }
 

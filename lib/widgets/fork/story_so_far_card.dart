@@ -5,6 +5,11 @@ import 'package:flutter/material.dart';
 import '../../services/fork/story_recap.dart';
 
 export '../../services/fork/story_recap.dart' show StoryRecap, StoryRecapStore;
+// The book page reaches the Reading Guide through this file's import, so
+// book_detail_sheet.dart needs no new line.
+export '../../services/fork/constellations_open_request.dart';
+export 'constellations_from_page.dart' show openConstellationsFromPage;
+export 'reading_guide_card.dart';
 
 // New text stays plain until upstream takes it (FORK_NOTES rule 4).
 const _kStorySoFar = 'Story so far';
@@ -24,11 +29,16 @@ class StorySoFarCard extends StatefulWidget {
     required this.cfi,
     required this.watch,
     required this.offline,
+    this.framed = true,
   });
 
   final String cfi;
   final Stream<StoryRecap> Function(String cfi, {bool full}) watch;
   final bool offline;
+
+  /// False inside another card (the Reading Guide card): no frame of its own,
+  /// and a "Story so far" subheading in place of the small caps label.
+  final bool framed;
 
   @override
   State<StorySoFarCard> createState() => _StorySoFarCardState();
@@ -118,6 +128,79 @@ class _StorySoFarCardState extends State<StorySoFarCard> {
         : previously;
     final canRetry = stop!.state == 'failed' && !widget.offline;
 
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            widget.framed
+                ? Text(_kStorySoFar.toUpperCase(), style: small)
+                : Text(
+                    _kStorySoFar,
+                    style: tt.titleSmall?.copyWith(color: cs.onSurface),
+                  ),
+            const Spacer(),
+            if (widget.offline) Text(_kOffline, style: muted),
+          ],
+        ),
+        if (previously.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(_kPreviously, style: subheading),
+          if (folded)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  foregroundColor: cs.primary,
+                ),
+                onPressed: _toggleEarlier,
+                child: const Text(_kShowEarlier),
+              ),
+            ),
+          for (final summary in shown)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (summary.title != null) Text(summary.title!, style: muted),
+                  Text(summary.text, style: body),
+                ],
+              ),
+            ),
+        ],
+        if (answering) ...[
+          const SizedBox(height: 14),
+          Text(_kWhereYouStopped, style: subheading),
+          const SizedBox(height: 6),
+          if (stop.answered) ...[
+            Text(stop.text!, style: body),
+            if (_chapterLine(recap) case final line?) ...[
+              const SizedBox(height: 6),
+              Text(line, style: muted),
+            ],
+          ] else
+            _placeholder(cs, body),
+        ] else if (canRetry) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                foregroundColor: cs.onSurfaceVariant,
+              ),
+              onPressed: _retry,
+              child: const Text(_kTryAgain),
+            ),
+          ),
+        ],
+      ],
+    );
+    if (!widget.framed) return content;
     return Container(
       decoration: BoxDecoration(
         color: cs.onSurface.withValues(alpha: 0.04),
@@ -125,74 +208,7 @@ class _StorySoFarCardState extends State<StorySoFarCard> {
         border: Border.all(color: cs.onSurface.withValues(alpha: 0.08)),
       ),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Text(_kStorySoFar.toUpperCase(), style: small),
-              const Spacer(),
-              if (widget.offline) Text(_kOffline, style: muted),
-            ],
-          ),
-          if (previously.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(_kPreviously, style: subheading),
-            if (folded)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    foregroundColor: cs.primary,
-                  ),
-                  onPressed: _toggleEarlier,
-                  child: const Text(_kShowEarlier),
-                ),
-              ),
-            for (final summary in shown)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (summary.title != null)
-                      Text(summary.title!, style: muted),
-                    Text(summary.text, style: body),
-                  ],
-                ),
-              ),
-          ],
-          if (answering) ...[
-            const SizedBox(height: 14),
-            Text(_kWhereYouStopped, style: subheading),
-            const SizedBox(height: 6),
-            if (stop.answered) ...[
-              Text(stop.text!, style: body),
-              if (_chapterLine(recap) case final line?) ...[
-                const SizedBox(height: 6),
-                Text(line, style: muted),
-              ],
-            ] else
-              _placeholder(cs, body),
-          ] else if (canRetry) ...[
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  foregroundColor: cs.onSurfaceVariant,
-                ),
-                onPressed: _retry,
-                child: const Text(_kTryAgain),
-              ),
-            ),
-          ],
-        ],
-      ),
+      child: content,
     );
   }
 

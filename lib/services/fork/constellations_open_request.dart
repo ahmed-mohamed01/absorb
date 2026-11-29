@@ -1,0 +1,54 @@
+// Fork-owned: the book page asks the reader it opens to show Constellations
+// once the guide arrives, or to jump to a passage picked in the book page's
+// Constellations sheet. One request at a time, for one ebook file, kept for
+// two minutes. See FORK_NOTES.md.
+library;
+
+import 'story_guide_model.dart';
+
+const _keepFor = Duration(minutes: 2);
+
+/// A taken request. [jumpTo] is the passage to go to; null opens the sheet.
+typedef ConstellationsAsk = ({GuideAnchor? jumpTo});
+
+abstract final class ConstellationsOpenRequest {
+  static String? _fileId;
+  static DateTime? _at;
+  static GuideAnchor? _jumpTo;
+
+  static void ask(String fileId, {GuideAnchor? jumpTo, DateTime? now}) {
+    _fileId = fileId;
+    _jumpTo = jumpTo;
+    _at = now ?? DateTime.now();
+  }
+
+  /// The reader closed before the guide came: a later open must not pop
+  /// the sheet unasked.
+  static void clear() {
+    _fileId = null;
+    _at = null;
+    _jumpTo = null;
+  }
+
+  /// A reader of [fileId] opened at [openedAt] closed before the guide
+  /// came: drop the request it was opened for, so a later open doesn't pop
+  /// the sheet unasked. A request asked after it opened is for a newer
+  /// reader and stays.
+  static void clearFor(String fileId, {required DateTime openedAt}) {
+    final at = _at;
+    if (_fileId != fileId || at == null || at.isAfter(openedAt)) return;
+    clear();
+  }
+
+  /// The request once for the asked file within two minutes of [ask], else
+  /// null; clears the request whatever it answers.
+  static ConstellationsAsk? take(String fileId, {DateTime? now}) {
+    final asked = _fileId;
+    final at = _at;
+    final jumpTo = _jumpTo;
+    clear();
+    if (asked == null || at == null || asked != fileId) return null;
+    if ((now ?? DateTime.now()).difference(at) > _keepFor) return null;
+    return (jumpTo: jumpTo);
+  }
+}

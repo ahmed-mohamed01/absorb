@@ -51,6 +51,15 @@ extension _ForkEditMetadata on _BookDetailSheetContentState {
 
 /// Per-sheet state the layout needs and the upstream state class doesn't have.
 class _ForkDetailUi {
+  // The Reading Guide card's status poller for the file shown, released when
+  // the file changes (after the old card lets go) and with the sheet in
+  // `_forkReleaseSync`.
+  // A frame is asked for too, so a release at sheet close still runs.
+  final readingGuide = ReadingGuideSlot<ReadingGuideController>(
+    (old) => WidgetsBinding.instance
+      ..addPostFrameCallback((_) => old.dispose())
+      ..scheduleFrame(),
+  );
   bool aboutExpanded = false;
   bool titleExpanded = false;
   String tab = 'similar';
@@ -130,11 +139,12 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
 
   /// The Story so far card, for a BookOrbit EPUB the reader is part way
   /// through. The saved CFI decides whether the stored answer still fits.
-  List<Widget>? _forkStorySoFar(
+  Widget? _forkStorySoFar(
     AuthProvider auth,
     LibraryProvider lib,
-    dynamic ebookFile,
-  ) {
+    dynamic ebookFile, {
+    bool framed = true,
+  }) {
     final api = auth.apiService;
     if (!auth.isBookOrbit ||
         api is! BookOrbitApiService ||
@@ -153,19 +163,71 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
       return null;
     final offline = lib.isOffline;
     final serverKey = '${api.baseUrl}#${auth.userId ?? ''}';
-    return [
-      const SizedBox(height: 16),
-      StorySoFarCard(
-        key: ValueKey((serverKey, fileId)),
-        cfi: cfi,
+    return StorySoFarCard(
+      key: ValueKey((serverKey, fileId, framed)),
+      cfi: cfi,
+      offline: offline,
+      framed: framed,
+      watch: (position, {bool full = false}) => _forkStoryRecaps.watch(
+        api,
+        serverKey,
+        fileId,
+        position,
         offline: offline,
-        watch: (position, {bool full = false}) => _forkStoryRecaps.watch(
-          api,
-          serverKey,
-          fileId,
-          position,
-          offline: offline,
-          full: full,
+        full: full,
+      ),
+    );
+  }
+
+  /// The Reading Guide card under Editions, for a BookOrbit EPUB: build the
+  /// guide, follow the build, then Story so far and Constellations inside it.
+  /// Until the card has something to show, the framed Story so far stands in
+  /// its place, so it is never lost.
+  List<Widget>? _forkReadingGuide(
+    AuthProvider auth,
+    LibraryProvider lib,
+    dynamic ebookFile,
+    String title,
+  ) {
+    final api = auth.apiService;
+    if (!auth.isBookOrbit ||
+        api is! BookOrbitApiService ||
+        ebookFile is! Map<String, dynamic>)
+      return null;
+    if (ebookExtFromFile(ebookFile) != '.epub') return null;
+    final ino = ebookFile['ino'];
+    final bookId = int.tryParse(widget.itemId);
+    final fileId = int.tryParse('$ino');
+    if (bookId == null || fileId == null) return null;
+    // One per file shown; the card starts it loading from initState.
+    final serverKey = '${api.baseUrl}#${auth.userId ?? ''}';
+    final guide = _ui.readingGuide.take(
+      fileId,
+      () => ReadingGuideController.forApi(api, bookId, fileId, serverKey),
+    );
+    final framed = _forkStorySoFar(auth, lib, ebookFile);
+    return [
+      ReadingGuideCard(
+        key: ValueKey('fork-reading-guide-${widget.itemId}-$fileId'),
+        controller: guide,
+        offline: lib.isOffline,
+        storySoFar: _forkStorySoFar(auth, lib, ebookFile, framed: false),
+        chapterLabel: null,
+        fallback: framed,
+        onOpenConstellations: () => openConstellationsFromPage(
+          context,
+          api: api,
+          serverKey: serverKey,
+          fileId: '$ino',
+          offline: lib.isOffline,
+          savedCfi: switch (lib.getProgressData(
+            widget.itemId,
+          )?['ebookLocation']) {
+            final String cfi => cfi,
+            _ => null,
+          },
+          savedProgress: lib.getEbookProgress(widget.itemId),
+          openReader: () => _openEbookReader(context, auth, ebookFile, title),
         ),
       ),
     ];
@@ -463,6 +525,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
           title: title, author: authorName, coverUrl: _coverUrl, item: _item, metadata: metadata,
           tint: _forkSheetTint,
         ),
+      ...?_forkReadingGuide(auth, lib, ebookFile, title),
       if (hasAbout) ...[
         const SizedBox(height: 20),
         Text(l.aboutSection, style: _forkSectionHeading(tt)),
@@ -489,7 +552,6 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
         const SizedBox(height: 8),
         _personalNoteBlock(cs, tt, auth),
       ],
-      ...?_forkStorySoFar(auth, lib, ebookFile),
       if (bookOrbitOnline || (!lib.isOffline && !isEbookOnly)) ...[
         const SizedBox(height: 16),
         _listeningStatsBlock(context, cs, tt, accent, title),
