@@ -5483,6 +5483,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
         final reading = detail?.reading ?? session['boReading'] == true;
         // A reading session can only be logged again against its own file.
         if (reading && fileId == null) return false;
+        if (detail != null && detail.fileId == null) return false; // Fork
         await _boDelete('/books/$bookId/sessions/$id');
         try {
           await _saveListen(bookId, start, newSeconds, fileId: fileId, reading: reading);

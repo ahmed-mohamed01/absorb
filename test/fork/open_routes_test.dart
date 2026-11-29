@@ -932,6 +932,35 @@ void main() {
       expect((s.bodies.last as Map)['sessionType'], 'read');
     });
 
+    test(
+      'changing a detached listening session length never deletes the session',
+      () async {
+        final start = DateTime.utc(2026, 11, 2, 10);
+        final end = start
+            .add(const Duration(minutes: 10))
+            .millisecondsSinceEpoch;
+        final s = _Server()
+          ..answers['GET /books/10/sessions'] = {
+            'items': [
+              {'id': 7, 'bookFileId': null, 'sessionType': 'listen'},
+            ],
+          };
+        final ok = await _api(s).updateListeningSession({
+          'id': 'bo-session-7',
+          'libraryItemId': '10',
+          'startedAt': start.millisecondsSinceEpoch,
+          'boEndedAt': end,
+          'boSeconds': 600,
+          'updatedAt': end,
+          'timeListening': 1200,
+        });
+
+        expect(s.calls, contains('GET /books/10/sessions'));
+        expect(s.calls.where((call) => call.startsWith('DELETE ')), isEmpty);
+        expect(ok, isFalse);
+      },
+    );
+
     test('sessions by day come from the week they fall in', () async {
       final s = statsServer();
       final sessions = await _api(s).getListeningSessionsForDay(DateTime.now());
