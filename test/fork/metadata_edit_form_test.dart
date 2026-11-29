@@ -34,6 +34,29 @@ Map<String, dynamic> _detail() => {
     };
 
 void main() {
+  test(
+    'choosing five over four and a half sends a whole-star rating patch',
+    () {
+      final original = MetadataEditForm.fromDetail({
+        'rating': 5,
+        'ratingExact': 4.5,
+      });
+      final edited = original.copy();
+      expect(edited.shownRating, 4.5);
+      expect(edited.saveBody(original, hasAudio: false), isNull);
+      edited.tapRating(5);
+      expect(
+        edited.changes(original, hasAudio: false),
+        containsPair('rating', 5),
+      );
+      edited.tapRating(5);
+      expect(
+        edited.changes(original, hasAudio: false),
+        containsPair('rating', null),
+      );
+    },
+  );
+
   test('reads the detail, series in display order', () {
     final f = MetadataEditForm.fromDetail(_detail());
     expect(f.authors, ['Gene Wolfe']);

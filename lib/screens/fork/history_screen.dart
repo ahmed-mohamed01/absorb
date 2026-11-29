@@ -2007,7 +2007,10 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
   bool _wantSent = true;
 
   /// What the server last said.
-  late int? _saved = widget.read.rating;
+  late ({int? rating, num? exact}) _saved = (
+    rating: widget.read.rating,
+    exact: widget.read.ratingExact,
+  );
 
   @override
   void initState() {
@@ -2065,9 +2068,9 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
   /// saves them. Taps during a save are kept and the last one is sent next.
   void _rate(int stars) {
     if (widget.api == null) return;
-    final next = _read.rating == stars ? null : stars;
-    setState(() => _read = _read.withRating(next));
-    _want = next;
+    final next = _read.withTappedRating(stars);
+    setState(() => _read = next);
+    _want = next.rating;
     _wantSent = false;
     if (!_saving) unawaited(_save());
   }
@@ -2080,16 +2083,19 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
       _wantSent = true;
       final target = _want;
       try {
-        _saved = await api.forkHistorySetRating(widget.read.id, target);
+        final rating = await api.forkHistorySetRating(widget.read.id, target);
+        _saved = (rating: rating, exact: null);
         // The list hears about it even when this sheet was closed meanwhile.
-        widget.onRated?.call(widget.read.withRating(_saved));
+        widget.onRated?.call(widget.read.withRating(rating));
       } catch (e) {
         debugPrint('[BookOrbit] Activity: rating failed: $e');
         if (_wantSent) messenger?.showSnackBar(const SnackBar(content: Text("Couldn't save the rating.")));
       }
     }
     _saving = false;
-    if (mounted) setState(() => _read = _read.withRating(_saved));
+    if (mounted) {
+      setState(() => _read = _read.withRating(_saved.rating, exact: _saved.exact));
+    }
   }
 
   @override
@@ -2098,6 +2104,7 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
     final tt = Theme.of(context).textTheme;
     final muted = tt.bodySmall?.copyWith(color: cs.onSurfaceVariant);
     final read = _read;
+    final stars = read.shownRating ?? 0;
     final api = widget.api;
     final bookId = _bookIdOf(read);
     final end = read.endedOn;
@@ -2164,7 +2171,7 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
               for (var i = 1; i <= 5; i++)
                 Semantics(
                   button: true,
-                  selected: (read.rating ?? 0) >= i,
+                  selected: stars >= i,
                   label: i == 1 ? '1 star' : '$i stars',
                   excludeSemantics: true,
                   child: InkResponse(
@@ -2173,9 +2180,15 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
                     child: Padding(
                       padding: const EdgeInsets.only(right: 4),
                       child: Icon(
-                        (read.rating ?? 0) >= i ? Icons.star_rounded : Icons.star_outline_rounded,
+                        stars >= i
+                            ? Icons.star_rounded
+                            : stars == i - 0.5
+                            ? Icons.star_half_rounded
+                            : Icons.star_outline_rounded,
                         size: 26,
-                        color: (read.rating ?? 0) >= i ? ForkActivityCalendar.finishedColor : cs.onSurfaceVariant,
+                        color: stars >= i - 0.5
+                            ? ForkActivityCalendar.finishedColor
+                            : cs.onSurfaceVariant,
                       ),
                     ),
                   ),

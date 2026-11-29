@@ -74,6 +74,8 @@ Upstream code the fork replaces. `scripts/fork/drift.py` lists upstream commits 
 
 | File | What it does |
 | --- | --- |
+| `lib/screens/fork/history_screen.dart`, `lib/services/fork/history_model.dart`, `test/fork/history_model_test.dart` | Displays exact half stars and uses the shown value for whole-star taps and Activity sorting. |
+| `lib/services/fork/metadata_edit_form.dart`, `lib/widgets/fork/edit_metadata_page.dart`, `test/fork/metadata_edit_form_test.dart` | Displays exact half stars and writes whole stars, including choosing five over four and a half. |
 | `lib/widgets/fork/grid_tiles_fork.dart` | A `part` of `library_grid_tiles.dart`: the fork's Library tile builds (book, stacked covers, series, list, author), moved out of the upstream file. `kForkGridTiles`. |
 | `lib/widgets/fork/library_books_tab_fork.dart` | A `part` of `library_books_tab.dart`: the fork's `build` for the Library books tab, with the Watchlist releases as list rows when its View is List, and in square slots with each card in its picked cover's frame when shown as a grid. `kForkLibraryBooksTab`. |
 | `lib/widgets/fork/author_books_fork.dart` | A `part` of `author_books_sheet.dart`: the fork's author sheet builders (header, grid, collapsed series, dismissible rows) and `_forkAddedAsBooks` for the collapsed list. `kForkAuthorBooks`. Book rows take no swipe to Now Playing on phones (`forkNoNowPlaying`). |

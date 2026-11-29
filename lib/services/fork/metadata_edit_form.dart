@@ -152,6 +152,17 @@ class MetadataEditForm {
   String durationSeconds;
   bool abridged;
   int? rating;
+  num? ratingExact;
+
+  num? get shownRating => ratingExact ?? rating;
+
+  void tapRating(int stars) {
+    rating = shownRating == stars ? null : stars;
+    ratingExact = null;
+  }
+
+  bool ratingChanged(MetadataEditForm original) =>
+      rating != original.rating || ratingExact != original.ratingExact;
 
   /// The description as plain text (see [descriptionToText]).
   String description;
@@ -183,6 +194,7 @@ class MetadataEditForm {
     this.durationSeconds = '',
     this.abridged = false,
     this.rating,
+    this.ratingExact,
     this.description = '',
     Map<String, String>? providerIds,
     Map<int, Object?>? custom,
@@ -230,6 +242,7 @@ class MetadataEditForm {
       durationSeconds: audio['durationSeconds'] is num ? '${(audio['durationSeconds'] as num).round()}' : '',
       abridged: audio['abridged'] == true,
       rating: (d['rating'] as num?)?.round(),
+      ratingExact: d['ratingExact'] as num?,
       description: descriptionToText(_str(d['description'])),
       providerIds: {
         for (final p in kProviderIdFields)
@@ -244,28 +257,29 @@ class MetadataEditForm {
   }
 
   MetadataEditForm copy() => MetadataEditForm(
-        title: title,
-        subtitle: subtitle,
-        authors: List.of(authors),
-        narrators: List.of(narrators),
-        series: [for (final s in series) s.copy()],
-        publisher: publisher,
-        genres: List.of(genres),
-        tags: List.of(tags),
-        language: language,
-        publishedDate: publishedDate,
-        publishedYear: publishedYear,
-        pageCount: pageCount,
-        isbn13: isbn13,
-        isbn10: isbn10,
-        durationSeconds: durationSeconds,
-        abridged: abridged,
-        rating: rating,
-        description: description,
-        providerIds: Map.of(providerIds),
-        custom: Map.of(custom),
-        locks: Set.of(locks),
-      );
+    title: title,
+    subtitle: subtitle,
+    authors: List.of(authors),
+    narrators: List.of(narrators),
+    series: [for (final s in series) s.copy()],
+    publisher: publisher,
+    genres: List.of(genres),
+    tags: List.of(tags),
+    language: language,
+    publishedDate: publishedDate,
+    publishedYear: publishedYear,
+    pageCount: pageCount,
+    isbn13: isbn13,
+    isbn10: isbn10,
+    durationSeconds: durationSeconds,
+    abridged: abridged,
+    rating: rating,
+    ratingExact: ratingExact,
+    description: description,
+    providerIds: Map.of(providerIds),
+    custom: Map.of(custom),
+    locks: Set.of(locks),
+  );
 
   List<SeriesRow> get _filledSeries => [for (final s in series) if (!s.isEmpty) s];
 
@@ -309,7 +323,7 @@ class MetadataEditForm {
     if (!_sameList(authors, original.authors)) out['authors'] = authors;
     if (!_sameList(genres, original.genres)) out['genres'] = genres;
     if (!_sameList(tags, original.tags)) out['tags'] = tags;
-    if (rating != original.rating) out['rating'] = rating;
+    if (ratingChanged(original)) out['rating'] = rating;
     if (_seriesChanged(original)) {
       out['seriesMemberships'] = [
         for (final s in _filledSeries)

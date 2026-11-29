@@ -1104,13 +1104,13 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
   Widget _rating(ColorScheme cs, TextTheme tt) {
     final isLocked = _locked('rating');
     final locked = isLocked || !_canEdit;
-    final r = _form.rating ?? 0;
+    final r = _form.shownRating ?? 0;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: _RowTile(
         label: _kYourRating,
         locked: isLocked,
-        edited: _form.rating != _original.rating,
+        edited: _form.ratingChanged(_original),
         children: [
           for (var i = 1; i <= 5; i++)
             IconButton(
@@ -1118,8 +1118,16 @@ class _ForkEditMetadataPageState extends State<ForkEditMetadataPage> {
               padding: EdgeInsets.zero,
               style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
               constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-              onPressed: locked ? null : () => _edit(() => _form.rating = r == i ? null : i),
-              icon: Icon(i <= r ? Icons.star_rounded : Icons.star_outline_rounded, size: 22, color: cs.primary),
+              onPressed: locked ? null : () => _edit(() => _form.tapRating(i)),
+              icon: Icon(
+                i <= r
+                    ? Icons.star_rounded
+                    : r == i - 0.5
+                    ? Icons.star_half_rounded
+                    : Icons.star_outline_rounded,
+                size: 22,
+                color: cs.primary,
+              ),
             ),
           const Spacer(),
           _lockButton('rating', 'Rating'),

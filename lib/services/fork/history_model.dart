@@ -24,6 +24,7 @@ class ForkHistoryRead {
     this.sources = const [],
     this.completedReads = 0,
     this.rating,
+    this.ratingExact,
     this.highlightCount = 0,
     this.journalCount = 0,
   });
@@ -45,21 +46,36 @@ class ForkHistoryRead {
     sources: (j['sources'] as List<dynamic>? ?? const []).whereType<String>().toList(),
     completedReads: (j['completedReads'] as num?)?.toInt() ?? 0,
     rating: (j['rating'] as num?)?.toInt(),
+    ratingExact: j['ratingExact'] as num?,
     highlightCount: (j['highlightCount'] as num?)?.toInt() ?? 0,
     journalCount: (j['journalCount'] as num?)?.toInt() ?? 0,
   );
 
-  ForkHistoryRead withRating(int? stars) => _copy(rating: stars, sessions: sessions, seconds: seconds);
+  ForkHistoryRead withRating(int? stars, {num? exact}) => _copy(
+    rating: stars,
+    ratingExact: exact,
+    sessions: sessions,
+    seconds: seconds,
+  );
+
+  ForkHistoryRead withTappedRating(int stars) =>
+      withRating(shownRating == stars ? null : stars);
 
   /// The read with its time as its sessions now add up (after one was edited
   /// or deleted), so its count and its timeline agree.
   ForkHistoryRead withTime(Iterable<ForkHistoryDay> days) => _copy(
     rating: rating,
+    ratingExact: ratingExact,
     sessions: days.fold(0, (n, d) => n + d.sessions.length),
     seconds: days.fold<num>(0, (n, d) => n + d.seconds).round(),
   );
 
-  ForkHistoryRead _copy({required int? rating, required int sessions, required int seconds}) => ForkHistoryRead(
+  ForkHistoryRead _copy({
+    required int? rating,
+    required num? ratingExact,
+    required int sessions,
+    required int seconds,
+  }) => ForkHistoryRead(
     id: id,
     bookId: bookId,
     title: title,
@@ -76,6 +92,7 @@ class ForkHistoryRead {
     sources: sources,
     completedReads: completedReads,
     rating: rating,
+    ratingExact: ratingExact,
     highlightCount: highlightCount,
     journalCount: journalCount,
   );
@@ -102,6 +119,10 @@ class ForkHistoryRead {
 
   /// This read's stars, 1 to 5.
   final int? rating;
+  final num? ratingExact;
+
+  num? get shownRating => ratingExact ?? rating;
+
   final int highlightCount;
   final int journalCount;
 
@@ -716,16 +737,28 @@ List<ForkHistoryRead> forkHistoryYearReads(List<ForkHistoryRead> reads, ForkYear
         ForkYearFilter.all => true,
         ForkYearFilter.listening => forkIsListeningFormat(r.format),
         ForkYearFilter.reading => !forkIsListeningFormat(r.format),
-        ForkYearFilter.rated => r.rating != null,
+        ForkYearFilter.rated => r.shownRating != null,
       })
         r,
   ];
   int by(int c, ForkHistoryRead a, ForkHistoryRead b) => c != 0 ? c : forkHistoryNewestFirst(a, b);
   kept.sort(switch (sort) {
     ForkYearSort.newest => forkHistoryNewestFirst,
-    ForkYearSort.oldest => (a, b) => by((a.endedOn ?? '').compareTo(b.endedOn ?? ''), a, b),
-    ForkYearSort.rating => (a, b) => by((b.rating ?? 0).compareTo(a.rating ?? 0), a, b),
-    ForkYearSort.title => (a, b) => by((a.title ?? '').toLowerCase().compareTo((b.title ?? '').toLowerCase()), a, b),
+    ForkYearSort.oldest => (a, b) => by(
+      (a.endedOn ?? '').compareTo(b.endedOn ?? ''),
+      a,
+      b,
+    ),
+    ForkYearSort.rating => (a, b) => by(
+      (b.shownRating ?? 0).compareTo(a.shownRating ?? 0),
+      a,
+      b,
+    ),
+    ForkYearSort.title => (a, b) => by(
+      (a.title ?? '').toLowerCase().compareTo((b.title ?? '').toLowerCase()),
+      a,
+      b,
+    ),
     ForkYearSort.longest => (a, b) => by(b.seconds.compareTo(a.seconds), a, b),
   });
   return kept;

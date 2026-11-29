@@ -6,6 +6,38 @@ ForkHistoryRead _read(int id, String? ended, {String? started, int? number}) =>
     ForkHistoryRead(id: id, endedOn: ended, startedOn: started, readNumber: number);
 
 void main() {
+  test(
+    'an exact rating survives a time edit and toggles against the displayed stars',
+    () {
+      final read = ForkHistoryRead.fromJson({
+        'id': 1,
+        'rating': 5,
+        'ratingExact': 4.5,
+      });
+      expect(read.withTime([]).shownRating, 4.5);
+      final whole = read.withTappedRating(5);
+      expect(whole.rating, 5);
+      expect(whole.ratingExact, isNull);
+      expect(whole.withTappedRating(5).shownRating, isNull);
+    },
+  );
+
+  test('rating order puts three and a half stars between four and three', () {
+    final reads = [
+      const ForkHistoryRead(id: 1, rating: 3),
+      const ForkHistoryRead(id: 2, rating: 4),
+      ForkHistoryRead.fromJson({'id': 3, 'rating': 4, 'ratingExact': 3.5}),
+    ];
+    expect(
+      forkHistoryYearReads(
+        reads,
+        ForkYearSort.rating,
+        ForkYearFilter.all,
+      ).map((r) => r.id),
+      [2, 3, 1],
+    );
+  });
+
   group('books list', () {
     test('a read comes from the server shape, with what a deleted book lacks', () {
       final read = ForkHistoryRead.fromJson({
