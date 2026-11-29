@@ -27,7 +27,7 @@ extension ForkBookOrbitThemeApi on BookOrbitApiService {
   }
 
   /// Replaces the saved theme; the server wants every key, as [settings] has.
-  Future<bool> forkWriteTheme(Map<String, Object> settings) async {
+  Future<bool> forkWriteTheme(Map<String, Object?> settings) async {
     try {
       await _boPut('/user-preferences/theme', {'settings': settings});
       return true;

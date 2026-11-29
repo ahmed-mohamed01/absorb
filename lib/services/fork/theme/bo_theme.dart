@@ -456,6 +456,13 @@ class BoThemePrefs {
       Object.hash(theme, accent, radius, background, brightness, surfaceOpacity, style, surfacePalette, glowReach);
 }
 
+/// A PUT replaces the settings row, so preserve fields the server supplied
+/// that this client does not edit.
+Map<String, Object?> boThemePutSettings(
+  Map<String, Object?>? server,
+  BoThemePrefs merged,
+) => {...?server, ...merged.toJson()};
+
 /// A ready-made look: everything but the mode and corners, which stay the
 /// user's own.
 class BoThemeTemplate {

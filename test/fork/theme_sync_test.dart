@@ -79,16 +79,33 @@ void main() {
     expect(ForkTheme.prefs.accent, 'lime');
   });
 
+  test(
+    'without extra settings the PUT body is the merged preferences JSON',
+    () {
+      final merged = BoThemePrefs.defaults.copyWith(accent: 'lime');
+      expect(
+        boThemePutSettings(BoThemePrefs.defaults.toJson(), merged),
+        merged.toJson(),
+      );
+    },
+  );
+
   test("a send keeps what BookOrbit changed since Absorb read it", () async {
     ForkThemeSync.attach(server.api());
     await idle();
     // Changed in BookOrbit on the web after Absorb's read.
-    server.theme = {...server.theme!, 'background': 'mesh', 'glowReach': 120};
+    server.theme = {
+      ...server.theme!,
+      'background': 'mesh',
+      'glowReach': 120,
+      'glowTexture': 'x',
+    };
     ForkTheme.update((p) => p.copyWith(accent: 'lime'));
     await settle();
     expect(server.theme!['accent'], 'lime');
     expect(server.theme!['background'], 'mesh');
     expect(server.theme!['glowReach'], 120);
+    expect(server.writes.single['glowTexture'], 'x');
     expect(ForkTheme.prefs.background, 'mesh');
   });
 

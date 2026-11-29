@@ -542,7 +542,7 @@ class ForkTheme {
   }
 
   /// Marks [keys] as saved, unless they changed again since [sent] was taken.
-  static void _markSent(Iterable<String> keys, Map<String, Object> sent) {
+  static void _markSent(Iterable<String> keys, Map<String, Object?> sent) {
     final now = prefs.toJson();
     final left = {..._unsent}..removeAll(keys.where((k) => now[k] == sent[k]));
     if (left.length == _unsent.length) return;
@@ -812,7 +812,7 @@ class ForkThemeSync {
         ...?res.settings,
         for (final k in keys) k: local[k],
       }, base: ForkTheme.prefs);
-      final sent = merged.toJson();
+      final sent = boThemePutSettings(res.settings, merged);
       final ok = await api.forkWriteTheme(sent);
       if (!_current(account)) return;
       if (!ok) {
