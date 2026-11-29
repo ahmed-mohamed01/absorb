@@ -309,6 +309,7 @@ class ReadAlongCapability {
   static const _hiddenReasons = {'worker_not_configured', 'single_file_library', 'no_audiobook'};
 
   ReadAlongEntry entry(ReadAlongJob? job) {
+    if (reason == 'library_read_only') return ReadAlongEntry.hidden; // Fork
     if (!workerConfigured || _hiddenReasons.contains(reason)) return ReadAlongEntry.hidden;
     if (job != null && job.active) return ReadAlongEntry.blocked;
     if (reason != null || !eligible) return ReadAlongEntry.blocked;

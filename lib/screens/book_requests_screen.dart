@@ -63,6 +63,7 @@ Future<BookRequestSetup> loadBookRequestSetup(ApiService api) async {
     access: results[0] as BookRequestAccess,
     libraries: [
       for (final lib in (results[1] as List<dynamic>).whereType<Map>())
+        if (!api.forkIsReadOnlyLibrary(lib['id'])) // Fork
         if (int.tryParse('${lib['id']}') != null)
           (id: int.parse('${lib['id']}'), name: '${lib['name'] ?? ''}'),
     ],

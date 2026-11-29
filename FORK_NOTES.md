@@ -39,6 +39,7 @@ Upstream code the fork replaces. `scripts/fork/drift.py` lists upstream commits 
 | Upstream file | Upstream code | Fork replacement | Reviewed at |
 | --- | --- | --- | --- |
 | `lib/services/bookorbit_api_service.dart` | `updateListeningSession` | Guard skips delete and recreate when the length edit targets a known detached session. | `2a1444a7` |
+| `lib/widgets/book_files_sheet.dart` | `_canDelete` | `lib/services/fork/bookorbit_perf.dart` (`forkCachedBookOrbitDetailIsReadOnly`) suppresses file deletion for read-only books. | `2a1444a7` |
 | `lib/screens/stats_screen.dart` | `_StatsScreenState` | `lib/screens/fork/stats_screen_fork.dart` (`ForkStatsScreenState`) | `2a1444a7` |
 | `lib/widgets/stackable_sheet.dart` | `showStackableSheet` | `lib/widgets/fork/sheet_opening.dart` (`forkSheetGrowsNow`, `forkSheetAnimation`): `growOriginOf` runs only when Sheet opening is Grow from cover | `fbd13576` |
 | `lib/services/native_tab_bar.dart` | `NativeTabBar.isSupported` | `lib/services/fork/glass_nav.dart` (`kForkHideGlassNav`): always unsupported, so the Liquid Glass bar never starts | `fbd13576` |
@@ -79,6 +80,8 @@ Upstream code the fork replaces. `scripts/fork/drift.py` lists upstream commits 
 | `lib/services/fork/metadata_edit_form.dart`, `lib/widgets/fork/edit_metadata_page.dart`, `test/fork/metadata_edit_form_test.dart` | Displays exact half stars and writes whole stars, including choosing five over four and a half. |
 | `test/fork/open_routes_test.dart` | Checks that changing the length of a detached listening session sends no delete. |
 | `lib/services/fork/theme/bo_theme.dart`, `lib/services/fork/theme/theme_store.dart`, `lib/services/fork/bookorbit_theme_api.dart`, `test/fork/theme_sync_test.dart` | Preserves unknown settings from the fresh server row in the theme PUT, including nullable fields. |
+| `lib/services/fork/library_read_only.dart`, `lib/services/fork/bookorbit_perf.dart`, `lib/services/fork/bookorbit_watchlist.dart`, `test/fork/library_read_only_test.dart` | Keeps read-only destination IDs with the account's mapped library cache across address switches and checks cached raw detail for the Files sheet. Omits protected destinations and refreshes Watchlist with a specific message after a read-only grab refusal. |
+| `lib/services/fork/bookorbit_position_sync.dart`, `lib/services/fork/position_sync_chain.dart`, `lib/services/fork/position_sync_controller.dart`, `test/fork/position_sync_controller_test.dart` | Hides index generation for protected books, including after changing read-aloud sync, checks for a pin or running index after enabling, and refreshes read-aloud capability on read-only refusal. |
 | `lib/widgets/fork/grid_tiles_fork.dart` | A `part` of `library_grid_tiles.dart`: the fork's Library tile builds (book, stacked covers, series, list, author), moved out of the upstream file. `kForkGridTiles`. |
 | `lib/widgets/fork/library_books_tab_fork.dart` | A `part` of `library_books_tab.dart`: the fork's `build` for the Library books tab, with the Watchlist releases as list rows when its View is List, and in square slots with each card in its picked cover's frame when shown as a grid. `kForkLibraryBooksTab`. |
 | `lib/widgets/fork/author_books_fork.dart` | A `part` of `author_books_sheet.dart`: the fork's author sheet builders (header, grid, collapsed series, dismissible rows) and `_forkAddedAsBooks` for the collapsed list. `kForkAuthorBooks`. Book rows take no swipe to Now Playing on phones (`forkNoNowPlaying`). |
@@ -402,7 +405,11 @@ Then read the log of each changed file (`git log <last synced commit>..upstream/
 
 | File | Change | Upstream PR candidate |
 | --- | --- | --- |
+| `lib/services/api_service.dart` (read-only library policy) | Imports the pure fork library and detail checks. | No |
 | `lib/services/bookorbit_api_service.dart` (server compatibility) | Refuses detached session length edits before deletion (one line). | No |
+| `lib/widgets/book_files_sheet.dart` (file deletion) | `_canDelete` checks the cached read-only detail for BookOrbit. | No |
+| `lib/screens/book_requests_screen.dart` (destinations) | `loadBookRequestSetup` filters out read-only BookOrbit libraries. | No |
+| `lib/services/read_along_jobs.dart` | One early return in `ReadAlongCapability.entry` hides the read-along entry for the BookOrbit `library_read_only` reason. | No |
 | `lib/screens/book_requests_screen.dart` | `part 'fork/requests_library_view.dart'`, `part 'fork/requests_search_fork.dart'`, `part 'fork/requests_list_fork.dart'` and `import 'fork/requests_fork_imports.dart'`; `BookRequestsScreen.open` tries `forkOpenRequestsInLibrary` first (`?? Navigator.push(`, one line), so Settings, Library search, notifications, the files sheet, the nav hold action and the picker land on the Library's Book requests; the old screen stays for when there is no shell or the server is not BookOrbit. | No |
 | `lib/screens/book_request_release_screen.dart` | `import 'fork/requests_fork_imports.dart'` and `part 'fork/release_picker_fork.dart'` (one line each). | No |
 | `lib/widgets/grow_from_origin.dart` | `_RenderGrow.paint`'s corner reads `ForkCorners.grow(t)` first, so the growing sheet ends on the Corners setting's sheet corner; Absorb corners keep upstream's 10 to 28 (one line plus the import). | No |

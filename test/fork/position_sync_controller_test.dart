@@ -96,6 +96,19 @@ void main() {
     ReadAloudJobWire job(ReadAloudJobStatus status, {Map<String, dynamic> extra = const {}}) =>
         ReadAloudJobWire.fromJson({'id': 'j', 'bookId': 1, 'status': _snake(status.name), ...extra})!;
 
+    test('a read-only library hides the read-aloud slot', () {
+      final capability = ReadAloudCapabilityWire.fromJson({
+        'workerConfigured': true,
+        'eligible': false,
+        'reason': 'library_read_only',
+      });
+      expect(capability.reason, ReadAloudReason.libraryReadOnly);
+      expect(
+        resolveReadAloudEntry(enabled: true, capability: capability),
+        isA<ReadAloudEntryHidden>(),
+      );
+    });
+
     test('follows upstream: hidden, available, unavailable', () {
       expect(resolveReadAloudEntry(enabled: false, capability: capable), isA<ReadAloudEntryHidden>());
       expect(resolveReadAloudEntry(enabled: true), isA<ReadAloudEntryHidden>());
@@ -228,12 +241,16 @@ void main() {
     String? stored,
     String offReason = 'excluded',
     bool oldServer = false,
+    bool libraryReadOnly = false,
+    bool enableWithoutPin = false,
+    bool readAloudRefused = false,
     String readAloudMode = 'disabled',
   }) async {
     final requests = <String>[];
     var syncEnabled = enabled;
     var pinned = false;
     var mode = readAloudMode;
+    var readAloudReadOnly = false;
     // As the server's resolveEditionSyncIndexStatus: a rebuilt index keeps
     // its old date, so it reads stale until the new one is done.
     final everIndexed = stored == 'ready' || stored == 'stale';
@@ -248,35 +265,61 @@ void main() {
       requests.add('${req.method} $path${req.body.isEmpty ? '' : ' ${req.body}'}');
       Object? body;
       Map<String, dynamic> state() => {
-            'eligible': true,
-            'hasReadAlong': false,
-            'syncEnabled': syncEnabled,
-            'effectiveReason': syncEnabled ? null : offReason,
-            'pinned': pinned,
-            'index': {'status': status()},
-            'canRunNow': syncEnabled && (status() == 'queued' || status() == 'stale'),
-            'canRetry': syncEnabled && status() == 'failed',
-            if (!oldServer) 'canReindex': syncEnabled && status() == 'ready',
-          };
+        'eligible': true,
+        'hasReadAlong': false,
+        'syncEnabled': syncEnabled,
+        'effectiveReason': syncEnabled ? null : offReason,
+        'pinned': pinned,
+        'index': {'status': status()},
+        'canRunNow':
+            !enableWithoutPin &&
+            syncEnabled &&
+            (status() == 'queued' || status() == 'stale'),
+        'canRetry': syncEnabled && status() == 'failed',
+        if (!oldServer) 'canReindex': syncEnabled && status() == 'ready',
+      };
       Map<String, dynamic> book(String mode) => {
-            'id': id,
-            'files': [
-              {'id': 1, 'role': 'primary', 'format': 'epub', 'sizeBytes': 10, 'filename': 'Book.epub'},
-              {'id': 2, 'role': 'content', 'format': 'm4b', 'sizeBytes': 20, 'filename': 'Book.m4b'},
-            ],
-            'readAloudSync': {'mode': mode, 'state': 'disabled'},
-          };
+        'id': id,
+        'libraryReadOnly': libraryReadOnly,
+        'files': [
+          {
+            'id': 1,
+            'role': 'primary',
+            'format': 'epub',
+            'sizeBytes': 10,
+            'filename': 'Book.epub',
+          },
+          {
+            'id': 2,
+            'role': 'content',
+            'format': 'm4b',
+            'sizeBytes': 20,
+            'filename': 'Book.m4b',
+          },
+        ],
+        'readAloudSync': {'mode': mode, 'state': 'disabled'},
+      };
       switch ('${req.method} ${path.replaceFirst('/$id', '/ID')}') {
         case 'GET /auth/me':
-          body = {'permissions': ['edition_sync']};
+          body = {
+            'permissions': [
+              'edition_sync',
+              if (readAloudRefused) 'library_generate_read_aloud',
+            ],
+          };
         case 'GET /edition-sync/settings':
           body = {'effectiveEnabled': true};
         case 'GET /edition-sync/books/ID/state':
           body = state();
         case 'PATCH /edition-sync/books/ID/state':
           if (patchFails) return http.Response('{"message":"down"}', 500);
-          syncEnabled = !serverOff && (jsonDecode(req.body) as Map)['syncEnabled'] == true;
-          if (syncEnabled && (stored == null || stored == 'stale')) pinned = true;
+          syncEnabled =
+              !serverOff &&
+              (jsonDecode(req.body) as Map)['syncEnabled'] == true;
+          if (!enableWithoutPin &&
+              syncEnabled &&
+              (stored == null || stored == 'stale'))
+            pinned = true;
           body = state();
         case 'POST /edition-sync/books/ID/reindex':
           stored = 'stale';
@@ -292,6 +335,15 @@ void main() {
           if (readAloudFails) return http.Response('{"message":"down"}', 500);
           mode = 'auto';
           body = book('auto');
+        case 'GET /books/ID/read-aloud' when readAloudRefused:
+          body = {
+            'workerConfigured': true,
+            'eligible': !readAloudReadOnly,
+            if (readAloudReadOnly) 'reason': 'library_read_only',
+          };
+        case 'POST /books/ID/read-aloud-jobs':
+          readAloudReadOnly = true;
+          return http.Response('{"errorCode":"LIBRARY_READ_ONLY"}', 403);
         case 'GET /books/ID/progress':
           body = [];
         default:
@@ -341,11 +393,62 @@ void main() {
     expect(c.index?.on, isFalse);
   });
 
-  test('a server that keeps edition sync off leaves read-aloud sync alone', () async {
-    final (c, requests) = await editionSyncBook(id: 63, serverOff: true);
-    expect(await c.setIndexSync(true), isTrue);
-    expect(requests.where((r) => r.startsWith('PATCH /books/63/read-aloud-sync')), isEmpty);
+  test(
+    'a server that keeps edition sync off leaves read-aloud sync alone',
+    () async {
+      final (c, requests) = await editionSyncBook(id: 63, serverOff: true);
+      expect(await c.setIndexSync(true), isTrue);
+      expect(
+        requests.where((r) => r.startsWith('PATCH /books/63/read-aloud-sync')),
+        isEmpty,
+      );
+    },
+  );
+
+  test('a read-only refusal reloads the read-aloud capability', () async {
+    BookOrbitApiService.clearCaches();
+    final (c, requests) = await editionSyncBook(id: 76, readAloudRefused: true);
+    final route = 'GET /books/76/read-aloud';
+    final before = requests.where((r) => r == route).length;
+    expect(c.capability?.eligible, isTrue);
+    final error = await c.createReadAloudWith(
+      const ReadAloudRequest(epubFileId: 1, audioFileIds: [2], language: 'en'),
+    );
+    expect(error, isNotNull);
+    await wait(Duration.zero);
+    expect(requests.where((r) => r == route), hasLength(before + 1));
+    expect(c.capability?.reason, ReadAloudReason.libraryReadOnly);
   });
+
+  test('the timing index button is hidden for a read-only library', () async {
+    final (c, _) = await editionSyncBook(id: 74, libraryReadOnly: true);
+    expect(c.info?.libraryReadOnly, isTrue);
+    expect(c.editionSync?.eligible, isTrue);
+    expect(c.indexButton, isNull);
+
+    expect(await c.setReadAloudSync(true), isTrue);
+    expect(c.info?.readAloudSync.mode, ReadAloudSyncMode.auto);
+    expect(c.indexButton, isNull);
+  });
+
+  test(
+    'enabling without a pin or a running index does not report a build',
+    () async {
+      final (c, requests) = await editionSyncBook(
+        id: 75,
+        enableWithoutPin: true,
+        readAloudMode: 'auto',
+      );
+      expect(c.indexButton, IndexButton.build);
+      expect(await c.generateIndex(), isFalse);
+      expect(c.editionSync?.syncEnabled, isTrue);
+      expect(c.editionSync?.pinned, isFalse);
+      expect(
+        requests.where((r) => r.startsWith('POST /edition-sync')),
+        isEmpty,
+      );
+    },
+  );
 
   test('Build timing index turns edition sync on, which queues the book', () async {
     final (c, requests) = await editionSyncBook(id: 65);

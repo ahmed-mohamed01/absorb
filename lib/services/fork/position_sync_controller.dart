@@ -58,7 +58,11 @@ const _slotStatuses = {
 
 /// Reasons only an admin or a library change can clear: the slot stays out
 /// of the chain rather than saying so on every visit.
-const _hiddenReasons = {ReadAloudReason.workerNotConfigured, ReadAloudReason.singleFileLibrary, ReadAloudReason.noAudiobook,
+const _hiddenReasons = {
+  ReadAloudReason.workerNotConfigured,
+  ReadAloudReason.singleFileLibrary,
+  ReadAloudReason.noAudiobook,
+  ReadAloudReason.libraryReadOnly,
 };
 
 /// Upstream's resolveReadAloudEntry.
@@ -674,7 +678,14 @@ class PositionSyncController extends ChangeNotifier {
   /// reach the book or only an admin could turn it on.
   IndexButton? get indexButton {
     final e = editionSync;
-    if (!_indexApplies || e == null || !e.eligible || e.hasReadAlong || _staleDownload) return null;
+    if (info?.libraryReadOnly == true ||
+        !_indexApplies ||
+        e == null ||
+        !e.eligible ||
+        e.hasReadAlong ||
+        _staleDownload) {
+      return null;
+    }
     if (!e.syncEnabled && _indexBlocked.contains(e.offReason)) return null;
     // A rebuild comes back stale, not queued: the server keeps the old
     // index's date until the new one is done.
@@ -695,7 +706,9 @@ class PositionSyncController extends ChangeNotifier {
   /// rebuilds as the server allows; a ready index is discarded and built
   /// again from scratch. False, with a notice, when nothing was queued.
   Future<bool> generateIndex() async {
-    if (indexGenerating) return true;
+    if (indexGenerating || editionSyncActing || info?.libraryReadOnly == true) {
+      return false;
+    }
     indexGenerating = true;
     _changed();
     try {
@@ -711,7 +724,7 @@ class PositionSyncController extends ChangeNotifier {
       if (e.canRetry) return await retryIndex();
       if (e.canRunNow) return await runIndexNow();
       // Turning sync on already pinned it, or a run already has it.
-      if (!wasOn || indexButton == IndexButton.queued || indexButton == IndexButton.running) return true;
+      if (e.pinned || e.status == EditionSyncIndexStatus.running) return true;
       _notice(PositionSyncNoticeKind.error, PositionSyncCopy.toastIndexFailed);
       return false;
     } finally {
@@ -748,6 +761,7 @@ class PositionSyncController extends ChangeNotifier {
         readAlong: current.readAlong,
         audiobook: current.audiobook,
         readAloudSync: sync,
+        libraryReadOnly: current.libraryReadOnly,
       );
       return true;
     } catch (e) {
@@ -877,7 +891,11 @@ class PositionSyncController extends ChangeNotifier {
       debugPrint('[PositionSync] read-aloud create for $bookId: $e');
       // A rejected selection, a job someone else started or an offline
       // worker all mean the capability is stale.
-      if (!(e is PositionSyncRequestFailure && e.status == 403)) unawaited(_loadCapability());
+      if (e is! PositionSyncRequestFailure ||
+          e.status != 403 ||
+          e.code == 'LIBRARY_READ_ONLY') {
+        unawaited(_loadCapability());
+      }
       final error = _createError(e);
       _slotError = error;
       return error;

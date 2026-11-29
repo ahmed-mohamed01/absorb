@@ -45,6 +45,8 @@ final _watchAuthors = BoundedMap<String, Map<String, dynamic>>(2000);
 /// from the raw library list because the mapped list drops them. Refilled
 /// whenever that list is fetched.
 final Map<String, List<String>> _watchLibraryRoots = {};
+ForkReadOnlyLibraries? _readOnlyLibraries;
+const _watchReadOnlyDestination = 'The destination library is read-only';
 
 /// Whether each server has a watchlist, by base URL, from `GET /monitored`.
 final Map<String, ({DateTime at, Map<String, dynamic>? summary})> _watchSummaries = {};
@@ -180,6 +182,7 @@ void _watchlistClearCaches() {
   _watchCoverSources.clear();
   _watchAuthors.clear();
   _watchSummaries.clear();
+  _readOnlyLibraries = null;
 }
 
 int? _watchMs(Object? date) {
@@ -314,6 +317,7 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
 
   /// Called with the raw `/libraries` answer before it is mapped.
   void _watchKeepLibraryRoots(List<dynamic> raw) {
+    _readOnlyLibraries = ForkReadOnlyLibraries(raw);
     for (final lib in raw.whereType<Map>()) {
       _watchLibraryRoots['$_cleanBaseUrl|${lib['id']}'] = [
         for (final f in (lib['folders'] as List<dynamic>? ?? const []).whereType<Map>())
@@ -1157,6 +1161,7 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
 
   static String _watchError(Object e) {
     if (e is _BoHttpError) {
+      if (e.serverCode == 'LIBRARY_READ_ONLY') return _watchReadOnlyDestination;
       if (e.status == 403) return 'You cannot request books on this server';
       return e.serverMessage ?? 'BookOrbit said no (${e.status})';
     }
@@ -1164,6 +1169,13 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
   }
 
   String _watchWorkPath(String workId) => '/monitored/works/${Uri.encodeComponent(workId)}';
+}
+
+extension ForkLibraryDestination on ApiService {
+  /// Whether a mapped library is a read-only BookOrbit destination.
+  bool forkIsReadOnlyLibrary(Object? id) =>
+      this is BookOrbitApiService &&
+      (_readOnlyLibraries?.contains(id) ?? false);
 }
 
 /// What the book sheet and Settings call for watchlist items.
@@ -1228,6 +1240,8 @@ extension BookOrbitWatchlistActions on BookOrbitApiService {
       return (requestId: requestId, error: null);
     } catch (e) {
       debugPrint('[Watchlist] grab $workId $format failed: $e');
+      if (e is _BoHttpError && e.serverCode == 'LIBRARY_READ_ONLY')
+        _watchAfterChange();
       return (requestId: null, error: _ForkBookOrbitWatchlist._watchError(e));
     }
   }
@@ -1398,7 +1412,9 @@ extension BookOrbitWatchlistActions on BookOrbitApiService {
     try {
       return [
         for (final l in await _libraries())
-          if (int.tryParse('${l['id']}') != null) (id: int.parse('${l['id']}'), name: '${l['name'] ?? ''}'),
+          if (!forkIsReadOnlyLibrary(l['id']) &&
+              int.tryParse('${l['id']}') != null)
+            (id: int.parse('${l['id']}'), name: '${l['name'] ?? ''}'),
       ];
     } catch (e) {
       debugPrint('[Watchlist] libraries: $e');

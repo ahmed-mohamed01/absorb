@@ -28,7 +28,8 @@ T? _psEnum<T extends Enum>(List<T> values, Object? v) =>
 class PositionSyncRequestFailure implements Exception {
   final int status;
   final String message;
-  const PositionSyncRequestFailure(this.status, this.message);
+  final String? code;
+  const PositionSyncRequestFailure(this.status, this.message, {this.code});
   @override
   String toString() => 'PositionSyncRequestFailure($status): $message';
 }
@@ -140,6 +141,7 @@ class PositionSyncBookInfo {
   final PositionSyncEditionFiles? readAlong;
   final PositionSyncEditionFiles? audiobook;
   final ReadAloudSync readAloudSync;
+  final bool libraryReadOnly;
   const PositionSyncBookInfo({
     this.coverVersion,
     this.language,
@@ -147,6 +149,7 @@ class PositionSyncBookInfo {
     this.readAlong,
     this.audiobook,
     this.readAloudSync = const ReadAloudSync(),
+    this.libraryReadOnly = false,
   });
 
   static const _formatNames = {
@@ -222,6 +225,7 @@ class PositionSyncBookInfo {
     }
     final audioFormat = audio.isEmpty ? null : (audio.first['format'] as String).toLowerCase();
     return PositionSyncBookInfo(
+      libraryReadOnly: forkDetailIsReadOnly(detail),
       coverVersion: _psString(detail['coverVersion']),
       language: _psString(detail['language']),
       ebook: _edition(plain, _formatNames['epub']!),
@@ -465,7 +469,11 @@ extension ForkPositionSyncApi on BookOrbitApiService {
     try {
       return await call();
     } on _BoHttpError catch (e) {
-      throw PositionSyncRequestFailure(e.status, e.serverMessage ?? e.message.trim());
+      throw PositionSyncRequestFailure(
+        e.status,
+        e.serverMessage ?? e.message.trim(),
+        code: e.serverCode,
+      );
     }
   }
 

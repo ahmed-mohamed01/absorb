@@ -34,6 +34,7 @@ import 'android_auto_service.dart';
 import '../utils/server_url.dart';
 import '../utils/percent_escapes.dart';
 import 'fork/position_sync_chain.dart';
+import 'fork/library_read_only.dart'; // Fork
 import 'fork/watchlist_info.dart';
 import 'fork/perf_caches.dart';
 import 'fork/connection_warmer.dart';

@@ -51,6 +51,7 @@ enum ReadAloudReason {
   singleFileLibrary,
   epubNotAllowed,
   libraryNotMounted,
+  libraryReadOnly,
   jobActive,
 }
 
