@@ -1954,6 +1954,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
         'id': seriesId,
         'name': cards[i]['seriesName'],
         'sequence': cards[i]['seriesIndex'],
+        ..._forkSeriesOrderFields(cards[i], i), // Fork
       };
     }
     return out;

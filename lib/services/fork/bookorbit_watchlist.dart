@@ -1176,6 +1176,17 @@ extension ForkLibraryDestination on ApiService {
   bool forkIsReadOnlyLibrary(Object? id) =>
       this is BookOrbitApiService &&
       (_readOnlyLibraries?.contains(id) ?? false);
+
+  /// Whether the server advertises contextual series units in cached app-info.
+  bool get forkSeriesNeedsServerOrder {
+    final api = this;
+    if (api is! BookOrbitApiService) return false;
+    final origin = ApiService._originOf(api._cleanBaseUrl) ?? api._cleanBaseUrl;
+    return BookOrbitApiService._serverFeatures[origin]?.contains(
+          'series-units',
+        ) ??
+        false;
+  }
 }
 
 /// What the book sheet and Settings call for watchlist items.

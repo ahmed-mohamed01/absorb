@@ -13,6 +13,8 @@ import '../../services/fork/watchlist_info.dart';
 import '../../services/player_settings.dart';
 import '../overlay_toast.dart';
 
+export '../../services/api_service.dart' show ForkLibraryDestination;
+
 bool isWatchlistSeriesId(String? seriesId) => seriesId != null && seriesId.startsWith('watch-series-');
 
 ({int owned, int known}) _ownedOf(List<dynamic> books) {

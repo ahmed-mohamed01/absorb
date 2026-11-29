@@ -5,6 +5,42 @@ part of '../series_books_sheet.dart';
 // gave it, and the series actions sit behind an overflow beside Up next
 // that opens a cover-tinted menu. See FORK_NOTES.md.
 
+Map? _forkSeriesFields(Map<String, dynamic> book) {
+  final media = book['media'];
+  final metadata = media is Map ? media['metadata'] : null;
+  final series = metadata is Map ? metadata['series'] : null;
+  return series is Map && series['forkOrder'] is int ? series : null;
+}
+
+bool _forkKeepsServerOrder(List<Map<String, dynamic>> books) =>
+    books.any((book) {
+      final series = _forkSeriesFields(book);
+      final unit = series?['unit'];
+      return (unit != null && unit != 'volume') || series?['run'] != null;
+    });
+
+/// Use the server's contextual order when sequence numbers restart or
+/// describe different units. Return false to let the sheet sort by sequence.
+bool forkSortSeriesBooksByServerOrder(List<Map<String, dynamic>> books) {
+  if (!_forkKeepsServerOrder(books)) return false;
+  final ranked = [
+    for (final (index, book) in books.indexed)
+      (
+        book: book,
+        index: index,
+        order: _forkSeriesFields(book)?['forkOrder'] as int?,
+      ),
+  ];
+  ranked.sort((a, b) {
+    final byOrder = (a.order ?? double.infinity).compareTo(
+      b.order ?? double.infinity,
+    );
+    return byOrder == 0 ? a.index.compareTo(b.index) : byOrder;
+  });
+  books.setAll(0, ranked.map((entry) => entry.book));
+  return true;
+}
+
 /// The sheet's cover shapes, kept per list of books so a rebuild (every
 /// download tick) reads them instead of going over the series again.
 final _forkFramesCache = Expando<(bool, ForkShelfFrames)>();

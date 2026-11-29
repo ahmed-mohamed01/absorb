@@ -684,7 +684,11 @@ extension _ForkGridSeriesTile on GridSeriesTile {
             books: const [],
             // Some servers list only the cover books here; a short list would
             // make the sheet stop at those instead of fetching the series.
-            itemIds: itemIds.length >= numBooks ? itemIds : const [],
+            itemIds:
+                itemIds.length >= numBooks &&
+                    auth.apiService?.forkSeriesNeedsServerOrder != true
+                ? itemIds
+                : const [],
             serverUrl: auth.serverUrl,
             token: auth.token,
           );
@@ -785,7 +789,11 @@ extension _ForkGridSeriesTileDirect on GridSeriesTileDirect {
           seriesName: seriesName,
           seriesId: seriesId.isEmpty ? null : seriesId,
           books: seriesId.isEmpty ? books : const [],
-          itemIds: itemIds.length >= numBooks ? itemIds : const [],
+          itemIds:
+              itemIds.length >= numBooks &&
+                  auth.apiService?.forkSeriesNeedsServerOrder != true
+              ? itemIds
+              : const [],
           serverUrl: auth.serverUrl,
           token: auth.token,
           parentSeriesId: parentSeriesId,

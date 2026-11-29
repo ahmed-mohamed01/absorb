@@ -319,6 +319,17 @@ extension _ForkBookOrbitPerf on BookOrbitApiService {
   }
 }
 
+Map<String, dynamic> _forkSeriesOrderFields(
+  Map<String, dynamic> card,
+  int position,
+) => {
+  if (card.containsKey('seriesUnit')) ...{
+    'forkOrder': position,
+    'unit': card['seriesUnit'],
+    'run': card['seriesVolumeIndex'],
+  },
+};
+
 /// Whether [forkCachedBookOrbitItem] answers with the book's full detail, not
 /// only a card that has no description.
 bool forkHasCachedBookOrbitDetail(String itemId) => BookOrbitApiService._details.containsKey(itemId);

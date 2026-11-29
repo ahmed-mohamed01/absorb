@@ -385,6 +385,7 @@ class _SeriesBooksSheetState extends State<SeriesBooksSheet> {
   }
 
   void _sortBooks() {
+    if (forkSortSeriesBooksByServerOrder(_books)) return; // Fork
     _books.sort((a, b) {
       final seqA = _getSequence(a);
       final seqB = _getSequence(b);
