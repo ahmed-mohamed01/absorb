@@ -358,6 +358,41 @@ void main() {
       expect(session.state.value.cut, _cut(4, 40));
     });
 
+    test('a second open while one is opening or shown does nothing', () async {
+      final (session, _) = await _session();
+      final shown = Completer<void>();
+      var opens = 0;
+      final first = session.showOnce(() {
+        opens++;
+        return shown.future;
+      });
+      await session.showOnce(() async => opens++);
+      expect(opens, 1);
+      shown.complete();
+      await first;
+      await session.showOnce(() async => opens++);
+      expect(opens, 2);
+    });
+
+    test('a jump right after the guide arrives keeps the first cut', () async {
+      final guides = StreamController<StoryGuide?>();
+      late _FakeBridge bridge;
+      final session = ConstellationsSession(
+        guides: guides.stream,
+        bridgeFor: (g) =>
+            bridge = _FakeBridge(g, _cut(3, 70))..gate = Completer<void>(),
+        debounce: _debounce,
+      );
+      addTearDown(session.dispose);
+      guides.add(_fixture());
+      await pumpEventQueue();
+      final settled = session.settled().then((_) => session.freeze(_back));
+      bridge.gate!.complete();
+      await settled;
+      expect(session.frozen, isTrue);
+      expect(session.state.value.cut, _cut(3, 70));
+    });
+
     test('a cut already running when the jump freezes is dropped', () async {
       final (session, bridge) = await _session();
       bridge

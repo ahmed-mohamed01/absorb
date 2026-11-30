@@ -223,6 +223,8 @@ class ReadingGuideController extends ChangeNotifier {
       }
       return;
     }
+    // The buttons can act now; a 304 below would not say so.
+    notifyListeners();
     await _fetch();
   }
 

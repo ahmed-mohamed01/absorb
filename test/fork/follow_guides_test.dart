@@ -13,7 +13,7 @@ StoryGuide _guide(String name) => StoryGuide.fromJson({
 void main() {
   test('the cached guide opens and the refresh still arrives', () async {
     final guides = StreamController<StoryGuide?>();
-    final later = <StoryGuide>[];
+    final later = <StoryGuide?>[];
     final follow = followGuides(guides.stream, later.add);
 
     final kept = _guide('kept');
@@ -27,6 +27,18 @@ void main() {
 
     await follow.subscription.cancel();
     expect(guides.hasListener, isFalse);
+  });
+
+  test('a removal after the first guide reaches the update', () async {
+    final guides = StreamController<StoryGuide?>();
+    final later = <StoryGuide?>[];
+    final follow = followGuides(guides.stream, later.add);
+    guides.add(_guide('kept'));
+    await follow.first;
+    guides.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(later, [isNull]);
+    await follow.subscription.cancel();
   });
 
   test('a stream that ends with nothing opens nothing', () async {

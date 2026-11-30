@@ -105,6 +105,46 @@ String _full(ProfileFact f) =>
     f.name == null ? f.detail : '${f.name}: ${f.detail}';
 
 void main() {
+  test('an ended intro gives way to the newest earlier one still open', () {
+    final g = _guide(
+      kind: 'place',
+      card: _card([
+        {
+          'id': 'intro',
+          'label': '',
+          'type': 'text',
+          'versions': [
+            {'through': _end(1), 'text': 'A quiet nest.'},
+            {'through': _end(3), 'text': 'A nest at war.', 'until': _end(5)},
+          ],
+        },
+      ]),
+    );
+    expect(_cut(g, 4)!.intro?.text, 'A nest at war.');
+    final ended = _cut(g, 6)!;
+    expect(ended.intro?.text, 'A quiet nest.');
+    expect(ended.hasIntro, isTrue);
+  });
+
+  test('a card whose only intro ended still has one, and shows none', () {
+    final g = _guide(
+      kind: 'place',
+      card: _card([
+        {
+          'id': 'intro',
+          'label': '',
+          'type': 'text',
+          'versions': [
+            {'through': _end(1), 'text': 'A nest.', 'until': _end(2)},
+          ],
+        },
+      ]),
+    );
+    final card = _cut(g, 3)!;
+    expect(card.intro, isNull);
+    expect(card.hasIntro, isTrue);
+  });
+
   test('cards parse from the payload and others stay null', () {
     final g = _guide(
       card: _card([
@@ -276,7 +316,7 @@ void main() {
     expect(card.sections, isEmpty);
   });
 
-  test('an intro past its until gives way; nothing visible gives no card', () {
+  test('an intro past its until gives way to none, as BookOrbit does', () {
     final g = _guide(
       kind: 'object',
       card: _card([
@@ -291,7 +331,28 @@ void main() {
       ]),
     );
     expect(_cut(g, 5)!.intro!.text, 'A Gate.');
-    expect(_cut(g, 8), isNull);
+    // The card still has its intro section, so the entity's own lines
+    // (held back for it) don't stand in.
+    for (final s in [8, 2]) {
+      expect(_cut(g, s)!.intro, isNull);
+      expect(_cut(g, s)!.hasIntro, isTrue);
+    }
+  });
+
+  test('a card without an intro and nothing visible is none', () {
+    final g = _guide(
+      kind: 'object',
+      card: _card([
+        {
+          'id': 'lately',
+          'label': 'Now',
+          'type': 'text',
+          'versions': [
+            {'through': _end(3), 'text': 'Shut.'},
+          ],
+        },
+      ]),
+    );
     expect(_cut(g, 2), isNull);
   });
 

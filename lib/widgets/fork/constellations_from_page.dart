@@ -29,11 +29,14 @@ const _cap = Duration(seconds: 8);
 
 var _opening = false;
 
+final _noGuide = StoryGuide.fromJson(const {});
+
 Future<void> openConstellationsFromPage(
   BuildContext context, {
   required BookOrbitApiService api,
   required String serverKey,
   required String fileId,
+  required String bookId,
   required bool offline,
   required String? savedCfi,
   required double savedProgress,
@@ -42,15 +45,24 @@ Future<void> openConstellationsFromPage(
   if (_opening) return;
   _opening = true;
   StoryGuide? guide;
-  RecapPlace? place;
+  RecapPlace? recapAt;
+  var denied = false;
+  var updated = false;
   // Kept open while the sheet shows, so the refresh after the cached guide
-  // lands in the open sheet.
+  // lands in the open sheet. The newest guide is kept while the recap still
+  // loads, so a refresh landing then is not lost.
   ValueNotifier<GuideCut>? state;
   final follow = followGuides(
     StoryGuideStore.shared.watch(api, serverKey, fileId),
     (fresh) {
+      guide = fresh;
+      updated = true;
       final shown = state;
-      if (shown != null) shown.value = (guide: fresh, cut: shown.value.cut);
+      // A guide the server says is gone empties the open sheet, as the
+      // reader's does.
+      if (shown != null) {
+        shown.value = (guide: fresh ?? _noGuide, cut: shown.value.cut);
+      }
     },
   );
   try {
@@ -61,10 +73,13 @@ Future<void> openConstellationsFromPage(
             .storyRecap(fileId, stop: false)
             .timeout(_cap, onTimeout: () => const RecapUnreachable()),
     ]);
-    guide = results[0] as StoryGuide?;
+    // A refresh (or removal) that already landed is newer than the first.
+    if (!updated) guide = results[0] as StoryGuide?;
     final recap = results.length > 1 ? results[1] : null;
-    place = recap is RecapFresh ? recapPlace(recap.json) : null;
-    if (place == null) {
+    // 403 or 404: this user can no longer read the file.
+    denied = recap is RecapDenied;
+    recapAt = recap is RecapFresh ? recapPlace(recap.json) : null;
+    if (recapAt == null) {
       debugPrint(
         '[Constellations] book page: no placed recap '
         '(${recap.runtimeType}), cutting at the saved chapter',
@@ -75,8 +90,10 @@ Future<void> openConstellationsFromPage(
   } finally {
     _opening = false;
   }
-  if (!context.mounted || guide == null)
+  if (denied) guide = null;
+  if (!context.mounted || guide == null) {
     unawaited(follow.subscription.cancel());
+  }
   if (!context.mounted) return;
   final cutGuide = guide;
   if (cutGuide == null) {
@@ -88,13 +105,15 @@ Future<void> openConstellationsFromPage(
     );
     return;
   }
-  final cfi = savedCfi ?? '';
   final at =
-      place ??
-      cfiPlace(cfi, savedProgress) ??
+      openPlace(
+        recap: recapAt,
+        savedCfi: savedCfi,
+        savedProgress: savedProgress,
+      ) ??
       (
         cut: (s: 0, o: null, placedQuotes: const <String>{}, matches: false),
-        cfi: cfi,
+        cfi: savedCfi ?? '',
         progress: savedProgress,
       );
 
@@ -131,7 +150,7 @@ Future<void> openConstellationsFromPage(
   shown.dispose();
   final target = picked;
   if (target != null && context.mounted) {
-    ConstellationsOpenRequest.ask(fileId, jumpTo: target);
+    ConstellationsOpenRequest.ask(fileId, bookId: bookId, jumpTo: target);
     openReader();
   }
 }

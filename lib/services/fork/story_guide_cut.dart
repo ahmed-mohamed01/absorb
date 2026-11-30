@@ -235,6 +235,8 @@ GuideView cutGuide(StoryGuide g, ReaderCut cut) {
   final tiesByEntity = <String, List<GuideTieView>>{};
   for (final tie in g.ties) {
     if (!visible(tie.at)) continue;
+    final until = tie.until;
+    if (until != null && visible(until)) continue;
     final a = resolve[tie.a];
     final b = resolve[tie.b];
     if (a == null || b == null || a == b) continue;

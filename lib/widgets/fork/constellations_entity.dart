@@ -140,6 +140,9 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
         : splitProfile(profile);
     final about = switch (card?.intro) {
       final intro? => tidyLine(intro.text),
+      // The card's intro has ended: the entity's own line is what the
+      // server held back for it, so nothing shows.
+      null when card?.hasIntro ?? false => null,
       null => parts == null || parts.intro.isEmpty ? profile : parts.intro,
     };
     final cardNow = card?.now;
@@ -354,6 +357,7 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
                               now == about ? null : now,
                               cardNow,
                               cardNow == null ? page?.lastSeenChapter : null,
+                              tabs.contains(_EntryTab.timeline),
                             ),
                           ],
                           if (tabs.length > 1)
@@ -409,6 +413,7 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
     String? now,
     ProfileNow? cardNow,
     String? lastSeenChapter,
+    bool hasTimeline,
   ) {
     final theme = Theme.of(context);
     final text = theme.textTheme;
@@ -449,7 +454,7 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
               Text('$_lastSeenIn $lastSeenChapter', style: text.bodyMedium),
             ] else if (now != null || cardNow != null) ...[
               if (about != null) const SizedBox(height: 12),
-              _nowBlock(context, now, cardNow),
+              _nowBlock(context, now, cardNow, hasTimeline),
             ],
           ],
         ),
@@ -459,7 +464,14 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
 
   /// Now, inside the summary card: the latest line, then the newest events,
   /// on a faint primary tint behind the bar as BookOrbit's `bg-primary/10`.
-  Widget _nowBlock(BuildContext context, String? now, ProfileNow? cardNow) {
+  /// [hasTimeline]: the Timeline tab shows, so the events left out can
+  /// point there.
+  Widget _nowBlock(
+    BuildContext context,
+    String? now,
+    ProfileNow? cardNow,
+    bool hasTimeline,
+  ) {
     final theme = Theme.of(context);
     final text = theme.textTheme;
     final colors = theme.colorScheme;
@@ -525,7 +537,7 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
                   ],
                 ),
               ),
-            if ((cardNow?.more ?? 0) > 0)
+            if (hasTimeline && (cardNow?.more ?? 0) > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(

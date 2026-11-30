@@ -3,14 +3,42 @@ import 'story_guide_model.dart';
 Iterable<GuideAnchor> _lineAnchors(List<GuideLine> lines) =>
     lines.map((line) => line.through);
 
+/// A Plus card's anchors, so the reader's quote fallback places its facts
+/// as it places everything else.
+Iterable<GuideAnchor> _cardAnchors(GuideCard? card) sync* {
+  if (card == null) return;
+  for (final section in card.sections) {
+    for (final fact in section.facts) {
+      yield fact.from;
+      if (fact.until case final until?) yield until;
+    }
+    for (final version in section.versions) {
+      yield version.through;
+      if (version.until case final until?) yield until;
+    }
+  }
+  for (final stage in card.stages) {
+    yield stage.from;
+  }
+  yield* card.appearanceUnits;
+}
+
 Iterable<GuideAnchor> guideAnchors(StoryGuide guide) sync* {
+  for (final event in guide.events) {
+    yield event.through;
+  }
+  for (final strand in guide.strands) {
+    if (strand.labelFrom case final from?) yield from;
+  }
   for (final entity in guide.entities) {
+    yield* _cardAnchors(entity.card);
     yield* entity.names.map((name) => name.at);
     yield* _lineAnchors(entity.lines);
     yield* _lineAnchors(entity.profiles);
     for (final join in entity.joins) {
       yield* join.names.map((name) => name.at);
       yield join.at;
+      yield* _cardAnchors(join.card);
       yield* _lineAnchors(join.lines);
       yield* _lineAnchors(join.profiles);
     }
@@ -18,6 +46,7 @@ Iterable<GuideAnchor> guideAnchors(StoryGuide guide) sync* {
   for (final tie in guide.ties) {
     yield tie.at;
     yield* tie.quotes;
+    if (tie.until case final until?) yield until;
   }
   for (final link in guide.links) {
     yield link.at;
