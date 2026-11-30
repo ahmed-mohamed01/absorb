@@ -50,6 +50,7 @@ Future<void> _pump(
 }
 
 void main() {
+  unframedTests();
   testWidgets('shows the last two summaries and folds the rest', (
     tester,
   ) async {
@@ -251,5 +252,39 @@ void main() {
     await _pump(tester, Stream.value(_recap(summaries: 0)));
     expect(find.text('Where you stopped'), findsOneWidget);
     expect(find.text('Previously'), findsNothing);
+  });
+}
+
+void unframedTests() {
+  testWidgets('unframed card has no label row and no decoration', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              StorySoFarCard(
+                cfi: 'initial',
+                offline: false,
+                framed: false,
+                watch: (_, {bool full = false}) => Stream.value(_recap()),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Story so far'), findsOneWidget);
+    expect(find.text('STORY SO FAR'), findsNothing);
+    expect(find.text('Summary 2'), findsOneWidget);
+    final decorated = find.descendant(
+      of: find.byType(StorySoFarCard),
+      matching: find.byWidgetPredicate(
+        (w) => w is Container && w.decoration is BoxDecoration,
+      ),
+    );
+    expect(decorated, findsNothing);
   });
 }

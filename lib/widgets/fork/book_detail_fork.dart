@@ -170,7 +170,11 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
     };
   }
 
-  void _forkReleaseSync() => _forkSyncPrefetch[this]?.call();
+  void _forkReleaseSync() {
+    _forkSyncPrefetch[this]?.call();
+    // The Reading Guide poller lives as long as the sheet.
+    _forkDetailUi[this]?.readingGuide.dispose();
+  }
 
   PositionSyncController? get _forkSyncController => _forkSyncControllers[this];
 

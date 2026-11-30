@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../services/fork/page_names.dart';
 import '../../services/fork/story_guide_cut.dart';
 import '../../services/fork/story_guide_model.dart';
 import 'story_cut_bridge.dart';
@@ -39,6 +40,10 @@ class ConstellationsSession extends ChangeNotifier {
     guide: _noGuide,
     cut: constellationsNoCut,
   ));
+
+  /// The text on the reader's page, read with each cut; null until read,
+  /// or when it couldn't be.
+  final ValueNotifier<ReaderPage?> page = ValueNotifier(null);
   StoryGuide? _guide;
   StoryCutBridge? _bridge;
   Timer? _timer;
@@ -84,6 +89,7 @@ class ConstellationsSession extends ChangeNotifier {
     // here would read the jump target's page.
     final kept = frozen && guide != null ? state.value.cut : null;
     state.value = (guide: guide ?? _noGuide, cut: kept ?? constellationsNoCut);
+    if (kept == null) page.value = null;
     notifyListeners();
     if (guide != null && !frozen) unawaited(_cut());
   }
@@ -137,6 +143,14 @@ class ConstellationsSession extends ChangeNotifier {
     final next = await bridge?.cut();
     if (_disposed || run != _run || frozen) return;
     state.value = (guide: guide, cut: next ?? constellationsNoCut);
+    ReaderPage? text;
+    try {
+      text = await bridge?.page();
+    } catch (_) {
+      // Who is on the page is extra; the cut above stands without it.
+    }
+    if (_disposed || run != _run || frozen) return;
+    page.value = text;
   }
 
   @override
@@ -145,6 +159,7 @@ class ConstellationsSession extends ChangeNotifier {
     _timer?.cancel();
     unawaited(_guides.cancel());
     state.dispose();
+    page.dispose();
     super.dispose();
   }
 }

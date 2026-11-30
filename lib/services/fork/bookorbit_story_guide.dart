@@ -123,3 +123,106 @@ extension ForkStoryRecapApi on BookOrbitApiService {
     }
   }
 }
+
+/// A Reading Guide reply: the HTTP status (0 when the server could not be
+/// reached), the decoded body when it was JSON, and the ETag.
+typedef StoryGuideReply = ({int code, Object? json, String? etag});
+
+const StoryGuideReply _storyGuideUnreachable = (code: 0, json: null, etag: null);
+
+/// Building a guide from Absorb's book page, for the ebook file the page
+/// opens (`fileId` is its `ino`). The server would otherwise pick its own
+/// main file, which for a read-along book is not the one Absorb reads.
+extension ForkStoryGuideBuildApi on BookOrbitApiService {
+  /// Null when the server's features couldn't be read (offline, timed out),
+  /// so a cached card isn't taken down for a server that may have them.
+  Future<bool?> storyGuidesAvailable() async {
+    try {
+      final features = await _features();
+      final origin = ApiService._originOf(_cleanBaseUrl) ?? _cleanBaseUrl;
+      if (!BookOrbitApiService._serverFeatures.containsKey(origin)) return null;
+      return features.contains('story-guides');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<StoryGuideReply> storyGuideStatus(
+    int bookId,
+    int fileId, {
+    String? etag,
+  }) async {
+    try {
+      final response = await _authGet(
+        _boUri('/books/$bookId/story-guide', {'fileId': '$fileId'}),
+        headers: etag == null ? null : {..._headers, 'If-None-Match': etag},
+        timeout: BookOrbitApiService._timeout,
+      );
+      if (response.statusCode == 304) {
+        return (code: 304, json: null, etag: etag);
+      }
+      return _storyGuideReply(response);
+    } catch (_) {
+      return _storyGuideUnreachable;
+    }
+  }
+
+  /// [kind] is `build`, `update` (redo what improved, keep fixes) or
+  /// `rebuild` (from scratch).
+  Future<StoryGuideReply> startStoryGuide(
+    int bookId,
+    int fileId, {
+    String kind = 'build',
+  }) => _storyGuidePost('/books/$bookId/story-guide', {
+    'kind': kind,
+    'fileId': fileId,
+  });
+
+  /// Removes the guide for everyone, stopping any build. Fixes made for
+  /// everyone stay unless [keepFixes] is false. Answers the new status.
+  Future<StoryGuideReply> deleteStoryGuide(
+    int bookId,
+    int fileId, {
+    required bool keepFixes,
+  }) async {
+    try {
+      return _storyGuideReply(await _authDelete(
+        _boUri('/books/$bookId/story-guide', {
+          'fileId': '$fileId',
+          'fixes': keepFixes ? 'keep' : 'delete',
+        }),
+        timeout: BookOrbitApiService._timeout,
+      ));
+    } catch (_) {
+      return _storyGuideUnreachable;
+    }
+  }
+
+  Future<StoryGuideReply> retryStoryGuide(int bookId, int fileId) =>
+      _storyGuidePost('/books/$bookId/story-guide/retry', {'fileId': fileId});
+
+  Future<StoryGuideReply> cancelStoryGuide(int bookId, int fileId) =>
+      _storyGuidePost('/books/$bookId/story-guide/cancel', {'fileId': fileId});
+
+  Future<StoryGuideReply> _storyGuidePost(String path, Object body) async {
+    try {
+      return _storyGuideReply(await _authPost(
+        _boUri(path),
+        body: jsonEncode(body),
+        timeout: BookOrbitApiService._timeout,
+      ));
+    } catch (_) {
+      return _storyGuideUnreachable;
+    }
+  }
+}
+
+StoryGuideReply _storyGuideReply(http.Response response) {
+  Object? json;
+  try {
+    json = jsonDecode(utf8.decode(response.bodyBytes));
+  } on FormatException {
+    json = null;
+  }
+  return (code: response.statusCode, json: json, etag: response.headers['etag']);
+}

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../services/fork/story_guide_cut.dart';
@@ -9,11 +11,12 @@ const _kOpenSummaries = 3;
 const _kYouAreHere = 'You are here';
 const _kShowsOnceFinished = "This chapter's summary shows once you finish it.";
 
-String _foldLabel(String? lastFoldedTitle, int n) =>
-    lastFoldedTitle == null ? 'Show $n earlier' : 'Show up to $lastFoldedTitle';
+String _foldLabel(String? newestFoldedTitle, int n) => newestFoldedTitle == null
+    ? 'Show $n earlier'
+    : 'Show $newestFoldedTitle and earlier';
 
-/// The Story tab: summaries up to the cut, oldest first, ending at the
-/// reader's place.
+/// The Story tab: the reader's place, then the summaries up to the cut,
+/// newest first.
 class ConstellationsStory extends StatefulWidget {
   const ConstellationsStory({
     super.key,
@@ -64,24 +67,35 @@ class _ConstellationsStoryState extends State<ConstellationsStory> {
   @override
   Widget build(BuildContext context) {
     final summaries = widget.view.summaries;
-    final folded = _unfolded
-        ? 0
-        : (summaries.length - _kOpenSummaries).clamp(0, summaries.length);
-    final hasFold = folded > 0;
-    final foldRows = hasFold ? 1 : 0;
-    final summaryEnd = foldRows + summaries.length - folded;
+    final open = _unfolded
+        ? summaries.length
+        : math.min(summaries.length, _kOpenSummaries);
+    final folded = summaries.length - open;
+    // Newest first, so the sheet opens on where the reader is: You are here,
+    // then the latest summaries, then the fold for the older ones.
     return ListView.builder(
       controller: widget.controller,
       primary: false,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      itemCount: summaryEnd + 1,
+      itemCount: 1 + open + (folded > 0 ? 1 : 0),
       itemBuilder: (_, index) {
-        if (hasFold && index == 0) {
+        if (index == 0) {
+          return _TimelineEntry(
+            label: [
+              _kYouAreHere,
+              ?constellationsSectionLabel(widget.guide, widget.cut.s),
+            ].join(' · '),
+            text: _currentHidden ? _kShowsOnceFinished : null,
+            current: true,
+            last: summaries.isEmpty,
+          );
+        }
+        if (index > open) {
           final title = widget.guide
               .section(summaries[folded - 1].through.s)
               ?.title;
           return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(left: 32, top: 4),
             child: Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton(
@@ -91,21 +105,12 @@ class _ConstellationsStoryState extends State<ConstellationsStory> {
             ),
           );
         }
-        if (index == summaryEnd) {
-          return _TimelineEntry(
-            label: [
-              _kYouAreHere,
-              ?constellationsSectionLabel(widget.guide, widget.cut.s),
-            ].join(' · '),
-            text: _currentHidden ? _kShowsOnceFinished : null,
-            current: true,
-          );
-        }
-        final summary = summaries[folded + index - foldRows];
+        final summary = summaries[summaries.length - index];
         return _TimelineEntry(
           label: constellationsSectionLabel(widget.guide, summary.through.s),
           text: summary.text,
           current: false,
+          last: index == open && folded == 0,
         );
       },
     );
@@ -117,11 +122,15 @@ class _TimelineEntry extends StatelessWidget {
     required this.label,
     required this.text,
     required this.current,
+    this.last = false,
   });
 
   final String? label;
   final String? text;
   final bool current;
+
+  /// No line runs on below the oldest entry shown.
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
@@ -142,7 +151,7 @@ class _TimelineEntry extends StatelessWidget {
                   height: current ? 12 : 8,
                   decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
                 ),
-                if (!current)
+                if (!last)
                   Expanded(
                     child: Container(width: 2, color: cs.outlineVariant),
                   ),

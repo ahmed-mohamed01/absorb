@@ -1,0 +1,463 @@
+import 'dart:async';
+
+import 'package:absorb/widgets/fork/reading_guide_card.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+typedef _Reply = ({int code, Object? json, String? etag});
+
+Map<String, dynamic> _job(String state, {String? reason, bool manage = true}) =>
+    {
+      'canManage': manage,
+      'build': {'allowed': false},
+      'job': {
+        'kind': 'build',
+        'state': state,
+        'phase': 'lines',
+        'reason': ?reason,
+        if (manage) 'done': 13,
+        if (manage) 'total': 38,
+        if (manage) 'minutesLeft': 12,
+      },
+    };
+const _canBuild = {
+  'canManage': true,
+  'build': {'allowed': true},
+  'estimate': {'minutes': 25},
+};
+const _outdated = {
+  'canManage': true,
+  'build': {'allowed': true},
+  'guide': {
+    'builtAt': '2026-11-26T10:00:00Z',
+    'coverage': 1.0,
+    'outdated': true,
+  },
+  'estimate': {'minutes': 25},
+  'updateEstimate': {'minutes': 6},
+};
+const _ready = {
+  'canManage': true,
+  'build': {'allowed': false},
+  'guide': {'builtAt': '2026-11-26T10:00:00Z', 'coverage': 1.0},
+};
+
+class _Rig {
+  _Rig(this.first, {this.on = true});
+  final Map<String, dynamic> first;
+  final bool on;
+  final actions = <String>[];
+  late final controller = ReadingGuideController(
+    bookId: 7,
+    cacheKey: 'k',
+    available: () async => on,
+    status: (_, {String? etag}) async => (code: 200, json: first, etag: '"a"'),
+    start: (_) async => _act('start'),
+    retry: (_) async => _act('retry'),
+    cancel: (_) async => _act('cancel'),
+    update: (_) async => _act('update'),
+    rebuild: (_) async => _act('rebuild'),
+    remove: (_, {required bool keepFixes}) async =>
+        _act(keepFixes ? 'delete keep' : 'delete all'),
+    notifications: const Stream.empty(),
+    timer: (d, r) => _NoTimer(),
+  );
+  _Reply _act(String name) {
+    actions.add(name);
+    // The server answers a build with its new job.
+    return (
+      code: 202,
+      json: switch (name) {
+        'start' || 'update' || 'rebuild' => _job('queued'),
+        'delete keep' || 'delete all' => _canBuild,
+        _ => first,
+      },
+      etag: null,
+    );
+  }
+}
+
+Future<_Rig> _pump(
+  WidgetTester tester,
+  Map<String, dynamic> status, {
+  Widget? storySoFar,
+  Widget? fallback,
+  VoidCallback? onOpen,
+  bool on = true,
+  bool offline = false,
+  double after = 0,
+}) async {
+  final rig = _Rig(status, on: on);
+  await tester.runAsync(rig.controller.load);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: ListView(
+          children: [
+            ReadingGuideCard(
+              controller: rig.controller,
+              offline: offline,
+              storySoFar: storySoFar,
+              chapterLabel: 'Ch 13',
+              fallback: fallback,
+              onOpenConstellations: onOpen ?? () {},
+            ),
+            if (after > 0) SizedBox(height: after),
+          ],
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  addTearDown(rig.controller.dispose);
+  return rig;
+}
+
+Future<void> _open(WidgetTester tester) async {
+  await tester.tap(find.text('READING GUIDE'));
+  await tester.pumpAndSettle();
+}
+
+Map<String, dynamic> _overGuide(String state, {bool manage = true}) => {
+  ..._job(state, manage: manage),
+  'guide': {'builtAt': '2026-11-26T10:00:00Z', 'coverage': 1.0},
+};
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    ReadingGuideController.forgetAll();
+  });
+
+  testWidgets('collapsed by default shows header only', (tester) async {
+    await _pump(tester, _canBuild);
+    expect(find.text('READING GUIDE'), findsOneWidget);
+    expect(find.text('Not built yet'), findsOneWidget);
+    expect(find.text('Build Reading Guide'), findsNothing);
+  });
+
+  testWidgets('tap header opens and shows Build', (tester) async {
+    await _pump(tester, _canBuild);
+    await _open(tester);
+    expect(find.text('Build Reading Guide'), findsOneWidget);
+    expect(find.text('About 25 minutes'), findsOneWidget);
+  });
+
+  testWidgets('Build asks first, Cancel does nothing', (tester) async {
+    final rig = await _pump(tester, _canBuild);
+    await _open(tester);
+    await tester.tap(find.text('Build Reading Guide'));
+    await tester.pumpAndSettle();
+    expect(find.text('Build a Reading Guide?'), findsOneWidget);
+    expect(
+      find.text(
+        "Your server's AI reads the whole book once, in about 25 minutes. "
+        'Everyone who reads this book can use it.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, isEmpty);
+  });
+
+  testWidgets('Build then Build calls start once', (tester) async {
+    final rig = await _pump(tester, _canBuild);
+    await _open(tester);
+    await tester.tap(find.text('Build Reading Guide'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Build'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['start']);
+  });
+
+  testWidgets('running shows percent in header and phase line when opened', (
+    tester,
+  ) async {
+    await _pump(tester, _job('running'));
+    expect(find.text('Building · 67%'), findsOneWidget);
+    await _open(tester);
+    expect(find.text('Writing descriptions, chapter 14 of 38'), findsOneWidget);
+    expect(
+      find.textContaining('Step 4 of 5 · About 12 minutes left.'),
+      findsOneWidget,
+    );
+    expect(find.text('Cancel build'), findsOneWidget);
+  });
+
+  testWidgets('failed shows reason and Try again calls retry', (tester) async {
+    final rig = await _pump(tester, _job('failed', reason: 'low-coverage'));
+    expect(find.text('Build failed'), findsOneWidget);
+    await _open(tester);
+    expect(
+      find.text(
+        'The AI provider refused too much of this book. A different model may work.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Dismiss'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['retry']);
+  });
+
+  testWidgets('over-estimate pause shows Continue and Cancel build', (
+    tester,
+  ) async {
+    await _pump(tester, _job('paused', reason: 'over-estimate'));
+    await _open(tester);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('Cancel build'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
+
+  testWidgets('non-manager sees no Build button', (tester) async {
+    await _pump(tester, {
+      'canManage': false,
+      'build': {'allowed': false},
+    });
+    await _open(tester);
+    expect(find.text('Build Reading Guide'), findsNothing);
+    expect(
+      find.text(
+        'No Reading Guide yet. Someone with permission to build Reading Guides '
+        'can build one for this book.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('non-manager sees someone else\'s build without numbers', (
+    tester,
+  ) async {
+    await _pump(tester, _job('running', manage: false));
+    expect(find.text('Being built'), findsOneWidget);
+    await _open(tester);
+    expect(find.text('Being built · Writing descriptions'), findsOneWidget);
+    expect(find.text('Cancel build'), findsNothing);
+  });
+
+  testWidgets('ready with storySoFar shows it and Open guide calls back', (
+    tester,
+  ) async {
+    var opened = 0;
+    await _pump(
+      tester,
+      _ready,
+      storySoFar: const Text('recap here'),
+      onOpen: () => opened++,
+    );
+    expect(find.text('Ready · up to Ch 13'), findsOneWidget);
+    await _open(tester);
+    expect(find.text('recap here'), findsOneWidget);
+    expect(find.text('Built Nov 26 · whole book'), findsOneWidget);
+    await tester.tap(find.text('Open guide'));
+    expect(opened, 1);
+  });
+
+  testWidgets('ready without storySoFar still offers Open guide', (
+    tester,
+  ) async {
+    await _pump(tester, _ready);
+    await _open(tester);
+    expect(find.text('Open guide'), findsOneWidget);
+    expect(find.text('Opens in the reader'), findsNothing);
+  });
+
+  testWidgets('an out of date guide shows Update; it asks first', (
+    tester,
+  ) async {
+    final rig = await _pump(tester, _outdated);
+    expect(find.text('Update available'), findsOneWidget);
+    await _open(tester);
+    expect(
+      find.text('Updating keeps fixes people have made. About 6 minutes.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update the Reading Guide?'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, 'Update'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['update']);
+  });
+
+  testWidgets('Rebuild from scratch asks first', (tester) async {
+    final rig = await _pump(tester, _outdated);
+    await _open(tester);
+    await tester.tap(find.text('Rebuild from scratch'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Rebuild the Reading Guide from scratch?'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Replaces the guide for everyone who reads this book. Fixes made '
+        'for everyone are kept. About 25 minutes.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, isEmpty);
+    await tester.tap(find.text('Rebuild from scratch'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Rebuild'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['rebuild']);
+  });
+
+  testWidgets('Delete offers keeping fixes or deleting them', (tester) async {
+    final rig = await _pump(tester, _ready);
+    await _open(tester);
+    expect(find.text('Rebuild from scratch'), findsNothing);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete the Reading Guide?'), findsOneWidget);
+    expect(find.text('Everyone who reads this book loses it.'), findsOneWidget);
+    await tester.tap(find.text('Delete guide, keep fixes'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['delete keep']);
+  });
+
+  testWidgets('Delete during a rebuild says the build stops too', (
+    tester,
+  ) async {
+    final rig = await _pump(tester, _overGuide('running'));
+    await _open(tester);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Everyone who reads this book loses it. The build in progress '
+        'stops too.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Delete guide and fixes'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['delete all']);
+  });
+
+  testWidgets('a reader sees no Update, Rebuild or Delete', (tester) async {
+    await _pump(tester, {..._outdated, 'canManage': false});
+    await _open(tester);
+    expect(find.text('Update'), findsNothing);
+    expect(find.text('Rebuild from scratch'), findsNothing);
+    expect(find.text('Delete'), findsNothing);
+  });
+
+  testWidgets('a failed rebuild still shows Story so far and Open guide', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _overGuide('failed'),
+      storySoFar: const Text('recap here'),
+    );
+    await _open(tester);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('recap here'), findsOneWidget);
+    expect(find.text('Open guide'), findsOneWidget);
+  });
+
+  testWidgets('a reader sees Ready while a rebuild runs', (tester) async {
+    await _pump(
+      tester,
+      _overGuide('running', manage: false),
+      storySoFar: const Text('recap here'),
+    );
+    expect(find.text('Ready · up to Ch 13'), findsOneWidget);
+    await _open(tester);
+    expect(find.textContaining('Being built'), findsNothing);
+    expect(find.text('Open guide'), findsOneWidget);
+  });
+
+  testWidgets('a reader sees a failed build as failed', (tester) async {
+    await _pump(tester, _job('failed', manage: false));
+    await _open(tester);
+    expect(find.textContaining('Being built'), findsNothing);
+    expect(
+      find.text(
+        'The last build failed. Someone who can build Reading Guides can try '
+        'again.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a reader sees a paused build as paused', (tester) async {
+    await _pump(tester, _job('paused', manage: false));
+    await _open(tester);
+    expect(
+      find.text('Paused. Someone who can build Reading Guides can resume it.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('offline, Build cannot be tapped', (tester) async {
+    await _pump(tester, _canBuild, offline: true);
+    await _open(tester);
+    final button = tester.widget<FilledButton>(
+      find.ancestor(
+        of: find.text('Build Reading Guide'),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets('scrolling away and back keeps the card open', (tester) async {
+    await _pump(tester, _canBuild, after: 5000);
+    await _open(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -4000));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 4000));
+    await tester.pumpAndSettle();
+    expect(find.text('Build Reading Guide'), findsOneWidget);
+  });
+
+  testWidgets('hidden when readingGuideCardShows is false', (tester) async {
+    await _pump(tester, {
+      'canManage': true,
+      'build': {'allowed': false, 'reason': 'too-short'},
+    });
+    expect(find.text('READING GUIDE'), findsNothing);
+  });
+
+  testWidgets('fallback shows where the card does not', (tester) async {
+    await _pump(tester, {
+      'canManage': true,
+      'build': {'allowed': false, 'reason': 'too-short'},
+    }, fallback: const Text('old story'));
+    expect(find.text('old story'), findsOneWidget);
+  });
+
+  testWidgets('fallback shows when the server has no guides', (tester) async {
+    await _pump(tester, _ready, fallback: const Text('old story'), on: false);
+    expect(find.text('READING GUIDE'), findsNothing);
+    expect(find.text('old story'), findsOneWidget);
+  });
+
+  testWidgets('fallback hides once the card shows', (tester) async {
+    await _pump(tester, _ready, fallback: const Text('old story'));
+    expect(find.text('READING GUIDE'), findsOneWidget);
+    expect(find.text('old story'), findsNothing);
+  });
+}
+
+class _NoTimer implements Timer {
+  @override
+  void cancel() {}
+  @override
+  bool get isActive => false;
+  @override
+  int get tick => 0;
+}

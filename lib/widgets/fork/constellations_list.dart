@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/fork/display_text.dart';
 import '../../services/fork/chronicle_cut.dart';
 import '../../services/fork/guide_chapters.dart';
 import '../../services/fork/guide_rank.dart';
@@ -148,7 +149,10 @@ class ConstellationsList extends StatelessWidget {
           entry: entry,
           isNew: newKeys.contains(entry.key),
           ties: view.tiesByEntity[entry.key]?.length ?? 0,
-          about: chronicle[entry.key]?.about,
+          about: switch (chronicle[entry.key]?.about) {
+            final text? => tidyLine(text),
+            null => null,
+          },
           onTap: () => onOpen(entry.key),
         );
       },
@@ -215,7 +219,7 @@ class ConstellationsRow extends StatelessWidget {
         children: [
           Flexible(
             child: Text(
-              entry.displayName,
+              entry.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

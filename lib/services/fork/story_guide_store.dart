@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -31,6 +32,10 @@ class StoryGuideStore {
        _fetcher = fetcher ?? _fetchGuide,
        _documentsDirectory = documentsDirectory,
        _debugOverride = debugOverride ?? kDebugMode;
+
+  /// One store for the reader and the book page, so they join the same
+  /// refresh and read the same cache.
+  static final shared = StoryGuideStore();
 
   final Directory? _directory;
   final Directory? _documentsDirectory;
@@ -213,4 +218,33 @@ _CachedGuide? _decodeCache((Uint8List, Uint8List?) input) {
     return null;
   }
   return (guide: _buildGuide(json, override), etag: etag);
+}
+
+/// The first guide [guides] yields (null when it ends without one), with the
+/// subscription kept open so a newer guide from the refresh reaches
+/// [onUpdate]. Taking `.first` instead would cancel the watch before its
+/// refresh runs. Cancel [subscription] when done.
+({Future<StoryGuide?> first, StreamSubscription<StoryGuide?> subscription})
+followGuides(
+  Stream<StoryGuide?> guides,
+  void Function(StoryGuide guide) onUpdate,
+) {
+  final first = Completer<StoryGuide?>();
+  final subscription = guides.listen(
+    (guide) {
+      if (!first.isCompleted) {
+        first.complete(guide);
+      } else if (guide != null) {
+        onUpdate(guide);
+      }
+    },
+    onError: (Object e) {
+      debugPrint('[StoryGuideStore] watch failed: $e');
+      if (!first.isCompleted) first.complete(null);
+    },
+    onDone: () {
+      if (!first.isCompleted) first.complete(null);
+    },
+  );
+  return (first: first.future, subscription: subscription);
 }

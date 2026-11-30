@@ -2,6 +2,8 @@
 /// cut is shown, and when in doubt an item stays hidden.
 library;
 
+import 'display_text.dart';
+import 'profile_card.dart';
 import 'story_guide_model.dart';
 
 /// Where the reader is: spine index [s] and the UTF-16 offset [o] of the page
@@ -35,7 +37,6 @@ class GuideEntityView {
     required this.kind,
     required this.shownNames,
     required this.latestLine,
-    required this.earlierLines,
     required this.firstSeen,
   });
 
@@ -43,14 +44,15 @@ class GuideEntityView {
 
   /// The guide's name when it has been shown, else the first shown name.
   final String displayName;
+
+  /// [displayName] as shown on screen, starting with a capital; matching
+  /// and search keep [displayName].
+  String get label => capitaliseFirst(displayName);
   final String kind;
 
   /// In reading order.
   final List<GuideName> shownNames;
   final GuideLine? latestLine;
-
-  /// Newest first.
-  final List<GuideLine> earlierLines;
   final GuideAnchor firstSeen;
 
   GuideTab get tab => tabOf(kind);
@@ -92,7 +94,9 @@ class GuideView {
     required this.summaries,
     required this.inThisSection,
     required this.newInThisSection,
+    this.soFar,
     this.keyOf = const {},
+    this.cards = GuideCards.none,
   });
 
   final Map<String, GuideEntityView> byKey;
@@ -107,9 +111,33 @@ class GuideView {
   final List<GuideEntityView> inThisSection;
   final List<GuideEntityView> newInThisSection;
 
+  /// The newest story so far line the reader is past; null before the first
+  /// or when the guide has none.
+  final String? soFar;
+
   /// Entity and join keys to the key of the shown entry that holds them;
   /// a join maps to its entity only once merged. Absent when not shown.
   final Map<String, String> keyOf;
+
+  /// Shown entry keys to their Plus card at the cut; null without one.
+  final GuideCards cards;
+}
+
+/// Plus cards cut on first ask and kept for this cut, so a recut costs
+/// nothing until an entry page opens.
+class GuideCards {
+  const GuideCards._(this._cutCard, this._cache);
+
+  static const none = GuideCards._(null, null);
+
+  final ProfileCard? Function(String key)? _cutCard;
+  final Map<String, ProfileCard?>? _cache;
+
+  ProfileCard? operator [](String key) {
+    final cutCard = _cutCard;
+    if (cutCard == null) return null;
+    return _cache!.putIfAbsent(key, () => cutCard(key));
+  }
 }
 
 GuideView cutGuide(StoryGuide g, ReaderCut cut) {
@@ -119,6 +147,7 @@ GuideView cutGuide(StoryGuide g, ReaderCut cut) {
   final views = <GuideEntityView>[];
   final byKey = <String, GuideEntityView>{};
   final resolve = <String, String>{};
+  final cardSources = <String, (List<String>, GuideCard, List<GuideLine>)>{};
 
   void add(GuideEntityView view) {
     if (byKey.containsKey(view.key)) return;
@@ -146,6 +175,12 @@ GuideView cutGuide(StoryGuide g, ReaderCut cut) {
           ),
         );
         resolve.putIfAbsent(join.key, () => join.key);
+        if (join.card case final card?) {
+          cardSources.putIfAbsent(
+            join.key,
+            () => ([join.key], card, join.lines),
+          );
+        }
       }
     }
     if (!shown) continue;
@@ -167,6 +202,15 @@ GuideView cutGuide(StoryGuide g, ReaderCut cut) {
     for (final join in merged) {
       resolve.putIfAbsent(join.key, () => entity.key);
     }
+    final keys = [entity.key, for (final join in merged) join.key];
+    for (final (card, lines) in [
+      (entity.card, entity.lines),
+      for (final join in merged) (join.card, join.lines),
+    ]) {
+      if (card == null) continue;
+      cardSources.putIfAbsent(entity.key, () => (keys, card, lines));
+      break;
+    }
   }
 
   _sortByFirstSeen(views);
@@ -175,6 +219,18 @@ GuideView cutGuide(StoryGuide g, ReaderCut cut) {
     for (final view in views)
       if (view.shownNames.any((n) => n.at.s == cut.s)) view.key,
   };
+  // A name has one anchor, where it first shows, so someone met in an
+  // earlier chapter is found here through the chronicle's spot for them in
+  // this chapter, once the reader is past it.
+  for (final MapEntry(:key, :value)
+      in g.chronicle?.entities.entries ??
+          const <MapEntry<String, ChronicleEntity>>[]) {
+    final shownKey = resolve[key];
+    if (shownKey == null) continue;
+    if (value.timeline.any((e) => e.at.s == cut.s && visible(e.at))) {
+      inSection.add(shownKey);
+    }
+  }
 
   final tiesByEntity = <String, List<GuideTieView>>{};
   for (final tie in g.ties) {
@@ -234,8 +290,72 @@ GuideView cutGuide(StoryGuide g, ReaderCut cut) {
       for (final view in views)
         if (view.firstSeen.s == cut.s) view,
     ],
+    soFar: [
+      for (final line in g.soFar)
+        if (visible(line.through)) line.text,
+    ].lastOrNull,
     keyOf: resolve,
+    cards: _cutCards(g, views, cardSources, visible),
   );
+}
+
+GuideCards _cutCards(
+  StoryGuide g,
+  List<GuideEntityView> views,
+  Map<String, (List<String>, GuideCard, List<GuideLine>)> sources,
+  bool Function(GuideAnchor) visible,
+) {
+  if (sources.isEmpty) return GuideCards.none;
+  // Built on the first card asked for, once per cut.
+  late final byName = <String, String>{
+    for (final view in views.reversed)
+      for (final name in [
+        view.displayName,
+        ...view.shownNames.map((n) => n.text),
+      ])
+        name.toLowerCase(): view.key,
+  };
+  late final eventsByWho = () {
+    final out = <String, List<int>>{};
+    for (var i = 0; i < g.events.length; i++) {
+      for (final who in g.events[i].who.toSet()) {
+        (out[who] ??= []).add(i);
+      }
+    }
+    return out;
+  }();
+  // A replacing event can name someone else; Now still needs it to drop
+  // the event it replaces.
+  late final replacing = [
+    for (var i = 0; i < g.events.length; i++)
+      if (g.events[i].replaces != null) i,
+  ];
+  late final kindOf = {for (final view in views) view.key: view.kind};
+  return GuideCards._((key) {
+    final source = sources[key];
+    if (source == null || !kindOf.containsKey(key)) return null;
+    final (keys, card, lines) = source;
+    // Only the events naming this entry, in payload order.
+    final picked = {
+      for (final k in keys) ...?eventsByWho[k],
+      ...replacing,
+    }.toList()..sort();
+    return profileCard(
+      ProfileCardSource(
+        keys: keys,
+        card: card,
+        lines: lines,
+        joinLine: kindOf[key] == 'character' && !g.nonfiction,
+      ),
+      [for (final i in picked) g.events[i]],
+      g.strands,
+      visible,
+      (name) {
+        final found = byName[name.toLowerCase()];
+        return found == null || found == key ? null : found;
+      },
+    );
+  }, {});
 }
 
 /// The most Book Knowledge links an entity page lists.
@@ -309,7 +429,6 @@ GuideEntityView _entityView({
     kind: kind,
     shownNames: shownNames,
     latestLine: lines.isEmpty ? null : lines.first.$1,
-    earlierLines: [for (final line in lines.skip(1)) line.$1],
     firstSeen: firstSeen,
   );
 }

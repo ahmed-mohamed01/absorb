@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 
+import '../../services/fork/display_text.dart';
 import '../../services/fork/chronicle_cut.dart';
 import '../../services/fork/guide_chapters.dart';
 import '../../services/fork/guide_rank.dart';
+import '../../services/fork/profile_card.dart';
+import '../../services/fork/profile_prefs.dart';
+import '../../services/fork/profile_sections.dart';
 import '../../services/fork/story_guide_cut.dart';
 import '../../services/fork/story_guide_model.dart';
 import '../../services/fork/story_guide_tie_types.dart';
-import 'constellations_abilities.dart';
 import 'constellations_family.dart';
 import 'constellations_linked_text.dart';
 import 'constellations_list.dart';
+import 'constellations_profile.dart';
 import 'constellations_ties.dart';
 import 'constellations_timeline.dart';
 import 'watchlist_cover_badges.dart';
@@ -27,19 +31,31 @@ const _whoTheyAre = 'Who they are';
 const _whatItIs = 'What it is';
 const _now = 'Now';
 const _lastSeenIn = 'Last seen in';
-const _earlier = 'Earlier';
-const _asOf = 'As of';
 const _storySoFar = 'Story so far';
 const _inTheStory = 'In the story';
 const _familyGroup = 'family';
 const _bookKnowledge = 'From Book Knowledge';
 const _oftenWith = 'Often with';
 const _coversUpTo = 'Book Knowledge covers up to';
+const _traits = 'Traits';
+const _details = 'Details';
+const _keyPoints = 'Key points';
+const _timelineTab = 'Timeline';
+const _whereItComesUp = 'Where it comes up';
+const _tiesTab = 'Ties';
+const _related = 'Related';
 
-/// An entity's page at the cut: kind and rank, name, other names, the intro
-/// card with its "Now" line, the abilities card, the timeline, Family, ties
-/// and Book Knowledge links. Every jump goes through [onAskJump].
-class ConstellationsEntityPage extends StatelessWidget {
+String _moreInTimeline(int n) => '$n more in the timeline';
+
+/// The entry page's tabs under the summary; the last one picked is kept.
+enum _EntryTab { traits, timeline, ties }
+
+/// An entity's page at the cut: kind and rank, name, other names, and the
+/// summary card with its Now line; under it the Traits, Timeline and Ties
+/// tabs. A Plus card fills Traits; older guides fill it from the profile's
+/// labelled sections and the chronicle's abilities. Every jump goes through
+/// [onAskJump].
+class ConstellationsEntityPage extends StatefulWidget {
   const ConstellationsEntityPage({
     super.key,
     required this.guide,
@@ -79,10 +95,26 @@ class ConstellationsEntityPage extends StatelessWidget {
   final ScrollController? controller;
 
   @override
+  State<ConstellationsEntityPage> createState() =>
+      _ConstellationsEntityPageState();
+}
+
+class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
+  @override
+  void initState() {
+    super.initState();
+    ProfilePrefs.load();
+  }
+
+  String _chapterOf(int s) => guideSectionChapter(widget.guide, s);
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final text = theme.textTheme;
+    final view = widget.view;
+    final entityKey = widget.entityKey;
     final entity = view.byKey[entityKey];
     if (entity == null) {
       return Padding(
@@ -91,17 +123,35 @@ class ConstellationsEntityPage extends StatelessWidget {
       );
     }
 
-    final page = chronicle;
+    final page = widget.chronicle;
     final person = entity.kind == 'character';
-    final about = page == null ? entity.latestLine?.text : page.about;
-    final now = page?.now;
-    final abilities = person ? page?.abilities : null;
+    final nonfiction = widget.guide.nonfiction;
+    final card = view.cards[entityKey];
+    final profile = switch (page == null
+        ? entity.latestLine?.text
+        : page.about) {
+      final text? => tidyLine(text),
+      null => null,
+    };
+    // Older plus builds write Now and labelled sections into the profile
+    // itself; a chronicle's own Now line wins over the inline one.
+    final parts = card != null || profile == null
+        ? null
+        : splitProfile(profile);
+    final about = switch (card?.intro) {
+      final intro? => tidyLine(intro.text),
+      null => parts == null || parts.intro.isEmpty ? profile : parts.intro,
+    };
+    final cardNow = card?.now;
+    final now = cardNow?.text ?? page?.now ?? parts?.now;
+    final abilities = person && !_hasSkills(card) ? page?.abilities : null;
     final timeline = page?.timeline ?? const <ChronicleEntry>[];
     final coverage = page?.coverageLabel;
     final family = [
       for (final tie in view.tiesByEntity[entityKey] ?? const <GuideTieView>[])
         if (guideTieType(tie.tie.type)?.group == _familyGroup) tie,
     ];
+    final ties = view.tiesByEntity[entityKey] ?? const <GuideTieView>[];
     final links = view.linksByEntity[entityKey] ?? const <GuideLinkView>[];
     final aliases = {
       for (final name in entity.shownNames)
@@ -116,169 +166,249 @@ class ConstellationsEntityPage extends StatelessWidget {
       'idea' => _idea,
       _ => _term,
     };
-    final rankLabel = rank == null ? null : constellationsRankLabels[rank];
+    final rankLabel = widget.rank == null
+        ? null
+        : constellationsRankLabels[widget.rank];
     final detailStyle = text.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
+    final sections = [
+      ...?card?.sections,
+      if (abilities != null) abilitiesSection(abilities),
+    ];
+    final texts = <ProfileText>[
+      ...?card?.texts,
+      for (final (label, body) in parts?.sections ?? const <(String, String)>[])
+        (id: 'profile:$label', label: label, text: body, s: 0),
+    ];
+
+    final tabs = [
+      if (sections.isNotEmpty || texts.isNotEmpty) _EntryTab.traits,
+      if (timeline.any((entry) => entry.note != null)) _EntryTab.timeline,
+      if (ties.isNotEmpty || links.isNotEmpty) _EntryTab.ties,
+    ];
+
+    String tabLabel(_EntryTab tab) => switch (tab) {
+      _EntryTab.traits =>
+        nonfiction
+            ? _keyPoints
+            : person
+            ? _traits
+            : _details,
+      _EntryTab.timeline => nonfiction ? _whereItComesUp : _timelineTab,
+      _EntryTab.ties => nonfiction ? _related : _tiesTab,
+    };
+
+    List<Widget> tabSlivers(_EntryTab tab) => switch (tab) {
+      _EntryTab.traits => [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstellationsProfile(
+                sections: sections,
+                texts: texts,
+                chapterOf: _chapterOf,
+                onOpenEntity: widget.onOpenEntity,
+              ),
+            ],
+          ),
+        ),
+      ],
+      _EntryTab.timeline => [
+        ConstellationsTimeline(
+          title: person ? _storySoFar : _inTheStory,
+          guide: widget.guide,
+          view: view,
+          entityKey: entityKey,
+          timeline: timeline,
+          coverageNote: coverage == null ? null : '$_coversUpTo $coverage',
+          currentUnit: widget.currentUnit,
+          onAskJump: widget.onAskJump,
+          onOpenEntity: widget.onOpenEntity,
+        ),
+      ],
+      _EntryTab.ties => [
+        if (family.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: ConstellationsFamily(
+                entity: entity,
+                byKey: view.byKey,
+                ties: family,
+                onOpenEntity: widget.onOpenEntity,
+              ),
+            ),
+          ),
+        ConstellationsTies(
+          guide: widget.guide,
+          view: view,
+          entity: entity,
+          pairText: page?.pairText ?? const {},
+          units: widget.units,
+          onAskJump: widget.onAskJump,
+          onOpenEntity: widget.onOpenEntity,
+        ),
+        if (links.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 20, bottom: 8),
+              child: Text(
+                _bookKnowledge,
+                style: text.titleMedium?.copyWith(color: colors.tertiary),
+              ),
+            ),
+          ),
+          SliverList.builder(
+            itemCount: links.length,
+            itemBuilder: (context, index) {
+              final link = links[index];
+              final other = view.byKey[link.a == entityKey ? link.b : link.a];
+              if (other == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: CustomPaint(
+                  foregroundPainter: WatchlistDashedBorder(
+                    color: colors.tertiary,
+                  ),
+                  child: ListTile(
+                    title: Text('$_oftenWith ${other.label}'),
+                    textColor: colors.tertiary,
+                    iconColor: colors.tertiary,
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => widget.onOpenEntity(other.key),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ],
+    };
 
     return Material(
       color: colors.surface,
-      child: CustomScrollView(
-        key: ValueKey(entityKey),
-        controller: controller,
-        primary: false,
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-            sliver: SliverMainAxisGroup(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 4,
+      child: ValueListenableBuilder<String?>(
+        valueListenable: ProfilePrefs.tab,
+        builder: (context, saved, _) {
+          final selected = tabs.firstWhere(
+            (tab) => tab.name == saved,
+            orElse: () => tabs.isEmpty ? _EntryTab.traits : tabs.first,
+          );
+          return CustomScrollView(
+            key: ValueKey(entityKey),
+            controller: widget.controller,
+            primary: false,
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                rankLabel == null ? kind : '$kind · $rankLabel',
+                                style: text.labelLarge?.copyWith(
+                                  color: colors.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (widget.cutLabel.isNotEmpty)
+                                ConstellationsCutText(
+                                  widget.cutLabel,
+                                  style: detailStyle,
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
                           Text(
-                            rankLabel == null ? kind : '$kind · $rankLabel',
-                            style: text.labelLarge?.copyWith(
-                              color: colors.primary,
-                              fontWeight: FontWeight.w600,
+                            entity.label,
+                            style: text.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                          if (cutLabel.isNotEmpty)
-                            ConstellationsCutText(cutLabel, style: detailStyle),
+                          if (aliases.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '$_also ${aliases.join(', ')}',
+                                style: text.bodyMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          if (about != null || now != null) ...[
+                            const SizedBox(height: 16),
+                            _intro(
+                              context,
+                              person ? _whoTheyAre : _whatItIs,
+                              about,
+                              card?.role,
+                              now == about ? null : now,
+                              cardNow,
+                              cardNow == null ? page?.lastSeenChapter : null,
+                            ),
+                          ],
+                          if (tabs.length > 1)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 16),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: SegmentedButton<_EntryTab>(
+                                  showSelectedIcon: false,
+                                  style: ButtonStyle(
+                                    visualDensity: VisualDensity.compact,
+                                    shape: WidgetStatePropertyAll(
+                                      RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                  ),
+                                  segments: [
+                                    for (final tab in tabs)
+                                      ButtonSegment(
+                                        value: tab,
+                                        label: Text(tabLabel(tab)),
+                                      ),
+                                  ],
+                                  selected: {selected},
+                                  onSelectionChanged: (v) =>
+                                      ProfilePrefs.setTab(v.first.name),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        entity.displayName,
-                        style: text.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      if (aliases.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            '$_also ${aliases.join(', ')}',
-                            style: text.bodyMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      if (about != null) ...[
-                        const SizedBox(height: 16),
-                        _intro(
-                          context,
-                          person ? _whoTheyAre : _whatItIs,
-                          about,
-                          now == about ? null : now,
-                          page?.lastSeenChapter,
-                          guide.chronicle == null
-                              ? entity.earlierLines
-                              : const [],
-                        ),
-                      ],
-                      if (abilities != null) ...[
-                        const SizedBox(height: 12),
-                        ConstellationsAbilities(
-                          snapshot: abilities,
-                          newItems: page!.newAbilities,
-                          asOf: guideChapter(guide, units, abilities.through),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (timeline.any((entry) => entry.note != null))
-                  ConstellationsTimeline(
-                    title: person ? _storySoFar : _inTheStory,
-                    guide: guide,
-                    view: view,
-                    entityKey: entityKey,
-                    timeline: timeline,
-                    coverageNote: coverage == null
-                        ? null
-                        : '$_coversUpTo $coverage',
-                    currentUnit: currentUnit,
-                    onAskJump: onAskJump,
-                    onOpenEntity: onOpenEntity,
-                  ),
-                if (family.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 24),
-                      child: ConstellationsFamily(
-                        entity: entity,
-                        byKey: view.byKey,
-                        ties: family,
-                        onOpenEntity: onOpenEntity,
-                      ),
                     ),
-                  ),
-                ConstellationsTies(
-                  guide: guide,
-                  view: view,
-                  entity: entity,
-                  pairText: page?.pairText ?? const {},
-                  units: units,
-                  onAskJump: onAskJump,
-                  onOpenEntity: onOpenEntity,
+                    if (tabs.isNotEmpty) ...tabSlivers(selected),
+                  ],
                 ),
-                if (links.isNotEmpty) ...[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 20, bottom: 8),
-                      child: Text(
-                        _bookKnowledge,
-                        style: text.titleMedium?.copyWith(
-                          color: colors.tertiary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SliverList.builder(
-                    itemCount: links.length,
-                    itemBuilder: (context, index) {
-                      final link = links[index];
-                      final other =
-                          view.byKey[link.a == entityKey ? link.b : link.a];
-                      if (other == null) return const SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: CustomPaint(
-                          foregroundPainter: WatchlistDashedBorder(
-                            color: colors.tertiary,
-                          ),
-                          child: ListTile(
-                            title: Text('$_oftenWith ${other.displayName}'),
-                            textColor: colors.tertiary,
-                            iconColor: colors.tertiary,
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => onOpenEntity(other.key),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
+  static bool _hasSkills(ProfileCard? card) =>
+      card?.sections.any((s) => s.id == 'skills') ?? false;
+
   Widget _intro(
     BuildContext context,
     String title,
-    String about,
+    String? about,
+    String? role,
     String? now,
+    ProfileNow? cardNow,
     String? lastSeenChapter,
-    List<GuideLine> earlier,
   ) {
     final theme = Theme.of(context);
     final text = theme.textTheme;
@@ -297,80 +427,113 @@ class ConstellationsEntityPage extends StatelessWidget {
               style: text.labelMedium?.copyWith(color: colors.onSurfaceVariant),
             ),
             const SizedBox(height: 8),
-            ConstellationsLinkedText(
-              text: about,
-              view: view,
-              selfKey: entityKey,
-              style: text.bodyLarge,
-              onOpenEntity: onOpenEntity,
-            ),
-            if (lastSeenChapter != null) ...[
-              const SizedBox(height: 10),
-              Text('$_lastSeenIn $lastSeenChapter', style: text.bodyMedium),
-            ] else if (now != null) ...[
-              const SizedBox(height: 10),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(color: colors.primary, width: 3),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _now,
-                        style: text.labelSmall?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      ConstellationsLinkedText(
-                        text: now,
-                        view: view,
-                        selfKey: entityKey,
-                        style: text.bodyMedium,
-                        onOpenEntity: onOpenEntity,
-                      ),
-                    ],
-                  ),
+            if (about != null)
+              ConstellationsLinkedText(
+                text: about,
+                view: widget.view,
+                selfKey: widget.entityKey,
+                style: text.bodyLarge,
+                onOpenEntity: widget.onOpenEntity,
+              ),
+            if (role != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                '$_inTheStory: ${tidyLine(role)}',
+                style: text.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
                 ),
               ),
             ],
-            if (earlier.isNotEmpty)
-              ExpansionTile(
-                key: ValueKey((entityKey, _earlier)),
-                shape: const Border(),
-                collapsedShape: const Border(),
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: EdgeInsets.zero,
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                title: Text(_earlier, style: text.labelLarge),
+            if (lastSeenChapter != null) ...[
+              const SizedBox(height: 10),
+              Text('$_lastSeenIn $lastSeenChapter', style: text.bodyMedium),
+            ] else if (now != null || cardNow != null) ...[
+              if (about != null) const SizedBox(height: 12),
+              _nowBlock(context, now, cardNow),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Now, inside the summary card: the latest line, then the newest events,
+  /// on a faint primary tint behind the bar as BookOrbit's `bg-primary/10`.
+  Widget _nowBlock(BuildContext context, String? now, ProfileNow? cardNow) {
+    final theme = Theme.of(context);
+    final text = theme.textTheme;
+    final colors = theme.colorScheme;
+    final events = cardNow?.events ?? const [];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.primary.withValues(alpha: 0.1),
+        border: Border(left: BorderSide(color: colors.primary, width: 3)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text.rich(
+              TextSpan(
+                text: _now,
                 children: [
-                  for (final line in earlier)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4, bottom: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (constellationsSectionLabel(guide, line.through.s)
-                              case final chapter?) ...[
-                            Text(
-                              '$_asOf $chapter',
-                              style: text.labelMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                          Text(line.text, style: text.bodyMedium),
-                        ],
-                      ),
+                  if (cardNow != null)
+                    TextSpan(
+                      text: ' · ${_chapterOf(cardNow.s)}',
+                      style: const TextStyle(fontWeight: FontWeight.w400),
                     ),
                 ],
+              ),
+              style: text.labelSmall?.copyWith(
+                color: colors.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            if (now != null)
+              ConstellationsLinkedText(
+                text: tidyLine(now),
+                view: widget.view,
+                selfKey: widget.entityKey,
+                style: text.bodyMedium,
+                onOpenEntity: widget.onOpenEntity,
+              ),
+            for (final event in events)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8, right: 8),
+                      child: Container(
+                        width: 4,
+                        height: 4,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    Expanded(
+                      child: ConstellationsLinkedText(
+                        text: tidyLine(event.text),
+                        view: widget.view,
+                        selfKey: widget.entityKey,
+                        style: text.bodyMedium,
+                        onOpenEntity: widget.onOpenEntity,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if ((cardNow?.more ?? 0) > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _moreInTimeline(cardNow!.more),
+                  style: text.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
               ),
           ],
         ),

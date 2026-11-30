@@ -1,0 +1,306 @@
+import 'package:absorb/services/fork/chronicle_cut.dart';
+import 'package:absorb/services/fork/profile_card.dart';
+import 'package:absorb/services/fork/profile_prefs.dart';
+import 'package:absorb/services/fork/story_guide_model.dart';
+import 'package:absorb/widgets/fork/constellations_entity.dart';
+import 'package:absorb/widgets/fork/constellations_profile.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Map<String, Object?> _end(int s) => {'s': s, 'end': true};
+
+Map<String, Object?> _fact(String text, int from, {int? until}) => {
+  'from': _end(from),
+  'text': text,
+  'until': ?(until == null ? null : _end(until)),
+};
+
+Map<String, Object?> _name(String text, int s) => {
+  'text': text,
+  'at': {'s': s, 'o': 0, 'q': text},
+};
+
+StoryGuide _guide({String kind = 'character', bool ties = true}) =>
+    StoryGuide.fromJson({
+      'sections': [
+        for (var s = 0; s < 12; s++)
+          {'s': s, 'title': 'Chapter ${s + 1}', 'chars': 100, 'h': 'h$s'},
+      ],
+      'entities': [
+        {
+          'key': 'eldest',
+          'name': 'Eldest',
+          'kind': kind,
+          'names': [_name('Eldest', 1)],
+          'lines': [
+            {'through': _end(1), 'text': 'A battle-hungry ant.'},
+          ],
+          'card': {
+            'v': 1,
+            'tier': 'full',
+            'sections': [
+              {
+                'id': 'intro',
+                'label': '',
+                'type': 'text',
+                'versions': [
+                  {'through': _end(1), 'text': 'He leads the colony.'},
+                ],
+              },
+              {
+                'id': 'lately',
+                'label': 'Now',
+                'type': 'text',
+                'versions': [
+                  {'through': _end(9), 'text': 'Imprisoned in the pit.'},
+                ],
+              },
+              {
+                'id': 'looks',
+                'label': 'Appearance',
+                'type': 'facts',
+                'facts': [
+                  _fact('Tough armoured carapace', 3),
+                  _fact('Antennae that blaze', 2, until: 8),
+                ],
+              },
+              {
+                'id': 'skills',
+                'label': 'Abilities',
+                'type': 'facts',
+                'facts': [
+                  _fact('Carapace: hard armour', 2, until: 6),
+                  _fact('Carapace: diamond +25', 6),
+                  for (var i = 0; i < 7; i++) _fact('Skill $i: does $i', 4),
+                ],
+              },
+              {
+                'id': 'bonds',
+                'label': 'Bonds',
+                'type': 'facts',
+                'facts': [_fact('Tiny: pet', 3)],
+              },
+            ],
+          },
+        },
+        {
+          'key': 'tiny',
+          'name': 'Tiny',
+          'kind': 'character',
+          'names': [_name('Tiny', 2)],
+        },
+      ],
+      'ties': [
+        if (ties)
+          {
+            'key': 't1',
+            'a': 'eldest',
+            'type': 'friend_of',
+            'b': 'tiny',
+            'label': 'friend of',
+            'at': {'s': 2, 'o': 0, 'q': 'Tiny'},
+            'quotes': [
+              {'s': 2, 'o': 0, 'q': 'Tiny'},
+            ],
+          },
+      ],
+    });
+
+Future<List<String>> _show(
+  WidgetTester tester,
+  StoryGuide guide, {
+  Map<String, Object> prefs = const {},
+}) async {
+  // A fresh page, so it loads the saved state again.
+  await tester.pumpWidget(const SizedBox());
+  SharedPreferences.setMockInitialValues(prefs);
+  ProfilePrefs.reset();
+  await tester.binding.setSurfaceSize(const Size(390, 3200));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final views = cutAll((
+    guide: guide,
+    cut: (s: 11, o: null, placedQuotes: const <String>{}, matches: true),
+  ));
+  final opened = <String>[];
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: ConstellationsEntityPage(
+          guide: guide,
+          view: views.view,
+          entityKey: 'eldest',
+          cutLabel: '',
+          onAskJump: (_) {},
+          onOpenEntity: opened.add,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return opened;
+}
+
+double _top(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
+
+void main() {
+  testWidgets('Now sits inside the summary card, above the tabs', (
+    tester,
+  ) async {
+    await _show(tester, _guide());
+
+    final summary = find.ancestor(
+      of: find.text('A battle-hungry ant. He leads the colony.'),
+      matching: find.byType(Card),
+    );
+    expect(
+      find.descendant(
+        of: summary,
+        matching: find.text('Imprisoned in the pit.'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Who they are'), findsOneWidget);
+    final callout = tester.widget<DecoratedBox>(
+      find
+          .ancestor(
+            of: find.text('Imprisoned in the pit.'),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    final tint = (callout.decoration as BoxDecoration).color;
+    expect(tint, isNotNull);
+    expect(tint!.a, closeTo(0.1, 0.01));
+    expect(find.text('Traits'), findsOneWidget);
+    expect(
+      _top(tester, find.text('Imprisoned in the pit.')),
+      lessThan(_top(tester, find.text('Traits'))),
+    );
+    expect(
+      _top(tester, find.text('Appearance')),
+      lessThan(_top(tester, find.text('Abilities'))),
+    );
+  });
+
+  testWidgets('an ability opens to its detail with no old versions', (
+    tester,
+  ) async {
+    await _show(tester, _guide());
+
+    expect(find.text('NEW'), findsNothing);
+    expect(find.text('diamond +25'), findsNothing);
+    await tester.tap(find.textContaining('Carapace', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Diamond +25'), findsOneWidget);
+    expect(find.textContaining('hard armour'), findsNothing);
+    expect(find.text('8 abilities'), findsOneWidget);
+  });
+
+  testWidgets('long sections show six until Show all', (tester) async {
+    await _show(tester, _guide());
+
+    expect(find.text('Skill 6', findRichText: true), findsNothing);
+    await tester.tap(find.text('Show all 8'));
+    await tester.pumpAndSettle();
+    expect(find.text('Skill 6', findRichText: true), findsOneWidget);
+    expect(find.text('Show fewer'), findsOneWidget);
+  });
+
+  testWidgets('facts no longer true are left out', (tester) async {
+    await _show(tester, _guide());
+
+    expect(find.textContaining('No longer true'), findsNothing);
+    expect(find.text('Antennae that blaze'), findsNothing);
+  });
+
+  testWidgets('a section folds from its header and stays folded', (
+    tester,
+  ) async {
+    await _show(tester, _guide());
+
+    expect(find.text('Tough armoured carapace'), findsOneWidget);
+    await tester.tap(find.text('Appearance'));
+
+    await tester.pumpAndSettle();
+    expect(find.text('Tough armoured carapace'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 10));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('fork_guide_folded_sections'), ['looks']);
+
+    await _show(
+      tester,
+      _guide(),
+      prefs: {
+        'fork_guide_folded_sections': ['looks'],
+      },
+    );
+    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('Tough armoured carapace'), findsNothing);
+  });
+
+  testWidgets('a bond names its entry and opens it', (tester) async {
+    final opened = await _show(tester, _guide());
+
+    await tester.tap(find.text('Tiny: pet', findRichText: true));
+    expect(opened, ['tiny']);
+  });
+
+  testWidgets('the last tab picked opens next time', (tester) async {
+    await _show(tester, _guide(), prefs: {'fork_guide_entry_tab': 'ties'});
+
+    expect(find.text('Appearance'), findsNothing);
+    expect(find.text('Ties'), findsWidgets);
+  });
+
+  testWidgets('a place calls its first tab Details', (tester) async {
+    await _show(tester, _guide(kind: 'place'));
+
+    expect(find.text('Details'), findsOneWidget);
+    expect(find.text('Traits'), findsNothing);
+  });
+
+  testWidgets('with nothing to switch to there is no tab bar', (tester) async {
+    await _show(tester, _guide(ties: false));
+
+    expect(find.byType(SegmentedButton<Object>), findsNothing);
+    expect(find.text('Traits'), findsNothing);
+    expect(find.text('Appearance'), findsOneWidget);
+  });
+
+  testWidgets('an open ability stays open when a newer one lands on top', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    ProfilePrefs.reset();
+    Widget page(List<ProfileFact> facts) => MaterialApp(
+      home: Scaffold(
+        body: ConstellationsProfile(
+          sections: [
+            ProfileSection(
+              id: 'skills',
+              label: 'Abilities',
+              style: ProfileStyle.status,
+              facts: facts,
+            ),
+          ],
+          texts: const [],
+          chapterOf: (s) => 'Ch $s',
+          onOpenEntity: (_) {},
+        ),
+      ),
+    );
+    const grip = ProfileFact(name: 'Grip', detail: 'holds fast', s: 2);
+    const spray = ProfileFact(name: 'Spray', detail: 'burns', s: 5);
+
+    await tester.pumpWidget(page(const [grip]));
+    await tester.tap(find.textContaining('Grip', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Holds fast'), findsOneWidget);
+
+    await tester.pumpWidget(page(const [spray, grip]));
+    await tester.pumpAndSettle();
+    expect(find.text('Holds fast'), findsOneWidget);
+    expect(find.text('Burns'), findsNothing);
+  });
+}

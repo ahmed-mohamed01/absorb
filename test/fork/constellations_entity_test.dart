@@ -10,6 +10,8 @@ import 'package:absorb/widgets/fork/constellations_family.dart';
 import 'package:absorb/widgets/fork/constellations_ties.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:absorb/services/fork/profile_prefs.dart';
 
 const _firstProfile = 'The daughter of Lord Leverance.';
 const _secondProfile =
@@ -48,7 +50,11 @@ Future<void> _show(
   GuideRank? rank,
   void Function(GuideAnchor at)? onAskJump,
   void Function(String)? onOpenEntity,
+  String? tab,
 }) async {
+  SharedPreferences.setMockInitialValues({});
+  ProfilePrefs.reset();
+  ProfilePrefs.tab.value = tab;
   await tester.binding.setSurfaceSize(const Size(390, 3200));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final views = cutAll((
@@ -111,17 +117,34 @@ void main() {
       expect(find.textContaining('Also '), findsNothing);
     });
 
-    testWidgets('Earlier folds the older identity lines with their As of '
-        'labels', (tester) async {
+    testWidgets('older identity lines are not listed', (tester) async {
       await _show(tester, guide, 'violetta', 5);
 
       expect(find.text(_secondProfile), findsOneWidget);
       expect(find.text(_firstProfile), findsNothing);
-      await tester.tap(find.text('Earlier'));
-      await tester.pumpAndSettle();
+      expect(find.text('Earlier'), findsNothing);
+    });
 
-      expect(find.text(_firstProfile), findsOneWidget);
-      expect(find.text('As of Chapter 1'), findsWidgets);
+    testWidgets('a plus profile keeps Now in the summary card and its '
+        'labelled sections in Traits below', (tester) async {
+      final json = _fixture('story_guide_payload');
+      final violetta =
+          (json['entities'] as List).firstWhere((e) => e['key'] == 'violetta')
+              as Map;
+      ((violetta['profiles'] as List).last as Map)['text'] =
+          'The daughter of Lord Leverance. Now: Hiding the egg in the tower. '
+          'Appearance: A silver mask.';
+      await _show(tester, StoryGuide.fromJson(json), 'violetta', 5);
+
+      expect(find.text('The daughter of Lord Leverance.'), findsOneWidget);
+      expect(find.text('Now'), findsOneWidget);
+      expect(find.text('Hiding the egg in the tower.'), findsOneWidget);
+      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.text('A silver mask.'), findsOneWidget);
+      expect(
+        _top(tester, find.text('Now')),
+        lessThan(_top(tester, find.text('Appearance'))),
+      );
     });
 
     testWidgets('the intro follows the cut and the other names show', (
@@ -157,6 +180,19 @@ void main() {
 
       await _show(tester, guide, 'lord-leverance', 4);
       expect(tester.getCenter(parent).dy, lessThan(tester.getCenter(child).dy));
+    });
+
+    testWidgets('Family says what each relative is to this person', (
+      tester,
+    ) async {
+      await _show(tester, guide, 'violetta', 4);
+      expect(_familyName('parent'), findsOneWidget);
+
+      await _show(tester, guide, 'lord-leverance', 4);
+      expect(_familyName('child'), findsOneWidget);
+
+      await _show(tester, edge, 'anna', 2, o: 63);
+      expect(_familyName('sibling'), findsOneWidget);
     });
 
     testWidgets('a tie disappears when its other end is still hidden', (
@@ -303,17 +339,16 @@ void main() {
       expect(find.text('Still travelling.', findRichText: true), findsNothing);
     });
 
-    testWidgets('character page shows Who they are, Now, Abilities and stats, '
-        'Story so far, Ties in that order', (tester) async {
+    testWidgets('character page shows Who they are and Now, then Traits, '
+        'Timeline and Ties tabs', (tester) async {
       await _show(tester, bob, 'viv', 21, o: 5000, rank: GuideRank.main);
 
       expect(find.text('Character · Main'), findsOneWidget);
       final order = [
         'Who they are',
         'Now',
-        'Abilities and stats',
-        'Story so far',
-        'Ties',
+        'Timeline',
+        'Abilities',
       ].map(find.text).toList();
       for (final f in order) {
         expect(f, findsOneWidget);
@@ -321,8 +356,13 @@ void main() {
       for (var i = 1; i < order.length; i++) {
         expect(_top(tester, order[i - 1]), lessThan(_top(tester, order[i])));
       }
-      expect(find.text('as of Ch 9-10'), findsOneWidget);
-      expect(find.text('new'), findsWidgets);
+      expect(find.text('new'), findsNothing);
+      expect(find.text('Story so far'), findsNothing);
+
+      await tester.tap(find.text('Timeline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Abilities'), findsNothing);
+      expect(find.text('Story so far'), findsOneWidget);
       expect(find.text('You are here'), findsOneWidget);
       expect(find.text('Ch 14'), findsOneWidget);
       expect(
@@ -333,6 +373,12 @@ void main() {
         _top(tester, find.text('Ch 13')),
         lessThan(_top(tester, find.text('You are here'))),
       );
+
+      await tester.tap(find.text('Ties').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Story so far'), findsNothing);
+      expect(find.text('Employs Viv'), findsOneWidget);
+      expect(ProfilePrefs.tab.value, 'ties');
     });
 
     testWidgets('with a chronicle there is no Earlier fold', (tester) async {
@@ -344,7 +390,7 @@ void main() {
 
     testWidgets('You are here names the reader\'s own unit, never its unread '
         'end section', (tester) async {
-      await _show(tester, bob, 'viv', 15, o: 100);
+      await _show(tester, bob, 'viv', 15, o: 100, tab: 'timeline');
 
       expect(find.text('You are here'), findsOneWidget);
       expect(find.text('Ch 10'), findsNothing);
@@ -370,7 +416,7 @@ void main() {
           }
         },
       );
-      await _show(tester, g, 'viv', 15, o: 100);
+      await _show(tester, g, 'viv', 15, o: 100, tab: 'timeline');
 
       expect(find.text('You are here'), findsOneWidget);
       expect(find.text('Ch 9'), findsOneWidget);
@@ -388,27 +434,26 @@ void main() {
           }
         },
       );
-      await _show(tester, g, 'viv', 21, o: 5000);
+      await _show(tester, g, 'viv', 21, o: 5000, tab: 'timeline');
 
       expect(find.text('Ch 8'), findsOneWidget);
       expect(find.text('Ch 9-10'), findsOneWidget);
     });
 
-    testWidgets('abilities rows follow the group order', (tester) async {
+    testWidgets('abilities rows follow the group order, plain, no Level', (
+      tester,
+    ) async {
       await _show(tester, bob, 'viv', 21, o: 5000);
 
-      final rows = ['Path', 'Spells', 'Skills', 'Traits', 'Gear'];
-      for (var i = 1; i < rows.length; i++) {
-        expect(
-          _top(tester, find.text(rows[i - 1])),
-          lessThan(_top(tester, find.text(rows[i]))),
-        );
-      }
+      expect(find.text('new'), findsNothing);
+      expect(find.text('Level'), findsNothing);
+      expect(find.text('Abilities and stats'), findsNothing);
+      expect(find.text('Abilities'), findsOneWidget);
     });
 
     testWidgets('place page shows What it is and In the story without '
         'abilities', (tester) async {
-      await _show(tester, bob, 'fort-stone', 21, o: 5000);
+      await _show(tester, bob, 'fort-stone', 21, o: 5000, tab: 'timeline');
 
       expect(find.text('Place'), findsOneWidget);
       expect(find.text('What it is'), findsOneWidget);
@@ -421,7 +466,7 @@ void main() {
     });
 
     testWidgets('null note row reads No significant changes', (tester) async {
-      await _show(tester, bob, 'viv', 21, o: 5000);
+      await _show(tester, bob, 'viv', 21, o: 5000, tab: 'timeline');
 
       expect(find.text('No significant changes'), findsNWidgets(2));
     });
@@ -438,7 +483,7 @@ void main() {
     testWidgets('a timeline with one note keeps its no-change rows', (
       tester,
     ) async {
-      await _show(tester, bob, 'viv', 6);
+      await _show(tester, bob, 'viv', 6, tab: 'timeline');
 
       expect(find.text('Story so far'), findsOneWidget);
       expect(find.text('No significant changes'), findsOneWidget);
@@ -448,7 +493,7 @@ void main() {
     testWidgets('a No significant changes row has no jump arrow', (
       tester,
     ) async {
-      await _show(tester, bob, 'viv', 21, o: 5000);
+      await _show(tester, bob, 'viv', 21, o: 5000, tab: 'timeline');
 
       final rows = find.text('No significant changes');
       expect(rows, findsNWidgets(2));
@@ -468,7 +513,7 @@ void main() {
     testWidgets('tie rows say what the other one is to the page entity', (
       tester,
     ) async {
-      await _show(tester, bob, 'viv', 21, o: 5000);
+      await _show(tester, bob, 'viv', 21, o: 5000, tab: 'ties');
 
       expect(find.text('Owned by Viv'), findsOneWidget);
       expect(find.text('Employs Viv'), findsOneWidget);
@@ -479,7 +524,15 @@ void main() {
 
     testWidgets('a timeline row asks to jump to its entry', (tester) async {
       final asked = <GuideAnchor>[];
-      await _show(tester, bob, 'viv', 21, o: 5000, onAskJump: asked.add);
+      await _show(
+        tester,
+        bob,
+        'viv',
+        21,
+        o: 5000,
+        onAskJump: asked.add,
+        tab: 'timeline',
+      );
 
       await tester.tap(find.byTooltip('Go to Ch 3'));
       final at = asked.single as GuideQuote;
@@ -490,7 +543,15 @@ void main() {
       tester,
     ) async {
       final asked = <GuideAnchor>[];
-      await _show(tester, bob, 'viv', 21, o: 5000, onAskJump: asked.add);
+      await _show(
+        tester,
+        bob,
+        'viv',
+        21,
+        o: 5000,
+        onAskJump: asked.add,
+        tab: 'ties',
+      );
       const pair = 'The golem pledged itself to her in Chapter 3.';
 
       expect(find.text(pair), findsNothing);
@@ -512,7 +573,15 @@ void main() {
 
     testWidgets('tapping a linked name opens that entity page', (tester) async {
       final opened = <String>[];
-      await _show(tester, bob, 'viv', 21, o: 5000, onOpenEntity: opened.add);
+      await _show(
+        tester,
+        bob,
+        'viv',
+        21,
+        o: 5000,
+        onOpenEntity: opened.add,
+        tab: 'timeline',
+      );
 
       await tester.tapOnText(find.textRange.ofSubstring('Cernit').first);
       expect(opened, ['cernit']);
@@ -526,7 +595,7 @@ void main() {
     testWidgets('past coverage says where Book Knowledge stops', (
       tester,
     ) async {
-      await _show(tester, bob, 'viv', 30, o: 100);
+      await _show(tester, bob, 'viv', 30, o: 100, tab: 'timeline');
 
       expect(find.text('Book Knowledge covers up to Ch 14'), findsOneWidget);
       expect(find.text('Now'), findsOneWidget);

@@ -13,7 +13,6 @@ class ChronicleView {
     required this.about,
     required this.now,
     required this.abilities,
-    required this.newAbilities,
     required this.timeline,
     required this.pairText,
     this.coverageLabel,
@@ -30,9 +29,6 @@ class ChronicleView {
 
   /// The newest visible snapshot, holding only items stated by the cut.
   final AbilitiesSnapshot? abilities;
-
-  /// Names of [abilities] items first stated in that snapshot's unit.
-  final Set<String> newAbilities;
 
   /// Reading order.
   final List<ChronicleEntry> timeline;
@@ -179,13 +175,6 @@ ChronicleView _view(
         ? lastSeenChapter(g, sources, visible, readerChapter)
         : null,
     abilities: abilities,
-    newAbilities: abilities == null
-        ? const {}
-        : _newAbilities(
-            abilities,
-            units,
-            snapshots.length > 1 ? snapshots[snapshots.length - 2] : null,
-          ),
     timeline: timeline,
     pairText: pairText,
   );
@@ -267,31 +256,6 @@ List<ChronicleEntry> _mergeRows(List<ChronicleEntry> visible) {
 /// section.
 String chronicleRowKey(ChronicleEntry entry) =>
     entry.chapter == null ? 's${entry.through.s}' : 'c${entry.chapter}';
-
-Set<String> _newAbilities(
-  AbilitiesSnapshot snapshot,
-  List<ChronicleEntry> units,
-  AbilitiesSnapshot? previous,
-) {
-  final end = units.indexWhere(
-    (u) => u.through.compareTo(snapshot.through) >= 0,
-  );
-  if (end >= 0) {
-    final start = end == 0 ? null : units[end - 1].through;
-    final unitEnd = units[end].through;
-    return {
-      for (final item in snapshot.items)
-        if ((start == null || item.since.compareTo(start) > 0) &&
-            item.since.compareTo(unitEnd) <= 0)
-          item.name,
-    };
-  }
-  if (previous == null) return const {};
-  return {
-    for (final item in snapshot.items)
-      if (item.since.s > previous.through.s) item.name,
-  };
-}
 
 Map<String, Map<String, String>> _pairText(
   GuideChronicle? chronicle,

@@ -7,24 +7,33 @@ import 'package:intl/intl.dart';
 import '../../services/fork/chronicle_cut.dart';
 import '../../services/fork/guide_chapters.dart';
 import '../../services/fork/guide_rank.dart';
+import '../../services/fork/page_names.dart';
 import '../../services/fork/story_guide_cut.dart';
 import '../../services/fork/story_guide_model.dart';
+import '../../services/fork/tie_web.dart';
 import '../../services/fork/theme/corners.dart';
 import '../stackable_sheet.dart';
 import 'constellations_entity.dart';
 import 'constellations_list.dart';
-import 'constellations_sky.dart';
 import 'constellations_story.dart';
+import 'constellations_tie_web.dart';
 
 const kConstellationsTitle = 'Constellations';
 const IconData kConstellationsIcon = Icons.hub_outlined;
 const _kSearchHint = 'Search names';
 const _kInThisChapter = 'In this chapter';
-const _kSky = 'Sky';
+const _kOnThisPage = 'On this page';
+const _kSoFar = 'THE STORY SO FAR';
+const _kTies = 'Ties';
 const _kPeople = 'People';
 const _kPlaces = 'Places';
 const _kTerms = 'Terms';
 const _kStory = 'Story';
+
+// Story opens first: where the reader is matters most on opening.
+const _kStoryTab = 0;
+const _kTiesTab = 4;
+int _tabOf(GuideTab tab) => tab.index + 1;
 
 String constellationsOfflineLabel(DateTime savedAt) =>
     'Offline. Showing the guide saved on ${DateFormat.yMMMd().format(savedAt)}.';
@@ -60,12 +69,6 @@ typedef ConstellationsEntityArgs = ({
   ScrollController? controller,
 });
 
-typedef ConstellationsSkyArgs = ({
-  StoryGuide guide,
-  ReaderCut cut,
-  void Function(String entityKey) onOpenEntity,
-});
-
 Widget _entityPage(ConstellationsEntityArgs a) => ConstellationsEntityPage(
   guide: a.guide,
   view: a.view,
@@ -79,9 +82,6 @@ Widget _entityPage(ConstellationsEntityArgs a) => ConstellationsEntityPage(
   onOpenEntity: a.onOpenEntity,
   controller: a.controller,
 );
-
-Widget _skyPage(ConstellationsSkyArgs a) =>
-    ConstellationsSky(guide: a.guide, cut: a.cut, onOpenEntity: a.onOpenEntity);
 
 /// Asks before a jump from [context] (the sheet's, so the dialog sits over
 /// it) and returns true once the reader is going; the sheet then closes.
@@ -99,19 +99,22 @@ Future<void> showConstellationsSheet(
   double? progress,
   DateTime? offlineSavedAt,
   ThemeData? theme,
+  ValueListenable<ReaderPage?>? page,
 }) {
   final sheetTheme = theme ?? Theme.of(context);
   // The shared handle strip paints in the theme the sheet route captured from
   // [context], the app's, not the reader's; the frame draws its own instead.
   return showStackableSheet<void>(
     context: context,
-    initialChildSize: 0.6,
-    maxChildSize: 0.9,
+    // The reader Settings sheet's sizes, so the reader's sheets feel alike.
+    initialChildSize: 0.85,
+    maxChildSize: 0.95,
     builder: (ctx, scrollController) => Theme(
       data: sheetTheme,
       child: _ConstellationsFrame(
         child: ConstellationsSheet(
           state: state,
+          page: page,
           progress: progress,
           offlineSavedAt: offlineSavedAt,
           scrollController: scrollController,
@@ -181,18 +184,18 @@ const _kMinContentHeight = 320.0;
 @visibleForTesting
 const kConstellationsFrameKey = ValueKey('constellations-frame');
 
-/// The sheet's body with its own navigator, so the character page and the
-/// Sky open inside the sheet.
+/// The sheet's body with its own navigator, so the character page opens
+/// inside the sheet.
 class ConstellationsSheet extends StatefulWidget {
   const ConstellationsSheet({
     super.key,
     required this.state,
     required this.onAskJump,
+    this.page,
     this.progress,
     this.offlineSavedAt,
     this.scrollController,
     this.entityPageBuilder = _entityPage,
-    this.skyBuilder = _skyPage,
   });
 
   /// The guide and its cut; a new guide arrives with its own cut.
@@ -200,11 +203,14 @@ class ConstellationsSheet extends StatefulWidget {
 
   /// Every jump from the sheet, quote or section end.
   final void Function(BuildContext context, GuideAnchor at) onAskJump;
+
+  /// The text on the reader's page, when the reader could read it; names on
+  /// it show above the tabs.
+  final ValueListenable<ReaderPage?>? page;
   final double? progress;
   final DateTime? offlineSavedAt;
   final ScrollController? scrollController;
   final Widget Function(ConstellationsEntityArgs) entityPageBuilder;
-  final Widget Function(ConstellationsSkyArgs) skyBuilder;
 
   @override
   State<ConstellationsSheet> createState() => _ConstellationsSheetState();
@@ -243,13 +249,17 @@ class _ConstellationsHome extends StatefulWidget {
 class _ConstellationsHomeState extends State<_ConstellationsHome>
     with SingleTickerProviderStateMixin {
   final _search = TextEditingController();
-  late final _tabs = TabController(length: 4, vsync: this);
+  late final _tabs = TabController(length: 5, vsync: this);
 
   // How many pages are open above this one in the sheet's navigator. The
   // sheet's scroll controller goes to the top page's list only: one
   // controller on several scroll views at once breaks the sheet's drag.
   final _top = ValueNotifier<int>(0);
   final _recuts = ValueNotifier<int>(0);
+
+  /// A name chip tapped while on Ties: the map picks it instead of opening
+  /// its page. The time makes a second tap on the same name count.
+  final _tiesFocus = ValueNotifier<TiesFocus?>(null);
   late final _pageUpdates = Listenable.merge([_top, _recuts]);
   int _tab = 0;
   late StoryGuide _guide;
@@ -261,6 +271,8 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
   late List<(GuideRank, List<GuideEntityView>)> _ranked;
   late Map<String, GuideRank> _rankOf;
   late Set<String> _newKeys;
+  PageNames? _pageNames;
+  List<GuideEntityView> _tieCentres = const [];
   late String _cutLabel;
   String _query = '';
   Map<GuideTab, List<GuideEntityView>> _rows = const {};
@@ -272,6 +284,7 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
   void initState() {
     super.initState();
     _sheet.state.addListener(_cutChanged);
+    _sheet.page?.addListener(_pageChanged);
     _search.addListener(_queryChanged);
     _tabs.addListener(_tabChanged);
     _top.addListener(_topChanged);
@@ -281,7 +294,9 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
   @override
   void dispose() {
     _sheet.state.removeListener(_cutChanged);
+    _sheet.page?.removeListener(_pageChanged);
     _search.dispose();
+    _tiesFocus.dispose();
     _tabs.dispose();
     _top.dispose();
     _recuts.dispose();
@@ -300,16 +315,12 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
 
   /// Pushes a page into the sheet; [page] gets the sheet's controller while
   /// it is the top page.
-  Future<void> _push(
-    Widget Function(ScrollController? controller) page, {
-    bool back = true,
-  }) async {
+  Future<void> _push(Widget Function(ScrollController? controller) page) async {
     final depth = _top.value + 1;
     _top.value = depth;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _SheetPage(
-          back: back,
           child: ListenableBuilder(
             listenable: _pageUpdates,
             builder: (_, _) =>
@@ -322,6 +333,23 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
   }
 
   void _cutChanged() => setState(_recut);
+
+  void _pageChanged() => setState(_readPage);
+
+  /// Names on the reader's page, only while the page is in the cut's
+  /// chapter: a page from before a jump would name the wrong people.
+  void _readPage() {
+    final page = _sheet.page?.value;
+    _pageNames = page == null || page.s != _cut.s
+        ? null
+        : pageNames(_view, page: page.page, before: page.before);
+    _tieCentres = tieCentres(
+      _view,
+      onPage: _pageNames?.onPage ?? const [],
+      chapter: _view.inThisSection,
+      ranked: [for (final (_, rows) in _ranked) ...rows],
+    );
+  }
 
   void _recut() {
     final (:guide, :cut) = _sheet.state.value;
@@ -343,6 +371,7 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
     };
     _newKeys = {for (final e in _view.newInThisSection) e.key};
     _cutLabel = constellationsCutLabel(guide, cut, _sheet.progress);
+    _readPage();
     _filter();
     _recuts.value++;
   }
@@ -354,6 +383,11 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
       _query = query;
       _filter();
     });
+    // Names are found in the lists, not in the Story.
+    if (query.isNotEmpty &&
+        (_tabs.index == _kStoryTab || _tabs.index == _kTiesTab)) {
+      _tabs.animateTo(_tabOf(GuideTab.people));
+    }
   }
 
   void _filter() {
@@ -403,17 +437,98 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
 
   void _askJump(GuideAnchor at) => _sheet.onAskJump(context, at);
 
-  /// The Sky is a pan and zoom canvas: it takes no scroll controller, so its
-  /// drags stay its own and the sheet moves from the handle.
-  void _openSky() {
-    _push(
-      (_) => _sheet.skyBuilder((
-        guide: _guide,
-        cut: _cut,
-        onOpenEntity: _openEntity,
-      )),
-      back: false,
+  /// The guide's newest line on the whole story behind the cut.
+  Widget _soFarBox(ColorScheme cs, TextTheme tt, String text) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        border: Border.all(color: cs.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _kSoFar,
+            style: tt.labelSmall?.copyWith(
+              color: cs.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            text,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: tt.bodyMedium?.copyWith(height: 1.45),
+          ),
+        ],
+      ),
     );
+  }
+
+  /// Who the reader can see now, always under "In this chapter": the
+  /// page's names first, filled and marked "On this page", then the
+  /// chapter's earlier ones; the whole chapter when the page is unknown.
+  List<Widget> _nameRows(ColorScheme cs, TextTheme tt) {
+    final names = _pageNames;
+    final onPage = names?.onPage ?? const <GuideEntityView>[];
+    final entries = names == null
+        ? _view.inThisSection
+        : [...onPage, ...names.earlier];
+    if (entries.isEmpty) return const [];
+    final muted = tt.labelMedium?.copyWith(color: cs.onSurfaceVariant);
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Row(
+          children: [
+            Expanded(child: Text(_kInThisChapter, style: muted)),
+            if (onPage.isNotEmpty) ...[
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: cs.secondaryContainer,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                _kOnThisPage,
+                style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ],
+        ),
+      ),
+      SizedBox(
+        height: 40,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: entries.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (_, i) {
+            final entry = entries[i];
+            final filled = i < onPage.length;
+            return ActionChip(
+              label: Text(entry.label),
+              visualDensity: VisualDensity.compact,
+              backgroundColor: filled ? cs.secondaryContainer : null,
+              side: filled ? BorderSide.none : null,
+              onPressed: () => _tab == _kTiesTab
+                  ? _tiesFocus.value = (key: entry.key, at: DateTime.now())
+                  : _openEntity(entry.key),
+            );
+          },
+        ),
+      ),
+    ];
   }
 
   @override
@@ -481,77 +596,61 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
                           ),
                   ),
                 ),
-                IconButton(
-                  tooltip: _kSky,
-                  onPressed: _openSky,
-                  icon: const Icon(Icons.scatter_plot_outlined),
-                ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: TextField(
-              controller: _search,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: _kSearchHint,
-                prefixIcon: const Icon(Icons.search_rounded),
-                isDense: true,
-                filled: true,
-                fillColor: cs.surfaceContainerHighest,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-          ),
-          if (_view.inThisSection.isNotEmpty) ...[
+          // The map needs the room on Ties, and search lists rows elsewhere.
+          if (_tab != _kTiesTab)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  _kInThisChapter,
-                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: TextField(
+                controller: _search,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: _kSearchHint,
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  isDense: true,
+                  filled: true,
+                  fillColor: cs.surfaceContainerHighest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
               ),
             ),
-            SizedBox(
-              height: 40,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: _view.inThisSection.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) {
-                  final entry = _view.inThisSection[i];
-                  return ActionChip(
-                    label: Text(entry.displayName),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _openEntity(entry.key),
-                  );
-                },
-              ),
-            ),
-          ],
+          if (_view.soFar case final soFar?) _soFarBox(cs, tt, soFar),
+          ..._nameRows(cs, tt),
           TabBar(
             controller: _tabs,
+            // Five tabs fit a phone only with less room around each.
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
             labelColor: cs.primary,
             unselectedLabelColor: cs.onSurfaceVariant,
             indicatorColor: cs.primary,
             tabs: [
+              const Tab(text: _kStory),
               Tab(text: count(_kPeople, GuideTab.people)),
               Tab(text: count(_kPlaces, GuideTab.places)),
               Tab(text: count(_kTerms, GuideTab.terms)),
-              const Tab(text: _kStory),
+              const Tab(text: _kTies),
             ],
           ),
           Expanded(
             child: TabBarView(
               controller: _tabs,
+              // The Ties map pans with a drag; a swipe there must not turn
+              // the tab. The tab bar still moves between tabs.
+              physics: _tab == _kTiesTab
+                  ? const NeverScrollableScrollPhysics()
+                  : null,
               children: [
+                ConstellationsStory(
+                  guide: _guide,
+                  view: _view,
+                  cut: _cut,
+                  controller: _controllerFor(_kStoryTab),
+                ),
                 for (final tab in GuideTab.values)
                   ConstellationsList(
                     entries: _rows[tab] ?? const [],
@@ -561,13 +660,18 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
                     newKeys: _newKeys,
                     searching: _query.isNotEmpty,
                     onOpen: _openEntity,
-                    controller: _controllerFor(tab.index),
+                    controller: _controllerFor(_tabOf(tab)),
                   ),
-                ConstellationsStory(
+                ConstellationsTiesTab(
+                  focus: _tiesFocus,
                   guide: _guide,
                   view: _view,
-                  cut: _cut,
-                  controller: _controllerFor(GuideTab.values.length),
+                  centres: _tieCentres,
+                  chronicle: _chronicle,
+                  units: _units,
+                  onAskJump: _askJump,
+                  onOpenEntity: _openEntity,
+                  controller: _controllerFor(_kTiesTab),
                 ),
               ],
             ),
@@ -578,17 +682,15 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
   }
 }
 
-/// A page pushed inside the sheet. The Sky brings its own back button.
+/// A page pushed inside the sheet, under a back button.
 class _SheetPage extends StatelessWidget {
-  const _SheetPage({required this.child, this.back = true});
+  const _SheetPage({required this.child});
 
   final Widget child;
-  final bool back;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    if (!back) return Material(color: cs.surface, child: child);
     return Material(
       color: cs.surface,
       child: Column(
