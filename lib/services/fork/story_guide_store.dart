@@ -222,19 +222,19 @@ _CachedGuide? _decodeCache((Uint8List, Uint8List?) input) {
 
 /// The first guide [guides] yields (null when it ends without one), with the
 /// subscription kept open so a newer guide from the refresh reaches
-/// [onUpdate]. Taking `.first` instead would cancel the watch before its
+/// [onUpdate], and so does null when the server says the guide is gone. Taking `.first` instead would cancel the watch before its
 /// refresh runs. Cancel [subscription] when done.
 ({Future<StoryGuide?> first, StreamSubscription<StoryGuide?> subscription})
 followGuides(
   Stream<StoryGuide?> guides,
-  void Function(StoryGuide guide) onUpdate,
+  void Function(StoryGuide? guide) onUpdate,
 ) {
   final first = Completer<StoryGuide?>();
   final subscription = guides.listen(
     (guide) {
       if (!first.isCompleted) {
         first.complete(guide);
-      } else if (guide != null) {
+      } else {
         onUpdate(guide);
       }
     },

@@ -134,9 +134,11 @@ class _FakeBridge implements StoryCutBridge {
   ReaderCut? next;
   ReaderPage? text;
   int calls = 0;
+  int pageCalls = 0;
 
   @override
   Future<ReaderPage?> page() async {
+    pageCalls++;
     if (text == null) throw StateError('no page');
     return text;
   }
@@ -448,7 +450,7 @@ void main() {
   });
 
   group('story first', () {
-    testWidgets('opens on Story with the reader\'s place on top', (
+    testWidgets('opens on Story with the newest summary above the reader', (
       tester,
     ) async {
       await _pump(tester, _state(guide, 4, 20), people: false);
@@ -457,8 +459,12 @@ void main() {
       final summary = find.text(guide.summaries[0].text);
       expect(summary, findsOneWidget);
       expect(
-        tester.getTopLeft(here).dy,
-        lessThan(tester.getTopLeft(summary).dy),
+        tester.getTopLeft(summary).dy,
+        lessThan(tester.getTopLeft(here).dy),
+      );
+      expect(
+        find.textContaining('Scroll up for older chapters'),
+        findsOneWidget,
       );
     });
 
@@ -534,6 +540,43 @@ void main() {
       await _pump(tester, _state(guide, 4, 20), people: false);
       expect(find.text('THE STORY SO FAR'), findsNothing);
     });
+  });
+
+  testWidgets('landscape with large text leaves the tabs room', (tester) async {
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final page = ValueNotifier<ReaderPage?>((
+      s: 4,
+      before: '',
+      page: 'Violetta smiled.',
+    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800, 360),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: Scaffold(
+            body: ConstellationsSheet(
+              state: _state(guide, 4, 100),
+              page: page,
+              progress: 0.41,
+              offlineSavedAt: DateTime(2026, 11, 1),
+              onAskJump: (_, _) {},
+              entityPageBuilder: _entityFake,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(find.byType(TabBarView)).height,
+      greaterThanOrEqualTo(120),
+    );
   });
 
   group('ties', () {
@@ -687,9 +730,48 @@ void main() {
       expect(tester.getBottomLeft(about).dy, lessThan(640));
     });
 
-    testWidgets('Clear zooms back out to the whole map', (
+    testWidgets('the map stays on its place when a shorter card is picked', (
       tester,
     ) async {
+      final page = ValueNotifier<ReaderPage?>((
+        s: 4,
+        before: '',
+        page: 'Violetta smiled.',
+      ));
+      await _pump(tester, _state(guide, 4, 100), people: false, page: page);
+      tester.view.physicalSize = const Size(420, 640);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ties'));
+      await tester.pumpAndSettle();
+      final content = find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Column),
+          )
+          .first;
+      // How far the map sits below the top of what it scrolls with.
+      double gap() =>
+          tester.getTopLeft(find.byType(InteractiveViewer)).dy -
+          tester.getTopLeft(content).dy;
+      final rest = gap();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ActionChip),
+          matching: find.text('Violetta'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.text('Through a tie'), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(gap(), closeTo(rest, 0.5));
+
+      // Clear leaves a short card, so the page can't stay scrolled as far.
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(gap(), closeTo(rest, 0.5));
+    });
+
+    testWidgets('Clear zooms back out to the whole map', (tester) async {
       final page = ValueNotifier<ReaderPage?>((
         s: 4,
         before: '',
@@ -789,63 +871,108 @@ void main() {
       ],
     });
 
-    testWidgets('names the last folded section', (tester) async {
+    testWidgets('every summary scrolls, with no fold', (tester) async {
       await _pump(tester, _state(chapters(titled: true), 5, null));
       await tester.tap(find.text('Story'));
       await tester.pumpAndSettle();
-      expect(find.text('Show Part 1 and earlier'), findsOneWidget);
-      expect(find.text('Summary 1'), findsNothing);
-      expect(find.text('Summary 2'), findsOneWidget);
+      expect(find.textContaining('earlier'), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Summary 0'),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(ConstellationsStory),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.text('Summary 0'), findsOneWidget);
     });
 
-    testWidgets(
-      'unfolding 300 summaries builds rows lazily through the last row',
-      (tester) async {
-        final book = StoryGuide.fromJson({
-          'summaries': [
-            for (var s = 0; s < 300; s++)
-              {
-                'through': {'s': s, 'end': true},
-                'text': 'Summary $s',
-              },
-          ],
-        });
-        final cut = _cut(300, null);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: ConstellationsStory(
-                guide: book,
-                view: cutGuide(book, cut),
-                cut: cut,
-              ),
+    testWidgets('300 summaries build lazily through the oldest', (
+      tester,
+    ) async {
+      final book = StoryGuide.fromJson({
+        'summaries': [
+          for (var s = 0; s < 300; s++)
+            {
+              'through': {'s': s, 'end': true},
+              'text': 'Summary $s',
+            },
+        ],
+      });
+      final cut = _cut(300, null);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ConstellationsStory(
+              guide: book,
+              view: cutGuide(book, cut),
+              cut: cut,
             ),
           ),
-        );
-        await tester.tap(find.text('Show 297 earlier'));
-        await tester.pumpAndSettle();
+        ),
+      );
+      final timeline = find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_TimelineEntry',
+      );
+      expect(timeline.evaluate().length, lessThan(300));
 
-        final list = tester.widget<ListView>(find.byType(ListView));
-        expect(list.childrenDelegate, isA<SliverChildBuilderDelegate>());
-        final timeline = find.byWidgetPredicate(
-          (widget) => widget.runtimeType.toString() == '_TimelineEntry',
-        );
-        expect(timeline.evaluate().length, lessThan(300));
+      await tester.scrollUntilVisible(
+        find.text('Summary 0'),
+        450,
+        maxScrolls: 80,
+      );
+      expect(find.text('Summary 0'), findsOneWidget);
+    });
 
-        await tester.scrollUntilVisible(
-          find.text('Summary 0'),
-          450,
-          maxScrolls: 80,
-        );
-        expect(find.text('Summary 0'), findsOneWidget);
-      },
-    );
+    testWidgets('older chapters sit above; You are here starts mid-screen, '
+        'then rests on the bottom edge', (tester) async {
+      final book = StoryGuide.fromJson({
+        'sections': [
+          for (var s = 0; s < 4; s++)
+            {'s': s, 'title': '${s + 13}. Crunch time', 'chars': 10, 'h': '$s'},
+        ],
+        'summaries': [
+          for (var s = 0; s < 3; s++)
+            {
+              'through': {'s': s, 'end': true},
+              'text': 'Summary $s ${'and more ' * 30}',
+            },
+        ],
+      });
+      final cut = _cut(3, null);
+      await tester.binding.setSurfaceSize(const Size(400, 600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ConstellationsStory(
+              guide: book,
+              view: cutGuide(book, cut),
+              cut: cut,
+            ),
+          ),
+        ),
+      );
+      final here = find.text('You are here · 16. Crunch time');
+      final hereY = tester.getTopLeft(here).dy;
+      expect(hereY, inInclusiveRange(200, 320));
+      // The line ends at You are here's dot, not the bottom of the screen.
+      final line = find.byType(Container).first;
+      expect(tester.getBottomLeft(line).dy, lessThan(hereY + 20));
+      expect(find.text('You are on Chapter 16'), findsNothing);
 
-    testWidgets('counts the folded summaries without titles', (tester) async {
-      await _pump(tester, _state(chapters(titled: false), 5, null));
-      await tester.tap(find.text('Story'));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 1500));
       await tester.pumpAndSettle();
-      expect(find.text('Show 2 earlier'), findsOneWidget);
+      final pinned = find.text('You are on Chapter 16');
+      expect(pinned, findsOneWidget);
+      expect(here, findsNothing);
+      expect(tester.getBottomLeft(pinned).dy, greaterThan(500));
+      expect(
+        tester.getTopLeft(find.textContaining('Summary 0')).dy,
+        lessThan(tester.getTopLeft(find.textContaining('Summary 2')).dy),
+      );
+      expect(tester.getTopLeft(line).dy, 0);
     });
   });
 
@@ -945,32 +1072,46 @@ void main() {
       expect(session.state.value.cut, _cut(4, 5));
     });
 
-    test(
-      'the page is read after each cut, and a failed read is null',
-      () async {
-        final guides = StreamController<StoryGuide?>();
-        late _FakeBridge bridge;
-        final session = ConstellationsSession(
-          guides: guides.stream,
-          bridgeFor: (g) => bridge = _FakeBridge(
-            g,
-            _cut(3, 70),
-            text: (s: 3, before: '', page: 'Violetta'),
-          ),
-          debounce: const Duration(milliseconds: 20),
-        );
-        addTearDown(session.dispose);
-        guides.add(guide);
-        await pumpEventQueue();
-        expect(session.page.value?.page, 'Violetta');
+    test('the page is read only while the sheet watches it, and a failed read '
+        'is null', () async {
+      final guides = StreamController<StoryGuide?>();
+      late _FakeBridge bridge;
+      final session = ConstellationsSession(
+        guides: guides.stream,
+        bridgeFor: (g) => bridge = _FakeBridge(
+          g,
+          _cut(3, 70),
+          text: (s: 3, before: '', page: 'Violetta'),
+        ),
+        debounce: const Duration(milliseconds: 20),
+      );
+      addTearDown(session.dispose);
+      guides.add(guide);
+      await pumpEventQueue();
+      // Closed: page turns cut but read no page text.
+      expect(bridge.calls, 1);
+      expect(bridge.pageCalls, 0);
+      expect(session.page.value, isNull);
 
-        bridge.text = null;
-        session.relocated();
-        await Future<void>.delayed(const Duration(milliseconds: 40));
-        await pumpEventQueue();
-        expect(session.page.value, isNull);
-      },
-    );
+      await session.watchPage();
+      expect(session.page.value?.page, 'Violetta');
+      expect(bridge.pageCalls, 1);
+
+      bridge.text = null;
+      session.relocated();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      await pumpEventQueue();
+      expect(session.page.value, isNull);
+      expect(bridge.pageCalls, 2);
+
+      session.unwatchPage();
+      bridge.text = (s: 3, before: '', page: 'Bob');
+      session.relocated();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      await pumpEventQueue();
+      expect(bridge.pageCalls, 2);
+      expect(session.page.value, isNull);
+    });
   });
 
   group('opening', () {
@@ -1035,9 +1176,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.positions, hasLength(1));
 
+      // Story scrolls up for older chapters on its own controller: on the
+      // sheet's, a drag down to older ones would grow the sheet first.
       await tester.tap(find.text('Story'));
       await tester.pumpAndSettle();
-      expect(controller.positions, hasLength(1));
+      expect(controller.positions, isEmpty);
 
       await tester.tap(find.textContaining('People'));
       await tester.pumpAndSettle();

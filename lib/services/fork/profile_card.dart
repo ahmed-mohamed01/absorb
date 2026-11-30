@@ -91,10 +91,16 @@ class ProfileCard {
     required this.sections,
     required this.now,
     required this.texts,
+    this.hasIntro = false,
   });
 
   final bool brief;
   final ({String text, int s})? intro;
+
+  /// The card has an intro section, so its [intro] (null once every
+  /// version has ended) stands in for the entity's own lines, which the
+  /// server holds back for it.
+  final bool hasIntro;
   final String? role;
   final List<ProfileSection> sections;
   final ProfileNow? now;
@@ -188,14 +194,23 @@ GuideCardText? _newest(List<GuideCardText> items, GuideVisible visible) {
   return found;
 }
 
+/// With [fallBack], an ended version gives way to the newest earlier one
+/// still open, as BookOrbit's `newestText` does.
 ({String text, int s})? _newestText(
   List<GuideCardText> versions,
-  GuideVisible visible,
-) {
-  final version = _newest(versions, visible);
-  if (version == null) return null;
-  final until = version.until;
-  if (until != null && visible(until)) return null;
+  GuideVisible visible, {
+  bool fallBack = false,
+}) {
+  bool open(GuideCardText version) {
+    final until = version.until;
+    return until == null || !visible(until);
+  }
+
+  final version = _newest(
+    fallBack ? versions.where(open).toList() : versions,
+    visible,
+  );
+  if (version == null || !open(version)) return null;
   return (text: version.text, s: version.through.s);
 }
 
@@ -317,6 +332,7 @@ ProfileCard? profileCard(
 ) {
   final card = source.card;
   final brief = card.brief;
+  final hasIntro = card.sections.any((s) => s.id == 'intro');
   ({String text, int s})? intro;
   String? role;
   ({String text, int s})? nowText;
@@ -324,7 +340,7 @@ ProfileCard? profileCard(
   final texts = <ProfileText>[];
   for (final section in card.sections) {
     if (section.id == 'intro') {
-      intro = _newestText(section.versions, visible);
+      intro = _newestText(section.versions, visible, fallBack: true);
     } else if (section.id == 'role') {
       role = _newestText(section.versions, visible)?.text;
     } else if (brief) {
@@ -382,7 +398,8 @@ ProfileCard? profileCard(
       );
     }
   }
-  if (intro == null &&
+  if (!hasIntro &&
+      intro == null &&
       role == null &&
       sections.isEmpty &&
       now == null &&
@@ -396,6 +413,7 @@ ProfileCard? profileCard(
     sections: sections,
     now: now,
     texts: texts,
+    hasIntro: hasIntro,
   );
 }
 

@@ -67,4 +67,23 @@ void main() {
     ConstellationsOpenRequest.ask('42', now: t0);
     expect(ConstellationsOpenRequest.take('42', now: t0)?.jumpTo, isNull);
   });
+
+  test('a reader of the book on another file opens the sheet, no jump', () {
+    const at = GuideQuote(3, 10, 'the door');
+    ConstellationsOpenRequest.ask('42', bookId: '7', jumpTo: at, now: t0);
+    final ask = ConstellationsOpenRequest.take('99', bookId: '7', now: t0);
+    expect(ask, isNotNull);
+    expect(ask!.jumpTo, isNull);
+  });
+
+  test('another book on another file takes nothing', () {
+    ConstellationsOpenRequest.ask('42', bookId: '7', now: t0);
+    expect(ConstellationsOpenRequest.take('99', bookId: '8', now: t0), isNull);
+  });
+
+  test('a reader of the book on another file clears its request', () {
+    ConstellationsOpenRequest.ask('42', bookId: '7', now: t0);
+    ConstellationsOpenRequest.clearFor('99', bookId: '7', openedAt: t0);
+    expect(ConstellationsOpenRequest.take('42', bookId: '7', now: t0), isNull);
+  });
 }

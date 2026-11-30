@@ -540,143 +540,165 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
         '$label ${_rows[tab]?.length ?? 0}';
     return Material(
       color: cs.surface,
-      child: Column(
-        children: [
-          if (savedAt != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.cloud_off_rounded,
-                    size: 16,
-                    color: cs.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      constellationsOfflineLabel(savedAt),
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          children: [
+            // Landscape with large text: the header takes at most half the
+            // sheet, scrolling inside, so the tabs keep the rest.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight / 2),
+              child: SingleChildScrollView(
+                primary: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (savedAt != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.cloud_off_rounded,
+                              size: 16,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                constellationsOfflineLabel(savedAt),
+                                style: tt.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
+                      child: Row(
+                        children: [
+                          Icon(
+                            kConstellationsIcon,
+                            color: cs.primary,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            kConstellationsTitle,
+                            style: tt.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _cutLabel.isEmpty
+                                  ? null
+                                  : Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        border: Border.all(
+                                          color: cs.outlineVariant,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: ConstellationsCutText(
+                                        _cutLabel,
+                                        style: tt.labelSmall?.copyWith(
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    // The map needs the room on Ties, and search lists rows elsewhere.
+                    if (_tab != _kTiesTab)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        child: TextField(
+                          controller: _search,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: _kSearchHint,
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            isDense: true,
+                            filled: true,
+                            fillColor: cs.surfaceContainerHighest,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (_view.soFar case final soFar?) _soFarBox(cs, tt, soFar),
+                    ..._nameRows(cs, tt),
+                  ],
+                ),
+              ),
+            ),
+            TabBar(
+              controller: _tabs,
+              // Five tabs fit a phone only with less room around each.
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              labelColor: cs.primary,
+              unselectedLabelColor: cs.onSurfaceVariant,
+              indicatorColor: cs.primary,
+              tabs: [
+                const Tab(text: _kStory),
+                Tab(text: count(_kPeople, GuideTab.people)),
+                Tab(text: count(_kPlaces, GuideTab.places)),
+                Tab(text: count(_kTerms, GuideTab.terms)),
+                const Tab(text: _kTies),
+              ],
+            ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabs,
+                // The Ties map pans with a drag; a swipe there must not turn
+                // the tab. The tab bar still moves between tabs.
+                physics: _tab == _kTiesTab
+                    ? const NeverScrollableScrollPhysics()
+                    : null,
+                children: [
+                  ConstellationsStory(guide: _guide, view: _view, cut: _cut),
+                  for (final tab in GuideTab.values)
+                    ConstellationsList(
+                      entries: _rows[tab] ?? const [],
+                      groups: tab == GuideTab.people ? _people : null,
+                      chronicle: _chronicle,
+                      view: _view,
+                      newKeys: _newKeys,
+                      searching: _query.isNotEmpty,
+                      onOpen: _openEntity,
+                      controller: _controllerFor(_tabOf(tab)),
+                    ),
+                  ConstellationsTiesTab(
+                    focus: _tiesFocus,
+                    guide: _guide,
+                    view: _view,
+                    centres: _tieCentres,
+                    chronicle: _chronicle,
+                    units: _units,
+                    onAskJump: _askJump,
+                    onOpenEntity: _openEntity,
+                    controller: _controllerFor(_kTiesTab),
                   ),
                 ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
-            child: Row(
-              children: [
-                Icon(kConstellationsIcon, color: cs.primary, size: 22),
-                const SizedBox(width: 8),
-                Text(
-                  kConstellationsTitle,
-                  style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _cutLabel.isEmpty
-                        ? null
-                        : Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              border: Border.all(color: cs.outlineVariant),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: ConstellationsCutText(
-                              _cutLabel,
-                              style: tt.labelSmall?.copyWith(
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // The map needs the room on Ties, and search lists rows elsewhere.
-          if (_tab != _kTiesTab)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: TextField(
-                controller: _search,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: _kSearchHint,
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  isDense: true,
-                  filled: true,
-                  fillColor: cs.surfaceContainerHighest,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-            ),
-          if (_view.soFar case final soFar?) _soFarBox(cs, tt, soFar),
-          ..._nameRows(cs, tt),
-          TabBar(
-            controller: _tabs,
-            // Five tabs fit a phone only with less room around each.
-            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-            labelColor: cs.primary,
-            unselectedLabelColor: cs.onSurfaceVariant,
-            indicatorColor: cs.primary,
-            tabs: [
-              const Tab(text: _kStory),
-              Tab(text: count(_kPeople, GuideTab.people)),
-              Tab(text: count(_kPlaces, GuideTab.places)),
-              Tab(text: count(_kTerms, GuideTab.terms)),
-              const Tab(text: _kTies),
-            ],
-          ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabs,
-              // The Ties map pans with a drag; a swipe there must not turn
-              // the tab. The tab bar still moves between tabs.
-              physics: _tab == _kTiesTab
-                  ? const NeverScrollableScrollPhysics()
-                  : null,
-              children: [
-                ConstellationsStory(
-                  guide: _guide,
-                  view: _view,
-                  cut: _cut,
-                  controller: _controllerFor(_kStoryTab),
-                ),
-                for (final tab in GuideTab.values)
-                  ConstellationsList(
-                    entries: _rows[tab] ?? const [],
-                    groups: tab == GuideTab.people ? _people : null,
-                    chronicle: _chronicle,
-                    view: _view,
-                    newKeys: _newKeys,
-                    searching: _query.isNotEmpty,
-                    onOpen: _openEntity,
-                    controller: _controllerFor(_tabOf(tab)),
-                  ),
-                ConstellationsTiesTab(
-                  focus: _tiesFocus,
-                  guide: _guide,
-                  view: _view,
-                  centres: _tieCentres,
-                  chronicle: _chronicle,
-                  units: _units,
-                  onAskJump: _askJump,
-                  onOpenEntity: _openEntity,
-                  controller: _controllerFor(_kTiesTab),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

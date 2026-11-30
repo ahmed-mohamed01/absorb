@@ -171,6 +171,22 @@ void main() {
       expect(later.count, 2);
     });
 
+    test('a tie ends once its until is read', () {
+      final json = _json('story_guide_edge.json');
+      for (final tie in json['ties'] as List) {
+        if (tie['key'] == 'anna|friend_of|the-stranger') {
+          tie['until'] = {'s': 3, 'end': true};
+        }
+      }
+      final g = StoryGuide.fromJson(json);
+      final key = 'anna|friend_of|the-stranger';
+      Iterable<String> ties(int s) =>
+          (_view(g, s, null).tiesByEntity['anna'] ?? []).map((t) => t.tie.key);
+      expect(ties(3), contains(key));
+      expect(ties(4), isNot(contains(key)));
+      expect(g.ties.firstWhere((t) => t.key == key).until, isNotNull);
+    });
+
     test('the count is the visible quote count, never the total', () {
       final tie = _view(edge, 3, null).tiesByEntity['anna']!.firstWhere(
         (t) => t.tie.key == 'anna|friend_of|the-stranger',

@@ -147,6 +147,7 @@ class GuideTie {
     required this.label,
     required this.at,
     required this.quotes,
+    this.until,
   });
 
   final String key;
@@ -162,6 +163,10 @@ class GuideTie {
 
   /// The first few quotes in reading order.
   final List<GuideAnchor> quotes;
+
+  /// Where the tie stops holding (a new employer, a move); null when it
+  /// holds to the end.
+  final GuideAnchor? until;
 }
 
 class GuideSection {
@@ -335,6 +340,7 @@ GuideTie? _tie(Map json) {
       if (json['quotes'] is List)
         for (final q in json['quotes'] as List) GuideAnchor.fromJson(q),
     ],
+    until: json['until'] == null ? null : GuideAnchor.fromJson(json['until']),
   );
 }
 

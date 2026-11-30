@@ -219,6 +219,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
           api: api,
           serverKey: serverKey,
           fileId: '$ino',
+          bookId: widget.itemId,
           offline: lib.isOffline,
           savedCfi: switch (lib.getProgressData(
             widget.itemId,

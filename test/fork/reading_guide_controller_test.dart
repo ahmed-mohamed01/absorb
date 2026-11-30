@@ -125,6 +125,22 @@ void main() {
     expect(rig.controller.status!.hasGuide, isTrue);
   });
 
+  test('a cached status tells listeners once the buttons can act', () async {
+    SharedPreferences.setMockInitialValues({
+      'fork_reading_guide_v1:srv#u1:7': jsonEncode({
+        'etag': '"old"',
+        'json': _ready,
+      }),
+    });
+    final rig = _Rig();
+    final acts = <bool>[];
+    rig.controller.addListener(() => acts.add(rig.controller.canAct));
+    rig.statusReplies.add((code: 304, json: null, etag: '"old"'));
+    await rig.controller.load();
+    expect(rig.controller.canAct, isTrue);
+    expect(acts.last, isTrue);
+  });
+
   test('feature off sends nothing', () async {
     final rig = _Rig(available: false);
     await rig.controller.load();
@@ -615,10 +631,11 @@ void main() {
     gone.addListener(() => notified++);
     unawaited(gone.load());
     await pump();
+    final before = notified;
     gone.dispose();
     slow.complete((code: 200, json: _ready, etag: '"x"'));
     await pump();
-    expect(notified, 0);
+    expect(notified, before);
 
     rig.controller.dispose();
     expect(rig.anyLive, isFalse);

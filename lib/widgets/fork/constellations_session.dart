@@ -41,8 +41,8 @@ class ConstellationsSession extends ChangeNotifier {
     cut: constellationsNoCut,
   ));
 
-  /// The text on the reader's page, read with each cut; null until read,
-  /// or when it couldn't be.
+  /// The text on the reader's page, read with each cut while the sheet
+  /// watches it ([watchPage]); null until read, or when it couldn't be.
   final ValueNotifier<ReaderPage?> page = ValueNotifier(null);
   StoryGuide? _guide;
   StoryCutBridge? _bridge;
@@ -51,6 +51,12 @@ class ConstellationsSession extends ChangeNotifier {
   int _run = 0;
   ConstellationsBack? _back;
   bool _asking = false;
+  bool _showing = false;
+  Future<void>? _cutting;
+  int _pageWatchers = 0;
+
+  /// [page] holds the text for the current cut.
+  bool _pageRead = false;
 
   StoryGuide? get guide => _guide;
 
@@ -89,9 +95,20 @@ class ConstellationsSession extends ChangeNotifier {
     // here would read the jump target's page.
     final kept = frozen && guide != null ? state.value.cut : null;
     state.value = (guide: guide ?? _noGuide, cut: kept ?? constellationsNoCut);
-    if (kept == null) page.value = null;
+    if (kept == null) {
+      page.value = null;
+      _pageRead = false;
+    }
     notifyListeners();
-    if (guide != null && !frozen) unawaited(_cut());
+    if (guide != null && !frozen) unawaited(_cutting = _cut());
+  }
+
+  /// Waits for the cut the guide's arrival started. A jump asked for as the
+  /// guide arrives freezes after it, so the cut holds the page it left from
+  /// rather than nothing.
+  Future<void> settled() async {
+    final cutting = _cutting;
+    if (cutting != null) await cutting;
   }
 
   /// The reader turned a page. Runs the cut once the pages stop moving,
@@ -112,6 +129,18 @@ class ConstellationsSession extends ChangeNotifier {
     _run++;
     _back = back;
     notifyListeners();
+  }
+
+  /// Runs [show] unless a sheet is already opening or open: opening waits
+  /// on the page's text first, so a double tap would stack two sheets.
+  Future<void> showOnce(Future<void> Function() show) async {
+    if (_showing) return;
+    _showing = true;
+    try {
+      await show();
+    } finally {
+      _showing = false;
+    }
   }
 
   /// Runs [ask] unless another is still pending (a double tap would stack
@@ -143,14 +172,42 @@ class ConstellationsSession extends ChangeNotifier {
     final next = await bridge?.cut();
     if (_disposed || run != _run || frozen) return;
     state.value = (guide: guide, cut: next ?? constellationsNoCut);
+    // Reading the page's text costs a pass over the chapter, so a closed
+    // sheet skips it; opening reads it then.
+    if (_pageWatchers == 0) {
+      page.value = null;
+      _pageRead = false;
+      return;
+    }
+    await _readPage(run, bridge);
+  }
+
+  Future<void> _readPage(int run, StoryCutBridge? bridge) async {
     ReaderPage? text;
     try {
       text = await bridge?.page();
     } catch (_) {
-      // Who is on the page is extra; the cut above stands without it.
+      // Who is on the page is extra; the cut stands without it.
     }
     if (_disposed || run != _run || frozen) return;
     page.value = text;
+    _pageRead = true;
+  }
+
+  /// The sheet opened: [page] follows the reader's page until
+  /// [unwatchPage]. Waits up to [cap] for a first read, so the sheet opens
+  /// with its names rather than adding them a moment later.
+  Future<void> watchPage({
+    Duration cap = const Duration(milliseconds: 400),
+  }) async {
+    _pageWatchers++;
+    if (_disposed || _guide == null || frozen || _pageRead) return;
+    final read = _readPage(_run, _currentBridge);
+    await read.timeout(cap, onTimeout: () {});
+  }
+
+  void unwatchPage() {
+    if (_pageWatchers > 0) _pageWatchers--;
   }
 
   @override

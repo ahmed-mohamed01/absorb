@@ -144,6 +144,97 @@ Future<List<String>> _show(
 double _top(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
 
 void main() {
+  testWidgets('an ended intro does not bring back the held-back line', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      StoryGuide.fromJson({
+        'entities': [
+          {
+            'key': 'eldest',
+            'name': 'Eldest',
+            'kind': 'place',
+            'names': [_name('Eldest', 1)],
+            'lines': [
+              {'through': _end(1), 'text': 'A held-back line.'},
+            ],
+            'card': {
+              'v': 1,
+              'tier': 'full',
+              'sections': [
+                {
+                  'id': 'intro',
+                  'label': '',
+                  'type': 'text',
+                  'versions': [
+                    {'through': _end(1), 'text': 'A nest.', 'until': _end(3)},
+                  ],
+                },
+                {
+                  'id': 'lately',
+                  'label': 'Now',
+                  'type': 'text',
+                  'versions': [
+                    {'through': _end(9), 'text': 'Burned down.'},
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    expect(find.text('Burned down.'), findsOneWidget);
+    expect(find.textContaining('A held-back line.'), findsNothing);
+    expect(find.textContaining('A nest.'), findsNothing);
+  });
+
+  testWidgets('no Timeline tab, no "more in the timeline"', (tester) async {
+    final json = {
+      'sections': [
+        for (var s = 0; s < 12; s++)
+          {'s': s, 'title': 'Chapter ${s + 1}', 'chars': 100, 'h': 'h$s'},
+      ],
+      'entities': [
+        {
+          'key': 'eldest',
+          'name': 'Eldest',
+          'kind': 'character',
+          'names': [_name('Eldest', 1)],
+          'card': {
+            'v': 1,
+            'tier': 'full',
+            'sections': [
+              {
+                'id': 'lately',
+                'label': 'Now',
+                'type': 'text',
+                'versions': [
+                  {'through': _end(9), 'text': 'Imprisoned in the pit.'},
+                ],
+              },
+            ],
+            'appearanceUnits': [_end(9)],
+          },
+        },
+      ],
+      'events': [
+        for (var i = 1; i <= 6; i++)
+          {
+            'id': i,
+            'through': _end(9),
+            'text': 'Event $i.',
+            'who': ['eldest'],
+          },
+      ],
+    };
+    await _show(tester, StoryGuide.fromJson(json));
+    expect(find.text('Event 6.'), findsOneWidget);
+    expect(find.text('Timeline'), findsNothing);
+    expect(find.textContaining('more in the timeline'), findsNothing);
+  });
+
   testWidgets('Now sits inside the summary card, above the tabs', (
     tester,
   ) async {

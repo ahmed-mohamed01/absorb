@@ -52,7 +52,7 @@ extension _ForkConstellations on EbookReaderViewState {
       // Checked only then, so the request waits for a slow guide.
       final ask = session.guide == null
           ? null
-          : ConstellationsOpenRequest.take(fileId);
+          : ConstellationsOpenRequest.take(fileId, bookId: widget.itemId);
       if (ask != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
@@ -76,6 +76,7 @@ extension _ForkConstellations on EbookReaderViewState {
     if (ino != null) {
       ConstellationsOpenRequest.clearFor(
         '$ino',
+        bookId: widget.itemId,
         openedAt: _forkConstellationsOpenedAt[this] ?? DateTime.now(),
       );
     }
@@ -87,34 +88,45 @@ extension _ForkConstellations on EbookReaderViewState {
     final session = _forkConstellations[this];
     final api = _readingApi;
     if (session == null || session.guide == null || api == null) return;
-    final offline = context.read<LibraryProvider>().isOffline;
-    final savedAt = offline
-        ? await _forkStoryGuides.savedAt(
-            _forkGuideServerKey(api),
-            '${widget.ebookFile['ino']}',
-          )
-        : null;
-    if (!mounted) return;
-    final appTheme = Theme.of(context);
-    final brightness = _readerBrightness(context);
-    final theme = brightness == appTheme.brightness
-        ? appTheme
-        : ThemeData(
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: appTheme.colorScheme.primary,
-              brightness: brightness,
-            ),
-            useMaterial3: appTheme.useMaterial3,
-          );
-    await showConstellationsSheet(
-      context,
-      state: session.state,
-      page: session.page,
-      progress: _progress,
-      offlineSavedAt: savedAt,
-      theme: theme,
-      onAskJump: _forkConstellationsAskJump,
-    );
+    // Set before the first await, so a double tap opens one sheet.
+    return session.showOnce(() async {
+      final offline = context.read<LibraryProvider>().isOffline;
+      final savedAt = offline
+          ? await _forkStoryGuides.savedAt(
+              _forkGuideServerKey(api),
+              '${widget.ebookFile['ino']}',
+            )
+          : null;
+      await session.watchPage();
+      if (!mounted) {
+        session.unwatchPage();
+        return;
+      }
+      final appTheme = Theme.of(context);
+      final brightness = _readerBrightness(context);
+      final theme = brightness == appTheme.brightness
+          ? appTheme
+          : ThemeData(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: appTheme.colorScheme.primary,
+                brightness: brightness,
+              ),
+              useMaterial3: appTheme.useMaterial3,
+            );
+      try {
+        await showConstellationsSheet(
+          context,
+          state: session.state,
+          page: session.page,
+          progress: _progress,
+          offlineSavedAt: savedAt,
+          theme: theme,
+          onAskJump: _forkConstellationsAskJump,
+        );
+      } finally {
+        session.unwatchPage();
+      }
+    });
   }
 
   /// Asks over the sheet before a jump, one dialog at a time. On Go the cut
@@ -155,6 +167,8 @@ extension _ForkConstellations on EbookReaderViewState {
   Future<void> _forkConstellationsJumpFromPage(GuideAnchor at) async {
     final session = _forkConstellations[this];
     if (session == null || session.guide == null) return;
+    await session.settled();
+    if (!mounted) return;
     final from = await _forkConstellationsHere(session);
     if (!mounted) return;
     if (from != null) session.freeze(from);

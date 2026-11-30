@@ -338,26 +338,31 @@ class ConstellationsStarMapState extends State<ConstellationsStarMap>
         return ClipRect(
           child: Stack(
             children: [
-              NotificationListener<ScrollNotification>(
-                onNotification: _scrolled,
-                child: CustomScrollView(
-                  controller: widget.controller,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(height: _kMapTop + mapHeight),
-                          _legend(theme),
-                          _card(theme),
-                          SizedBox(
-                            height: MediaQuery.paddingOf(context).bottom + 24,
-                          ),
-                        ],
+              // Metrics too: a shorter card pulls the page back without a
+              // scroll event, and the map has to follow it.
+              NotificationListener<ScrollMetricsNotification>(
+                onNotification: (n) => _follow(n.depth, n.metrics),
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (n) => _follow(n.depth, n.metrics),
+                  child: CustomScrollView(
+                    controller: widget.controller,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(height: _kMapTop + mapHeight),
+                            _legend(theme),
+                            _card(theme),
+                            SizedBox(
+                              height: MediaQuery.paddingOf(context).bottom + 24,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               // Over the scroll view, so its drags pan the map instead of
@@ -430,9 +435,9 @@ class ConstellationsStarMapState extends State<ConstellationsStarMap>
     );
   }
 
-  bool _scrolled(ScrollNotification n) {
-    if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
-      final at = math.max(0.0, n.metrics.pixels);
+  bool _follow(int depth, ScrollMetrics metrics) {
+    if (depth == 0 && metrics.axis == Axis.vertical) {
+      final at = math.max(0.0, metrics.pixels);
       if (at != _scroll) setState(() => _scroll = at);
     }
     return false;
