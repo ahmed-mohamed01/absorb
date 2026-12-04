@@ -383,6 +383,10 @@ const String forkNarrationWordScript =
     if (MO.plain() || (MO.fx && MO.fx.vertical)) return wbase.css();
     var s = MO.hlStyle, w = MO.wordMode;
     var ease = 'cubic-bezier(0.16, 1, 0.3, 1)';
+    // The mark slides at a constant speed. Android shows about 30 of the web
+    // view's frames a second, and the eased curve did most of the move within
+    // 50 ms, in one or two of them: a jump and a settle, not a slide.
+    var slide = 'linear';
     // Each shape group must blend with the book, so the layer itself
     // cannot establish a stacking context.
     var css = '#absorb-mo-fx { position: absolute; left: 0; top: 0; width: 0; height: 0;' +
@@ -395,7 +399,7 @@ const String forkNarrationWordScript =
       ' #absorb-mo-fx .absorb-mo-g > div { position: absolute; left: 0; top: 0; }' +
       ' #absorb-mo-fx .absorb-mo-g.absorb-mo-out { opacity: 0 !important; transition-duration: 280ms; }' +
       ' #absorb-mo-fx .absorb-mo-pill, #absorb-mo-fx .absorb-mo-glow { opacity: 0;' +
-      ' transition: transform 200ms ' + ease + ', width 200ms ' + ease + ', height 200ms ' + ease +
+      ' transition: transform 200ms ' + slide + ', width 200ms ' + slide + ', height 200ms ' + slide +
       ', opacity 220ms ' + ease + '; }' +
       ' #absorb-mo-fx .absorb-mo-glow { transition-duration: 320ms; }' +
       ' @media (prefers-reduced-motion: reduce) { #absorb-mo-fx .absorb-mo-pill,' +
