@@ -143,6 +143,7 @@ dependencies:
   # viewer; pinned direct so the bridge API is a declared dependency)
   flutter_inappwebview: ^6.0.0
   flutter_svg: ^2.3.0
+  flutter_tts: ^4.2.5
 
 dev_dependencies:
   flutter_test:

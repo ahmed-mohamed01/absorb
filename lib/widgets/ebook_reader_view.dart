@@ -80,10 +80,12 @@ import 'fork/read_along_style_picker.dart'; // Fork
 import 'fork/menu_list.dart'; // Fork
 import 'fork/page_pictures.dart'; // Fork
 import 'fork/constellations.dart'; // Fork
+import 'fork/tts_kit.dart'; // Fork
 
 part 'fork/ebook_reader_settings.dart';
 part 'fork/ebook_reader_turns.dart'; // Fork
 part 'fork/ebook_reader_constellations.dart'; // Fork
+part 'fork/ebook_reader_tts.dart'; // Fork
 
 typedef _ReaderAction = ({
   IconData icon,
@@ -1489,6 +1491,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   bool _barButtonShown(String id) => switch (id) {
+        'readalong' when _forkTtsOffered => true, // Fork
         'readalong' => _transcriptionOn || _useNarration,
         'chapters' => _chapters.isNotEmpty,
         _ => true,
@@ -2868,6 +2871,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
             // A narrated book plays from the highlight outright, the same
             // button the selection toolbar shows; the search is for books
             // whose audio has to be matched to the text first.
+            if (_forkTtsOffered) _forkTtsHighlightTile(ctx, cs, annotation.cfi) else // Fork
             ListTile(
               leading: Icon(
                   _useNarration ? Icons.play_arrow_rounded : Icons.headphones_rounded,
@@ -5942,6 +5946,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       await Future.wait(lookups).timeout(const Duration(seconds: 8), onTimeout: () => const []);
       if (!mounted) return;
     }
+    if (_forkTtsOffered) return _forkTtsToggle(); // Fork
     if (_useNarration) {
       await _startNarrationReadAlong();
       return;
@@ -6261,6 +6266,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   Widget _readAlongSyncPill(Color fg) {
+    if (_forkTtsActive) return _forkTtsPill(fg); // Fork
     final svc = LyricsService.instance;
     // The start-up card already says what the pill would, in the middle of
     // the page; showing both reads as two different things happening.
@@ -6386,6 +6392,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   }
 
   void _stopReadAlong() {
+    _forkTtsStop(); // Fork
     _readAlongTimer?.cancel();
     _readAlongTimer = null;
     _flushEbookPush();
@@ -6759,6 +6766,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       _readAlongBrowsing = false;
       _showControls = false;
     });
+    if (_forkTtsActive) return _forkTtsBack(); // Fork
     if (_narrationReadAlong) {
       _narrationWentTo = null;
       await _narrationTick(force: true);
@@ -8288,6 +8296,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
   /// Playback controls for immersion reading (listen while you read). Drives the
   /// shared player; only shown while a book is loaded.
   Widget _buildMediaBar(Color fg, Color accent) {
+    if (_forkTtsActive) return _forkTtsMediaBar(fg, accent); // Fork
     final player = AudioPlayerService();
     return ListenableBuilder(
       listenable: Listenable.merge([player, expressiveNotifier]),
@@ -8850,6 +8859,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                                 onPressed: _translateSelection,
                                 tooltip: AppLocalizations.of(context)!.readerTooltipTranslate,
                               ),
+                              if (_forkTtsOffered) _forkTtsSelectionButton(cs) else // Fork
                               if (_transcriptionOn || _useNarration)
                                 IconButton(
                                   icon: Icon(

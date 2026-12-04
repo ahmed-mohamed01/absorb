@@ -81,6 +81,7 @@ import '../widgets/cover_glow.dart';
 import '../widgets/absorbing_card_preview.dart';
 import '../widgets/fork/watchlist_settings.dart'; // Fork
 import '../widgets/fork/cover_colors_tile.dart'; // Fork
+import '../widgets/fork/tts_settings_screen.dart'; // Fork
 import '../widgets/fork/home_menu.dart' show forkHomeMenu; // Fork
 import '../widgets/fork/server_admin_row.dart'; // Fork
 import '../widgets/fork/sheet_opening.dart' show ForkSheetOpeningTile; // Fork
@@ -5160,6 +5161,7 @@ class SettingsScreenState extends State<SettingsScreen> {
             onTap: () => Navigator.push(context, MaterialPageRoute(
               builder: (_) => const TranscriptionSettingsScreen())),
           ),
+          const ForkTtsSettingsTile(), // Fork
           ],
         ],
       ),

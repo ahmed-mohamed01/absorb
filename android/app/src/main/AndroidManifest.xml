@@ -411,5 +411,9 @@
         <intent>
             <action android:name="com.google.android.wearable.intent.action.REMOTE_INTENT"/>
         </intent>
+        <!-- Fork: the phone's text to speech engines, for reading ebooks aloud. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
     </queries>
 </manifest>
