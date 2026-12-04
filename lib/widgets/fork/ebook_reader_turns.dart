@@ -834,8 +834,28 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       _shotBefore.values.any((shot) => identical(shot, image)) ||
       _curl.holds(image);
 
-  /// The reader is closing: its page pictures go with it.
-  void _forkFreePictures() => _forkPictures[this]?.freeAll();
+  /// The reader is closing: its page pictures go with it, and so does the
+  /// web view's controller.
+  void _forkFreePictures() {
+    _forkPictures[this]?.freeAll();
+    _forkReleaseWebView();
+  }
+
+  /// Releases the web view's controller so a closed reader can be collected.
+  ///
+  /// `InAppWebView` disposes the controller through its latest widget's
+  /// platform object, but the controller sits on the one that made the web
+  /// view. Any rebuild in between (there always is one) left the controller's
+  /// channel handler registered, and through its page handlers that kept the
+  /// whole reader: one more reader in memory for every open.
+  void _forkReleaseWebView() {
+    try {
+      _epubController?.webViewController?.dispose();
+    } catch (_) {
+      // The widget got there first (it never rebuilt). A second dispose
+      // asserts in debug builds and does nothing in the others.
+    }
+  }
 
   /// Makes the page draw afresh: a near-invisible opacity change for a
   /// moment, which redraws its layer, alternated so each try changes it.
