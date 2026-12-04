@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:absorb/services/api_service.dart';
+import 'package:absorb/widgets/fork/series_tile_items.dart';
 import 'package:absorb/widgets/series_books_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -14,6 +15,17 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     BookOrbitApiService.clearCaches();
   });
+
+  test(
+    'series tiles pass IDs only when complete and server order is unnecessary',
+    () {
+      const ids = ['1', '2'];
+      expect(forkSeriesTileItemIds(ids, 2, true), isEmpty);
+      expect(forkSeriesTileItemIds(ids, 3, false), isEmpty);
+      expect(forkSeriesTileItemIds(ids, 2, false), same(ids));
+      expect(forkSeriesTileItemIds(ids, 1, false), same(ids));
+    },
+  );
 
   for (final features in <List<String>>[
     [],
