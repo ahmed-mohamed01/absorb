@@ -4,16 +4,17 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
 import '../services/dictionary_service.dart';
+import 'fork/guide_from_book.dart'; // Fork
 
 /// In-app word lookup: opens instantly with a spinner, then renders the
 /// definition (or a not-found / error state with a web-search escape hatch).
 /// Tapping a synonym looks that word up in place.
-Future<void> showDictionarySheet(BuildContext context, String word) {
+Future<void> showDictionarySheet(BuildContext context, String word, {Widget? footer}) { // Fork: footer
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (_) => _DictionarySheet(word: word),
+    builder: (_) => forkWithFromBook(_DictionarySheet(word: word), footer), // Fork
   );
 }
 

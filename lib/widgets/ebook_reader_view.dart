@@ -80,11 +80,13 @@ import 'fork/read_along_style_picker.dart'; // Fork
 import 'fork/menu_list.dart'; // Fork
 import 'fork/page_pictures.dart'; // Fork
 import 'fork/constellations.dart'; // Fork
+import 'fork/guide_from_book.dart'; // Fork
 import 'fork/tts_kit.dart'; // Fork
 
 part 'fork/ebook_reader_settings.dart';
 part 'fork/ebook_reader_turns.dart'; // Fork
 part 'fork/ebook_reader_constellations.dart'; // Fork
+part 'fork/ebook_reader_guide_links.dart'; // Fork
 part 'fork/ebook_reader_tts.dart'; // Fork
 
 typedef _ReaderAction = ({
@@ -1841,6 +1843,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
       return;
     }
     _lastReaderTap = now;
+    if (_forkGuideLinksOn && !_forkTakeLinkChecked()) return unawaited(_forkTapPastLinks(frac, fy, source)); // Fork
     if (readerTurnsMirrored(rtl: _readerRtl, scroll: _scroll, focusView: _focusView)) frac = 1 - frac; // Fork
     // In scroll mode the finger moves the page, so a tap only shows or hides
     // the controls. Edge taps turn pages during read along too; the page then
@@ -2965,6 +2968,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
 
   Future<void> _defineSelection() async {
     if (_selectionText == null) return;
+    if (_forkDefineFromBook(_selectionText!)) return; // Fork
     // Strip surrounding punctuation so selecting "dragon," still looks up
     // "dragon"; multi-word selections look up their first word.
     final word = _selectionText!

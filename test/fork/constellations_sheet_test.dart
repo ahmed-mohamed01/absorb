@@ -296,6 +296,36 @@ void main() {
       expect(_rowNamed('Lord Leverance'), findsOneWidget);
     });
 
+    testWidgets('a link opens straight on its entry; back leaves the sheet', (
+      tester,
+    ) async {
+      var left = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ConstellationsSheet(
+              state: _state(guide, 3, 70),
+              onAskJump: (_, _) {},
+              openEntity: 'lord-leverance',
+              onEntityLeft: () => left++,
+              entityPageBuilder: (a) => Text('entity:${a.entityKey}'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('entity:lord-leverance'), findsOneWidget);
+
+      final navigator = tester.state<NavigatorState>(
+        find.byType(Navigator).last,
+      );
+      await navigator.maybePop();
+      await tester.pumpAndSettle();
+      expect(left, 1);
+      expect(find.text('entity:lord-leverance'), findsOneWidget);
+    });
+
     testWidgets(
       'the entity page gets its chronicle, rank and jumps to quotes and '
       'section ends that reach the reader',

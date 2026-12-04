@@ -47,6 +47,63 @@ const _related = 'Related';
 
 String _moreInTimeline(int n) => '$n more in the timeline';
 
+/// An entry's summary at the cut, as its page and the reader's From book
+/// show it: kind label, other names, what it is, the Now line, and the
+/// labelled sections an older Plus build wrote into the profile.
+typedef GuideEntrySummary = ({
+  String kind,
+  Set<String> aliases,
+  String? about,
+  String? now,
+  List<(String, String)> sections,
+});
+
+/// The summary of the shown entry [key], with its [chronicle] page as the
+/// cut shows it; null when the cut does not show it.
+GuideEntrySummary? guideEntrySummary(
+  GuideView view,
+  String key,
+  ChronicleView? chronicle,
+) {
+  final entity = view.byKey[key];
+  if (entity == null) return null;
+  final card = view.cards[key];
+  final profile = switch (chronicle == null
+      ? entity.latestLine?.text
+      : chronicle.about) {
+    final text? => tidyLine(text),
+    null => null,
+  };
+  // Older plus builds write Now and labelled sections into the profile
+  // itself; a chronicle's own Now line wins over the inline one.
+  final parts = card != null || profile == null ? null : splitProfile(profile);
+  final about = switch (card?.intro) {
+    final intro? => tidyLine(intro.text),
+    // The card's intro has ended: the entity's own line is what the
+    // server held back for it, so nothing shows.
+    null when card?.hasIntro ?? false => null,
+    null => parts == null || parts.intro.isEmpty ? profile : parts.intro,
+  };
+  return (
+    kind: switch (entity.kind) {
+      'character' => _character,
+      'place' => _place,
+      'group' => _group,
+      'event' => _event,
+      'object' => _object,
+      'idea' => _idea,
+      _ => _term,
+    },
+    aliases: {
+      for (final name in entity.shownNames)
+        if (name.text != entity.displayName) name.text,
+    },
+    about: about,
+    now: card?.now?.text ?? chronicle?.now ?? parts?.now,
+    sections: parts?.sections ?? const [],
+  );
+}
+
 /// The entry page's tabs under the summary; the last one picked is kept.
 enum _EntryTab { traits, timeline, ties }
 
@@ -127,26 +184,10 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
     final person = entity.kind == 'character';
     final nonfiction = widget.guide.nonfiction;
     final card = view.cards[entityKey];
-    final profile = switch (page == null
-        ? entity.latestLine?.text
-        : page.about) {
-      final text? => tidyLine(text),
-      null => null,
-    };
-    // Older plus builds write Now and labelled sections into the profile
-    // itself; a chronicle's own Now line wins over the inline one.
-    final parts = card != null || profile == null
-        ? null
-        : splitProfile(profile);
-    final about = switch (card?.intro) {
-      final intro? => tidyLine(intro.text),
-      // The card's intro has ended: the entity's own line is what the
-      // server held back for it, so nothing shows.
-      null when card?.hasIntro ?? false => null,
-      null => parts == null || parts.intro.isEmpty ? profile : parts.intro,
-    };
+    final summary = guideEntrySummary(view, entityKey, page)!;
+    final about = summary.about;
     final cardNow = card?.now;
-    final now = cardNow?.text ?? page?.now ?? parts?.now;
+    final now = summary.now;
     final abilities = person && !_hasSkills(card) ? page?.abilities : null;
     final timeline = page?.timeline ?? const <ChronicleEntry>[];
     final coverage = page?.coverageLabel;
@@ -156,19 +197,8 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
     ];
     final ties = view.tiesByEntity[entityKey] ?? const <GuideTieView>[];
     final links = view.linksByEntity[entityKey] ?? const <GuideLinkView>[];
-    final aliases = {
-      for (final name in entity.shownNames)
-        if (name.text != entity.displayName) name.text,
-    };
-    final kind = switch (entity.kind) {
-      'character' => _character,
-      'place' => _place,
-      'group' => _group,
-      'event' => _event,
-      'object' => _object,
-      'idea' => _idea,
-      _ => _term,
-    };
+    final aliases = summary.aliases;
+    final kind = summary.kind;
     final rankLabel = widget.rank == null
         ? null
         : constellationsRankLabels[widget.rank];
@@ -181,7 +211,7 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
     ];
     final texts = <ProfileText>[
       ...?card?.texts,
-      for (final (label, body) in parts?.sections ?? const <(String, String)>[])
+      for (final (label, body) in summary.sections)
         (id: 'profile:$label', label: label, text: body, s: 0),
     ];
 

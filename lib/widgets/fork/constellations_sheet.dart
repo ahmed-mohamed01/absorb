@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -92,6 +93,7 @@ typedef ConstellationsAskJump =
 /// stackable sheet, so it snaps, closes when dragged down, carries flings
 /// into its lists and follows the Corners setting. A jump confirmed through
 /// [onAskJump] closes the sheet. [theme] follows the reader's palette.
+/// [openEntity] opens on that entry's page; leaving it closes the sheet.
 Future<void> showConstellationsSheet(
   BuildContext context, {
   required ValueListenable<GuideCut> state,
@@ -100,6 +102,7 @@ Future<void> showConstellationsSheet(
   DateTime? offlineSavedAt,
   ThemeData? theme,
   ValueListenable<ReaderPage?>? page,
+  String? openEntity,
 }) {
   final sheetTheme = theme ?? Theme.of(context);
   // The shared handle strip paints in the theme the sheet route captured from
@@ -118,6 +121,10 @@ Future<void> showConstellationsSheet(
           progress: progress,
           offlineSavedAt: offlineSavedAt,
           scrollController: scrollController,
+          openEntity: openEntity,
+          onEntityLeft: () {
+            if (ctx.mounted) Navigator.of(ctx).pop();
+          },
           onAskJump: (askContext, at) async {
             final going = await onAskJump(askContext, at);
             // [ctx] sits above the sheet's own navigator, so this closes the
@@ -196,7 +203,16 @@ class ConstellationsSheet extends StatefulWidget {
     this.offlineSavedAt,
     this.scrollController,
     this.entityPageBuilder = _entityPage,
+    this.openEntity,
+    this.onEntityLeft,
   });
+
+  /// Opens straight on this entry's page (a link tapped in the book).
+  final String? openEntity;
+
+  /// [openEntity]'s page was left; the sheet closes rather than show the
+  /// guide's front page.
+  final VoidCallback? onEntityLeft;
 
   /// The guide and its cut; a new guide arrives with its own cut.
   final ValueListenable<GuideCut> state;
@@ -289,7 +305,26 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
     _tabs.addListener(_tabChanged);
     _top.addListener(_topChanged);
     _recut();
+    final open = _sheet.openEntity;
+    if (open != null && _view.byKey.containsKey(open)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openFirst(open));
+      });
+    }
   }
+
+  /// The entry a link opened, shown without a slide, as the sheet's page.
+  /// Back from it closes the sheet, never showing the front page on the way.
+  Future<void> _openFirst(String key) => _push(
+    (controller) => PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _sheet.onEntityLeft?.call();
+      },
+      child: _entityPageFor(key, controller),
+    ),
+    instant: true,
+  );
 
   @override
   void dispose() {
@@ -315,11 +350,14 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
 
   /// Pushes a page into the sheet; [page] gets the sheet's controller while
   /// it is the top page.
-  Future<void> _push(Widget Function(ScrollController? controller) page) async {
+  Future<void> _push(
+    Widget Function(ScrollController? controller) page, {
+    bool instant = false,
+  }) async {
     final depth = _top.value + 1;
     _top.value = depth;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      (instant ? _InstantRoute<void>.new : MaterialPageRoute<void>.new)(
         builder: (_) => _SheetPage(
           child: ListenableBuilder(
             listenable: _pageUpdates,
@@ -418,8 +456,11 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
   }
 
   void _openEntity(String key) {
-    _push(
-      (controller) => _sheet.entityPageBuilder((
+    _push((controller) => _entityPageFor(key, controller));
+  }
+
+  Widget _entityPageFor(String key, ScrollController? controller) =>
+      _sheet.entityPageBuilder((
         guide: _guide,
         view: _view,
         entityKey: key,
@@ -431,9 +472,7 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
         onAskJump: _askJump,
         onOpenEntity: _openEntity,
         controller: controller,
-      )),
-    );
-  }
+      ));
 
   void _askJump(GuideAnchor at) => _sheet.onAskJump(context, at);
 
@@ -705,6 +744,15 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
 }
 
 /// A page pushed inside the sheet, under a back button.
+/// A page pushed without a slide: the entry a link opened is the sheet's
+/// first page, not a step into it.
+class _InstantRoute<T> extends MaterialPageRoute<T> {
+  _InstantRoute({required super.builder});
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+}
+
 class _SheetPage extends StatelessWidget {
   const _SheetPage({required this.child});
 

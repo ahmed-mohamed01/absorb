@@ -216,6 +216,8 @@ extension _EbookReaderSettings on EbookReaderViewState {
     } finally {
       _settingsSheetOpen = false;
       _forkCalmReadAlong(_forkCalmWanted);
+      // The theme may have changed the links' accent; free when it did not.
+      _forkGuideLinksPush();
     }
   }
 
@@ -734,6 +736,16 @@ extension _EbookReaderSettings on EbookReaderViewState {
                       ),
                     ],
                   ),
+                  if (_forkConstellationsShown)
+                    expandable(
+                      'reader-story-guide',
+                      _forkStoryGuide,
+                      _forkGuideLinkControls(
+                        tt,
+                        cs,
+                        () => setSheetState(() {}),
+                      ),
+                    ),
                 ],
 
                 if (_settingsTab == 1) ...[

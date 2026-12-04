@@ -23,6 +23,7 @@ extension _ForkConstellations on EbookReaderViewState {
   void _forkConstellationsRelocated() {
     if (_forkConstellationsTried[this] != true) _forkConstellationsStart();
     _forkConstellations[this]?.relocated();
+    _forkGuideLinksRelocated();
   }
 
   void _forkConstellationsStart() {
@@ -66,6 +67,7 @@ extension _ForkConstellations on EbookReaderViewState {
       }
     });
     _forkConstellations[this] = session;
+    _forkGuideLinksStart(session);
   }
 
   String _forkGuideServerKey(ApiService api) =>
@@ -80,11 +82,29 @@ extension _ForkConstellations on EbookReaderViewState {
         openedAt: _forkConstellationsOpenedAt[this] ?? DateTime.now(),
       );
     }
+    _forkGuideLinksDispose();
     _forkConstellations[this]?.dispose();
     _forkConstellations[this] = null;
   }
 
-  Future<void> _forkShowConstellations() async {
+  /// The app theme in the reader palette's brightness, as the settings
+  /// sheet builds it; the guide sheet and the page's links use it.
+  ThemeData _forkGuideTheme() {
+    final appTheme = Theme.of(context);
+    final brightness = _readerBrightness(context);
+    return brightness == appTheme.brightness
+        ? appTheme
+        : ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: appTheme.colorScheme.primary,
+              brightness: brightness,
+            ),
+            useMaterial3: appTheme.useMaterial3,
+          );
+  }
+
+  /// [openEntity] opens on that entry's page (a link or From book).
+  Future<void> _forkShowConstellations({String? openEntity}) async {
     final session = _forkConstellations[this];
     final api = _readingApi;
     if (session == null || session.guide == null || api == null) return;
@@ -102,17 +122,7 @@ extension _ForkConstellations on EbookReaderViewState {
         session.unwatchPage();
         return;
       }
-      final appTheme = Theme.of(context);
-      final brightness = _readerBrightness(context);
-      final theme = brightness == appTheme.brightness
-          ? appTheme
-          : ThemeData(
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: appTheme.colorScheme.primary,
-                brightness: brightness,
-              ),
-              useMaterial3: appTheme.useMaterial3,
-            );
+      final theme = _forkGuideTheme();
       try {
         await showConstellationsSheet(
           context,
@@ -122,6 +132,7 @@ extension _ForkConstellations on EbookReaderViewState {
           offlineSavedAt: savedAt,
           theme: theme,
           onAskJump: _forkConstellationsAskJump,
+          openEntity: openEntity,
         );
       } finally {
         session.unwatchPage();
