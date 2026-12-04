@@ -19,12 +19,14 @@ bool watchlistNeedsLibrary(WatchlistFormatChoice c) => c.mode.startsWith('auto-'
 
 const _ebookEdge = Color(0xFF6EA8FE);
 const _audioEdge = Color(0xFFA07AE0);
+const _readOnlyLibraryLabel = 'Read-only library';
 
 /// Mode and library for ebooks and audiobooks. Owns no state: [values]
 /// comes in, [onChanged] hands out the whole map after every pick.
 class WatchlistFormatsForm extends StatelessWidget {
   final Map<String, WatchlistFormatChoice> values;
   final List<({int id, String name})> libraries;
+  final bool Function(int) isReadOnlyLibrary;
   final bool enabled;
   final ValueChanged<Map<String, WatchlistFormatChoice>> onChanged;
 
@@ -32,6 +34,7 @@ class WatchlistFormatsForm extends StatelessWidget {
     super.key,
     required this.values,
     required this.libraries,
+    required this.isReadOnlyLibrary,
     required this.onChanged,
     this.enabled = true,
   });
@@ -103,7 +106,15 @@ class WatchlistFormatsForm extends StatelessWidget {
           items: [
             const DropdownMenuItem(value: 0, child: Text('No library')),
             for (final l in libraries) DropdownMenuItem(value: l.id, child: Text(l.name, overflow: TextOverflow.ellipsis)),
-            if (!known) DropdownMenuItem(value: value.libraryId, child: const Text('A library you cannot see')),
+            if (!known)
+              DropdownMenuItem(
+                value: value.libraryId,
+                child: Text(
+                  isReadOnlyLibrary(value.libraryId!)
+                      ? _readOnlyLibraryLabel
+                      : 'A library you cannot see',
+                ),
+              ),
           ],
           onChanged: enabled
               ? (id) => _set(format, (mode: value.mode, libraryId: id == null || id == 0 ? null : id))

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:absorb/screens/book_requests_screen.dart';
 import 'package:absorb/services/api_service.dart';
 import 'package:absorb/services/read_along_jobs.dart';
+import 'package:absorb/widgets/fork/watchlist_formats_form.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -119,6 +121,30 @@ void main() {
       expect(forkCachedRequestSetup('read-only-defaults'), setup);
     },
   );
+
+  testWidgets('Watchlist labels protected and unknown saved destinations', (
+    tester,
+  ) async {
+    final api = libraryApi();
+    final writableLibraries = await tester.runAsync(api.watchlistBookLibraries);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WatchlistFormatsForm(
+            values: const {
+              'ebook': (mode: 'auto-upcoming', libraryId: 2),
+              'audiobook': (mode: 'auto-upcoming', libraryId: 99),
+            },
+            libraries: writableLibraries!,
+            isReadOnlyLibrary: api.forkIsReadOnlyLibrary,
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Read-only library'), findsOneWidget);
+    expect(find.text('A library you cannot see'), findsOneWidget);
+  });
 
   test(
     'both destination pickers stay filtered after an address switch',

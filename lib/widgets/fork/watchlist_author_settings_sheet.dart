@@ -251,6 +251,7 @@ class _WatchlistAuthorSettingsSheetState extends State<_WatchlistAuthorSettingsS
             WatchlistFormatsForm(
               values: _formats,
               libraries: _libraries,
+              isReadOnlyLibrary: widget.api.forkIsReadOnlyLibrary,
               enabled: _canChange && _busy == null,
               onChanged: _setFormats,
             ),

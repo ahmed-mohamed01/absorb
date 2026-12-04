@@ -292,7 +292,13 @@ class _WatchlistAddAuthorSheetState extends State<_WatchlistAddAuthorSheet> {
         if (_formLoading)
           const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
         else
-          WatchlistFormatsForm(values: _formats, libraries: _libraries, enabled: !_saving, onChanged: _setFormats),
+          WatchlistFormatsForm(
+            values: _formats,
+            libraries: _libraries,
+            isReadOnlyLibrary: widget.api.forkIsReadOnlyLibrary,
+            enabled: !_saving,
+            onChanged: _setFormats,
+          ),
         const SizedBox(height: 6),
         SizedBox(
           height: 44,
