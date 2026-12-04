@@ -757,7 +757,7 @@ class _CurrentlyReadingBody extends StatelessWidget {
                               child: SizedBox(
                                 height: 12,
                                 child: wavy
-                                    ? WavyProgressIndicator(
+                                    ? ForkSlowWavyProgress(
                                         value: progress,
                                         color: cs.primary,
                                         trackColor: track,

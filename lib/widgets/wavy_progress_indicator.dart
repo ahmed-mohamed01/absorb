@@ -2,6 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'fork/slow_motion.dart'; // Fork
+
+part 'fork/wavy_progress_slow.dart'; // Fork
+
 /// Material 3 Expressive wavy linear progress indicator.
 ///
 /// Flutter 3.41's stock LinearProgressIndicator only supports the 2023 M3

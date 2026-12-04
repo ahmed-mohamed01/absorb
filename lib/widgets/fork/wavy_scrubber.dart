@@ -1,17 +1,20 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../card_progress_bar.dart';
+import 'slow_motion.dart';
 
 /// The players' chapter scrubber as BookOrbit's app draws it: the chapter
 /// name on a line of its own, then a wavy line up to the position, a thumb,
 /// and a flat track to the end. Replaces the chapter pill; the caller keeps
 /// the gestures and sizes it with [height].
 ///
-/// The wave only moves while [isPlaying], so an idle player doesn't redraw
+/// The wave only moves while [isPlaying], and then in 30 steps a second
+/// ([ForkSlowMotion]), so neither an idle player nor a playing one redraws on
 /// every frame.
-class ForkWavyChapterBar extends StatefulWidget {
+class ForkWavyChapterBar extends StatelessWidget {
   final double progress;
   final Color accent;
   final bool isPlaying;
@@ -42,50 +45,10 @@ class ForkWavyChapterBar extends StatefulWidget {
       + _gap(compact) + _barHeight(compact);
 
   @override
-  State<ForkWavyChapterBar> createState() => _ForkWavyChapterBarState();
-}
-
-class _ForkWavyChapterBarState extends State<ForkWavyChapterBar>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _phase = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2000),
-  );
-
-  bool _reduceMotion = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reduceMotion = MediaQuery.disableAnimationsOf(context);
-    _syncPhase();
-  }
-
-  @override
-  void didUpdateWidget(ForkWavyChapterBar old) {
-    super.didUpdateWidget(old);
-    if (old.isPlaying != widget.isPlaying) _syncPhase();
-  }
-
-  void _syncPhase() {
-    if (widget.isPlaying && !_reduceMotion) {
-      _phase.repeat();
-    } else {
-      _phase.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _phase.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final barH = ForkWavyChapterBar._barHeight(widget.compact);
-    final name = widget.name;
+    final barH = ForkWavyChapterBar._barHeight(compact);
+    final name = this.name;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -99,7 +62,7 @@ class _ForkWavyChapterBarState extends State<ForkWavyChapterBar>
                       style: TextStyle(
                         color: cs.onSurface.withValues(alpha: 0.9),
                         fontWeight: FontWeight.w600,
-                        fontSize: ForkWavyChapterBar._fontSize(widget.compact),
+                        fontSize: ForkWavyChapterBar._fontSize(compact),
                         letterSpacing: 0.2,
                       ),
                     )
@@ -107,18 +70,22 @@ class _ForkWavyChapterBarState extends State<ForkWavyChapterBar>
             ),
           ),
         ),
-        SizedBox(height: ForkWavyChapterBar._gap(widget.compact)),
+        SizedBox(height: ForkWavyChapterBar._gap(compact)),
         SizedBox(
           height: barH,
           width: double.infinity,
           child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _WavyScrubberPainter(
-                progress: widget.progress,
-                accent: widget.accent,
-                track: cs.onSurface.withValues(alpha: 0.18),
-                isDragging: widget.isDragging,
-                phase: _phase,
+            child: ForkSlowMotion(
+              period: const Duration(milliseconds: 2000),
+              active: isPlaying,
+              builder: (context, phase) => CustomPaint(
+                painter: _WavyScrubberPainter(
+                  progress: progress,
+                  accent: accent,
+                  track: cs.onSurface.withValues(alpha: 0.18),
+                  isDragging: isDragging,
+                  phase: phase,
+                ),
               ),
             ),
           ),
@@ -133,7 +100,7 @@ class _WavyScrubberPainter extends CustomPainter {
   final Color accent;
   final Color track;
   final bool isDragging;
-  final Animation<double> phase;
+  final ValueListenable<double> phase;
 
   _WavyScrubberPainter({
     required this.progress,

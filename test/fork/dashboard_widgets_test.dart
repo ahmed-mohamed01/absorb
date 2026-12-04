@@ -196,12 +196,12 @@ void main() {
         liveProgress: (id) => id == 'b2' ? 0.95 : null);
     final firstRowTop = tester.getTopLeft(find.text('Second Book')).dy;
     expect(firstRowTop, lessThan(tester.getTopLeft(find.textContaining('A Very Long Title')).dy));
-    expect(find.byType(WavyProgressIndicator), findsOneWidget);
+    expect(find.byType(ForkSlowWavyProgress), findsOneWidget);
     expect(find.text('95%'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await _pump(tester, width: 400, textScale: 1, activeBookId: 'b2', playing: false);
-    expect(find.byType(WavyProgressIndicator), findsNothing);
+    expect(find.byType(ForkSlowWavyProgress), findsNothing);
     expect(tester.getTopLeft(find.text('Second Book')).dy,
         lessThan(tester.getTopLeft(find.textContaining('A Very Long Title')).dy));
     expect(find.text('90%'), findsOneWidget);
@@ -219,11 +219,11 @@ void main() {
     expect(find.text('New Author'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Just Started')).dy,
         lessThan(tester.getTopLeft(find.textContaining('A Very Long Title')).dy));
-    expect(find.byType(WavyProgressIndicator), findsOneWidget);
+    expect(find.byType(ForkSlowWavyProgress), findsOneWidget);
     expect(
         find.descendant(
             of: find.byKey(const ValueKey('fork-widget-book-new')),
-            matching: find.byType(WavyProgressIndicator)),
+            matching: find.byType(ForkSlowWavyProgress)),
         findsOneWidget);
     expect(find.text('3%'), findsOneWidget);
     expect(tester.takeException(), isNull);
