@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:absorb/screens/book_requests_screen.dart';
 import 'package:absorb/services/api_service.dart';
 import 'package:absorb/services/read_along_jobs.dart';
+import 'package:absorb/widgets/fork/file_delete_read_only.dart';
 import 'package:absorb/widgets/fork/watchlist_formats_form.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -145,6 +146,56 @@ void main() {
     expect(find.text('Read-only library'), findsOneWidget);
     expect(find.text('A library you cannot see'), findsOneWidget);
   });
+
+  test(
+    'file delete distinguishes read-only from other forbidden responses',
+    () async {
+      var readOnly = true;
+      final api = _api(
+        MockClient((request) async {
+          expect(request.method, 'DELETE');
+          expect(request.url.path, '/api/v1/books/files/7');
+          return _json(readOnly ? {'errorCode': 'LIBRARY_READ_ONLY'} : {}, 403);
+        }),
+      );
+      expect(
+        await api.deleteLibraryFile('42', '7'),
+        forkFileDeleteReadOnlyStatus,
+      );
+      readOnly = false;
+      expect(await api.deleteLibraryFile('42', '7'), 403);
+    },
+  );
+
+  testWidgets(
+    'file delete helper resets and toasts only for read-only status',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox())),
+      );
+      final context = tester.element(find.byType(Scaffold));
+      final toast = find.text('This library is read-only.');
+      var resets = 0;
+      void reset() => resets++;
+
+      expect(forkFileDeleteReadOnly(context, 403, reset), isFalse);
+      await tester.pump();
+      expect(resets, 0);
+      expect(toast, findsNothing);
+
+      expect(
+        forkFileDeleteReadOnly(context, forkFileDeleteReadOnlyStatus, reset),
+        isTrue,
+      );
+      expect(resets, 1);
+      await tester.pumpAndSettle();
+      expect(toast, findsOneWidget);
+      expect(find.byIcon(Icons.lock_outline_rounded), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+    },
+  );
 
   test(
     'both destination pickers stay filtered after an address switch',

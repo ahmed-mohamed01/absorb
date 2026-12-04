@@ -18,6 +18,7 @@ import '../utils/duration_format.dart';
 import '../utils/file_size.dart';
 import 'adaptive_modal.dart';
 import 'book_detail_sheet.dart' show showBookDetailSheet;
+import 'fork/file_delete_read_only.dart'; // Fork
 import 'overlay_toast.dart';
 import 'read_along_panel.dart';
 import 'fork/theme/format_chip.dart'; // Fork
@@ -258,6 +259,7 @@ class _BookFilesBodyState extends State<_BookFilesBody> {
     setState(() => _deleting = fileId);
     final status = await api.deleteLibraryFile(itemId, fileId);
     if (!mounted) return;
+    if (forkFileDeleteReadOnly(context, status, () => setState(() => _deleting = null))) return; // Fork
     if (status < 200 || status >= 300) {
       setState(() => _deleting = null);
       showOverlayToast(context, status == 403 ? l.fileInfoDeleteNotAllowed : l.deleteFromServerFailed,

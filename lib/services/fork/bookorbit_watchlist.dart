@@ -267,6 +267,12 @@ extension _ForkBookOrbitWatchlist on BookOrbitApiService {
             ApiService.isWatchlistItem(at(2))) {
           return _routeWatchlistItem(method, at(2), n);
         }
+        if (method == 'DELETE' &&
+            n == 5 &&
+            at(3) == 'file' &&
+            !ApiService.isBookDockItem(at(2))) {
+          return _forkRouteFileDelete(at(2), at(4));
+        }
     }
     return null;
   }

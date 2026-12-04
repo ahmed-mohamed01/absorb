@@ -350,6 +350,28 @@ bool forkHasCachedBookOrbitDetail(String itemId) => BookOrbitApiService._details
 bool forkCachedBookOrbitDetailIsReadOnly(String? itemId) =>
     forkDetailIsReadOnly(BookOrbitApiService._details[itemId]);
 
+// The local dispatcher uses a value that cannot be a server's HTTP status.
+const forkFileDeleteReadOnlyStatus = 1000;
+const _forkFileDeleteReadOnlyCode = 'LIBRARY_READ_ONLY';
+
+extension _ForkFileDeleteRoute on BookOrbitApiService {
+  Future<http.Response> _forkRouteFileDelete(
+    String itemId,
+    String fileId,
+  ) async {
+    try {
+      return await _deleteFile(itemId, fileId);
+    } on _BoHttpError catch (e) {
+      if (e.status != 403 || e.serverCode != _forkFileDeleteReadOnlyCode)
+        rethrow;
+      return BookOrbitApiService._status(
+        forkFileDeleteReadOnlyStatus,
+        e.message,
+      );
+    }
+  }
+}
+
 /// What a BookOrbit detail sheet can paint before its own request returns:
 /// the book's full detail if it was fetched before (any Home card), else the
 /// last card built for it, with the card's progress. Null on other servers.
