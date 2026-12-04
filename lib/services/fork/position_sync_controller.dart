@@ -704,7 +704,8 @@ class PositionSyncController extends ChangeNotifier {
   /// Queues the book's timing index to be built now. Turns edition sync on,
   /// and read-aloud sync with it, when either is off, then runs, retries or
   /// rebuilds as the server allows; a ready index is discarded and built
-  /// again from scratch. False, with a notice, when nothing was queued.
+  /// again from scratch. Returns false when nothing was queued, including
+  /// silent early exits while another action is running or the library is read-only.
   Future<bool> generateIndex() async {
     if (indexGenerating || editionSyncActing || info?.libraryReadOnly == true) {
       return false;

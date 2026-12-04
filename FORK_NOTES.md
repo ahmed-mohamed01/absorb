@@ -38,8 +38,6 @@ Upstream code the fork replaces. `scripts/fork/drift.py` lists upstream commits 
 
 | Upstream file | Upstream code | Fork replacement | Reviewed at |
 | --- | --- | --- | --- |
-| `lib/services/bookorbit_api_service.dart` | `updateListeningSession` | Guard skips delete and recreate when the length edit targets a known detached session. | `2a1444a7` |
-| `lib/widgets/book_files_sheet.dart` | `_canDelete` | `lib/services/fork/bookorbit_perf.dart` (`forkCachedBookOrbitDetailIsReadOnly`) suppresses file deletion for read-only books. | `2a1444a7` |
 | `lib/widgets/series_books_sheet.dart` | `_sortBooks` | `lib/widgets/fork/series_books_fork.dart` (`forkSortSeriesBooksByServerOrder`) uses the server position for series with non-volume units or runs. | `2a1444a7` |
 | `lib/screens/stats_screen.dart` | `_StatsScreenState` | `lib/screens/fork/stats_screen_fork.dart` (`ForkStatsScreenState`) | `2a1444a7` |
 | `lib/widgets/stackable_sheet.dart` | `showStackableSheet` | `lib/widgets/fork/sheet_opening.dart` (`forkSheetGrowsNow`, `forkSheetAnimation`): `growOriginOf` runs only when Sheet opening is Grow from cover | `fbd13576` |
