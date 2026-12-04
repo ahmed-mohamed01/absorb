@@ -358,3 +358,59 @@ extension ForkRequestsInLibrary on LibraryScreenState {
     );
   }
 }
+
+// Each Library screen's book totals and loaded-books count.
+final _forkBookTotals = Expando<ForkBookTotals>();
+
+/// The Books tab's count in books while series are collapsed, where upstream
+/// shows the tile count. See `services/fork/library_book_count.dart`.
+extension _ForkLibraryBookCount on LibraryScreenState {
+  // The listing a book total belongs to, or null where upstream's count
+  // stands: Audiobookshelf, series not collapsed, offline, podcasts, the Book
+  // Dock and Watchlist, and listings narrowed on the phone after loading.
+  String? _forkBookCountListing(LibraryProvider lib) {
+    final id = lib.selectedLibraryId;
+    if (!ServerBackend.active.isBookOrbit || !_collapseSeries || id == null) return null;
+    if (lib.isOffline || lib.isPodcastLibrary) return null;
+    if (id == ApiService.bookDockLibraryId || id == ApiService.watchlistLibraryId) return null;
+    if (_hideEbookOnly || _filter == LibraryFilter.downloaded || _filter == LibraryFilter.subscribed) return null;
+    final filter = buildLibraryFilterQuery(
+      _filter,
+      genre: _genreFilter,
+      tag: _tagFilter,
+      filterValue: _filterValue,
+      missingMetadata: _missingMetadataFilter,
+    );
+    return '$id|$filter';
+  }
+
+  /// Asks the server how many books the listing holds as its first page
+  /// loads: one item of the same listing with series not collapsed, whose
+  /// total is the books. A failed ask leaves the count as it was.
+  void _forkAskBookTotal(LibraryProvider lib, ApiService api, String? filter) {
+    final listing = _forkBookCountListing(lib);
+    final id = lib.selectedLibraryId;
+    if (listing == null || id == null || _items.isNotEmpty) return;
+    (_forkBookTotals[this] ??= ForkBookTotals()).refresh(listing, () async {
+      final total = (await api.getLibraryItems(id, limit: 1, filter: filter))?['total'];
+      return total is int ? total : null;
+    }).then((changed) {
+      // ignore: invalid_use_of_protected_member
+      if (changed && mounted) setState(() {});
+    });
+  }
+
+  /// The count in books, or null to keep upstream's text.
+  String? _forkBooksCountText(AppLocalizations l, LibraryProvider lib) {
+    final listing = _forkBookCountListing(lib);
+    if (listing == null) return null;
+    final totals = _forkBookTotals[this] ??= ForkBookTotals();
+    final count = forkCollapsedBookCount(
+      bookTotal: totals[listing],
+      tileTotal: _totalItems,
+      loadedBooks: totals.loadedBooks(_items, _loadGeneration),
+      hasMore: _hasMore,
+    );
+    return count == null ? null : l.libraryBooksCount(count.loaded, count.total);
+  }
+}

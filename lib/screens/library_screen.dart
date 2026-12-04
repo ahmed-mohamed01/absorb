@@ -66,6 +66,7 @@ import '../services/fork/cover_memory.dart' show coverGridScrollPhysics; // Fork
 import '../widgets/fork/mini_player.dart' show ForkStackOverCard, forkAboveCard, forkCardRoom; // Fork
 import '../services/fork/requests_library.dart'; // Fork
 import '../widgets/fork/scroll_haptics.dart' show forkLibraryScrollTick, ForkHaptics; // Fork
+import '../services/fork/library_book_count.dart'; // Fork
 
 part 'fork/library_search_toggle.dart'; // Fork
 part 'fork/library_screen_fork.dart'; // Fork
@@ -1544,6 +1545,7 @@ class LibraryScreenState extends State<LibraryScreen>
     final filterSubscribed = _filter == LibraryFilter.subscribed;
     final useClientFilter = filterDownloaded || filterSubscribed;
     final fetchAll = _sort == LibrarySort.random || useClientFilter;
+    _forkAskBookTotal(lib, api, filter); // Fork
 
     if (fetchAll) {
       // Paginate through ALL items for client-side filters / random sort
@@ -3912,6 +3914,7 @@ class LibraryScreenState extends State<LibraryScreen>
           visibleCount,
           _filter == LibraryFilter.subscribed ? visibleCount : _totalItems,
         );
+        countText = _forkBooksCountText(l, lib) ?? countText; // Fork
         break;
     }
 
