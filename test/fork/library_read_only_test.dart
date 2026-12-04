@@ -75,12 +75,18 @@ void main() {
   ];
   const destinations = [(id: 1, name: 'Writable')];
 
-  BookOrbitApiService libraryApi({bool remote = false}) => _api(
+  BookOrbitApiService libraryApi({
+    bool remote = false,
+    Map<String, dynamic> defaults = const {},
+  }) => _api(
     MockClient((request) async {
       return switch (request.url.path) {
         '/api/v1/libraries' when !remote => _json(libraries),
-        '/api/v1/auth/me' ||
-        '/api/v1/book-requests/default-destinations' => _json({}),
+        '/api/v1/auth/me' => _json({
+          'permissions': ['book_request_access', 'book_request_auto_approve'],
+        }),
+        '/api/v1/app-info' => _json({'features': []}),
+        '/api/v1/book-requests/default-destinations' => _json(defaults),
         _ => _json({}, 404),
       };
     }),
@@ -96,6 +102,23 @@ void main() {
   test('book request destinations omit read-only libraries', () async {
     expect((await loadBookRequestSetup(libraryApi())).libraries, destinations);
   });
+
+  test(
+    'request setup drops read-only defaults and keeps unknown defaults',
+    () async {
+      final api = libraryApi(
+        defaults: {
+          'ebook': {'libraryId': 2},
+          'audiobook': {'libraryId': 1},
+          'unknown': {'libraryId': 99},
+        },
+      );
+      final setup = await forkPreloadRequests(api, 'read-only-defaults');
+      expect(setup.access.autoApprove, isTrue);
+      expect(setup.defaults, {'audiobook': 1, 'unknown': 99});
+      expect(forkCachedRequestSetup('read-only-defaults'), setup);
+    },
+  );
 
   test(
     'both destination pickers stay filtered after an address switch',

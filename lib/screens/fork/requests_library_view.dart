@@ -16,12 +16,26 @@ final _forkSetupLoads = <String, Future<BookRequestSetup>>{};
 Future<BookRequestSetup> forkPreloadRequests(ApiService api, String account) {
   final have = _forkSetups[account];
   if (have != null) return Future.value(have);
-  return _forkSetupLoads[account] ??= loadBookRequestSetup(api).then((s) {
-    // An offline read says "no access" or has no libraries; keep only a
-    // whole answer, so the next visit asks again.
-    if (s.access.canRequest && s.libraries.isNotEmpty) _forkSetups[account] = s;
-    return s;
-  }).whenComplete(() => _forkSetupLoads.remove(account));
+  return _forkSetupLoads[account] ??= loadBookRequestSetup(api)
+      .then((setup) {
+        final s = (
+          access: setup.access,
+          libraries: setup.libraries,
+          defaults: {
+            for (final entry in setup.defaults.entries)
+              if (!api.forkIsReadOnlyLibrary(entry.value))
+                entry.key: entry.value,
+          },
+        );
+        // An offline read says "no access" or has no libraries; keep only a
+        // whole answer, so the next visit asks again.
+        if (s.access.canRequest && s.libraries.isNotEmpty)
+          _forkSetups[account] = s;
+        return s;
+      })
+      .whenComplete(() {
+        _forkSetupLoads.remove(account);
+      });
 }
 
 /// The cached setup for [account], if it has been read.
