@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../services/fork/folded_list.dart';
 import '../../services/fork/chronicle_cut.dart';
 import '../../services/fork/display_text.dart';
 import '../../services/fork/story_guide_cut.dart';
@@ -19,6 +20,19 @@ export '../../services/fork/story_guide_cut.dart'
 
 const _fromBook = 'From book';
 const _also = 'Also';
+
+/// The first [kNamesShown] other names and how many more, as BookOrbit's
+/// compact cards show them.
+String _foldedAlso(Set<String> aliases) {
+  final all = aliases.toList();
+  final shown = foldedList(all, kNamesShown);
+  final hidden = all.length - shown.length;
+  return [
+    '$_also ${shown.join(', ')}',
+    if (hidden > 0) moreNamesLabel(hidden),
+  ].join(' ');
+}
+
 const _now = 'Now';
 const _openCharacter = 'Open character page';
 const _openInGuide = 'Open in guide';
@@ -113,7 +127,7 @@ class GuideFromBook extends StatelessWidget {
                 Text(
                   [
                     summary.kind,
-                    if (aliases.isNotEmpty) '$_also ${aliases.join(', ')}',
+                    if (aliases.isNotEmpty) _foldedAlso(aliases),
                   ].join(' · '),
                   style: muted,
                 ),

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../services/fork/display_text.dart';
 import '../../services/fork/profile_card.dart';
 import '../../services/fork/profile_prefs.dart';
+import '../../services/fork/story_guide_cut.dart';
+import '../../services/fork/story_guide_model.dart';
+import 'constellations_linked_text.dart';
 
 const _showFewer = 'Show fewer';
 const _mono = 'monospace';
@@ -19,14 +22,26 @@ class ConstellationsProfile extends StatefulWidget {
     required this.texts,
     required this.chapterOf,
     required this.onOpenEntity,
+    this.view,
+    this.selfKey,
+    this.onPeek,
   });
 
   final List<ProfileSection> sections;
+
+  /// With a view, names in text sections and plain facts link to their
+  /// entries, never [selfKey]'s own.
+  final GuideView? view;
+  final String? selfKey;
   final List<ProfileText> texts;
 
   /// The short chapter label for section [s] ("Ch 31").
   final String Function(int s) chapterOf;
   final void Function(String entityKey) onOpenEntity;
+
+  /// Opens the reader where a fact is stated; without it, a fact's info box
+  /// only names the chapter.
+  final void Function(GuideAnchor at)? onPeek;
 
   @override
   State<ConstellationsProfile> createState() => _ConstellationsProfileState();
@@ -197,14 +212,58 @@ class _ConstellationsProfileState extends State<ConstellationsProfile> {
     );
   }
 
-  Widget _chapter(BuildContext context, int s) => Padding(
-    padding: const EdgeInsets.only(left: 10),
-    child: Text(
-      widget.chapterOf(s),
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
+  /// Where a fact comes from, kept behind an info icon so it doesn't crowd
+  /// the row. Tapped, it names the chapter; with a place to go, picking that
+  /// peeks there, as BookOrbit's fact info box does.
+  Widget _chapter(BuildContext context, ProfileFact fact) {
+    final colors = Theme.of(context).colorScheme;
+    final label = 'From ${widget.chapterOf(fact.s)}';
+    final icon = SizedBox(
+      width: 28,
+      height: 24,
+      child: Icon(Icons.info_outline, size: 16, color: colors.onSurfaceVariant),
+    );
+    final at = fact.at;
+    final peek = widget.onPeek;
+    if (at == null || peek == null) {
+      return Tooltip(
+        message: label,
+        triggerMode: TooltipTriggerMode.tap,
+        showDuration: const Duration(seconds: 3),
+        child: icon,
+      );
+    }
+    return MenuAnchor(
+      style: const MenuStyle(
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(6)),
+          ),
+        ),
       ),
-    ),
+      menuChildren: [
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.menu_book_outlined, size: 18),
+          onPressed: () => peek(at),
+          child: Text(label),
+        ),
+      ],
+      builder: (context, menu, _) => Semantics(
+        button: true,
+        label: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => menu.isOpen ? menu.close() : menu.open(),
+          child: icon,
+        ),
+      ),
+    );
+  }
+
+  /// [_chapter] as the last piece of a line of text, so it sits by the words.
+  InlineSpan _chapterSpan(BuildContext context, ProfileFact fact) => WidgetSpan(
+    alignment: PlaceholderAlignment.middle,
+    child: _chapter(context, fact),
   );
 
   /// One fact of a list or rows section.
@@ -218,45 +277,86 @@ class _ConstellationsProfileState extends State<ConstellationsProfile> {
     final body = theme.textTheme.bodyMedium;
     final link = fact.link;
     final name = fact.name;
-    Widget text = Text.rich(
-      TextSpan(
-        style: body,
-        children: [
-          if (name != null) ...[
-            TextSpan(
-              text: section.style == ProfileStyle.list
-                  ? capitaliseFirst(name)
-                  : name,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: link == null ? null : colors.primary,
+    final view = widget.view;
+    if (link == null && view != null) {
+      return _factLine(
+        context,
+        fact,
+        ConstellationsLinkedText(
+          text: name == null ? capitaliseFirst(fact.detail) : fact.detail,
+          view: view,
+          selfKey: widget.selfKey,
+          style: body,
+          onOpenEntity: widget.onOpenEntity,
+          prefix: [
+            if (name != null) ...[
+              TextSpan(
+                text: section.style == ProfileStyle.list
+                    ? capitaliseFirst(name)
+                    : name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-            ),
-            TextSpan(text: ': ${fact.detail}'),
-          ] else
-            TextSpan(
-              text: capitaliseFirst(fact.detail),
-              style: link == null
-                  ? null
-                  : TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: colors.primary,
-                    ),
-            ),
-          if (fact.stage case final stage?)
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: _StageTag(stage),
-            ),
-        ],
-      ),
-    );
-    if (link != null) {
-      text = GestureDetector(
-        onTap: () => widget.onOpenEntity(link),
-        child: text,
+              const TextSpan(text: ': '),
+            ],
+          ],
+          suffix: [
+            if (fact.stage case final stage?)
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: _StageTag(stage),
+              ),
+            _chapterSpan(context, fact),
+          ],
+        ),
       );
     }
+    final linkStyle = link == null
+        ? null
+        : (bool pressed) => constellationsLinkStyle(
+            colors,
+            pressed: pressed,
+            color: body?.color,
+          ).copyWith(fontWeight: FontWeight.w600);
+    return _factLine(
+      context,
+      fact,
+      _PressedLink(
+        onTap: link == null ? null : () => widget.onOpenEntity(link),
+        builder: (pressed) => Text.rich(
+          TextSpan(
+            style: body,
+            children: [
+              if (name != null) ...[
+                TextSpan(
+                  text: section.style == ProfileStyle.list
+                      ? capitaliseFirst(name)
+                      : name,
+                  style:
+                      linkStyle?.call(pressed) ??
+                      const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                TextSpan(text: ': ${fact.detail}'),
+              ] else
+                TextSpan(
+                  text: capitaliseFirst(fact.detail),
+                  style: linkStyle?.call(pressed),
+                ),
+              if (fact.stage case final stage?)
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: _StageTag(stage),
+                ),
+              _chapterSpan(context, fact),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A fact row's bullet, [text] and chapter.
+  Widget _factLine(BuildContext context, ProfileFact fact, Widget text) {
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
@@ -271,7 +371,6 @@ class _ConstellationsProfileState extends State<ConstellationsProfile> {
             ),
           ),
           Expanded(child: text),
-          _chapter(context, fact.s),
         ],
       ),
     );
@@ -305,11 +404,11 @@ class _ConstellationsProfileState extends State<ConstellationsProfile> {
                     alignment: PlaceholderAlignment.middle,
                     child: _StageTag(stage),
                   ),
+                _chapterSpan(context, fact),
               ],
             ),
           ),
         ),
-        _chapter(context, fact.s),
         if (opens)
           Icon(
             open ? Icons.expand_less : Icons.expand_more,
@@ -352,10 +451,19 @@ class _ConstellationsProfileState extends State<ConstellationsProfile> {
         if (!folded)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              tidyLine(text.text),
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
+            child: switch (widget.view) {
+              final view? => ConstellationsLinkedText(
+                text: tidyLine(text.text),
+                view: view,
+                selfKey: widget.selfKey,
+                style: Theme.of(context).textTheme.bodyMedium,
+                onOpenEntity: widget.onOpenEntity,
+              ),
+              null => Text(
+                tidyLine(text.text),
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            },
           ),
       ],
     ),
@@ -381,6 +489,41 @@ class _StageTag extends StatelessWidget {
         label,
         style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
       ),
+    );
+  }
+}
+
+/// A linked fact: the whole row opens the entry, and its link's underline
+/// turns solid while pressed.
+class _PressedLink extends StatefulWidget {
+  const _PressedLink({required this.onTap, required this.builder});
+
+  final VoidCallback? onTap;
+  final Widget Function(bool pressed) builder;
+
+  @override
+  State<_PressedLink> createState() => _PressedLinkState();
+}
+
+class _PressedLinkState extends State<_PressedLink> {
+  bool _pressed = false;
+
+  void _press(bool down) {
+    if (_pressed != down) setState(() => _pressed = down);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onTap = widget.onTap;
+    if (onTap == null) return widget.builder(false);
+    return GestureDetector(
+      onTapDown: (_) => _press(true),
+      onTapCancel: () => _press(false),
+      onTap: () {
+        _press(false);
+        onTap();
+      },
+      child: widget.builder(_pressed),
     );
   }
 }

@@ -305,9 +305,9 @@ String? _newest(List<(GuideAnchor, String)> lines) {
 
 typedef TextSpanPart = ({String text, String? key});
 
-/// Shown names and the shown key each links to (null when two or more
-/// shown entries hold it), with one matcher over all of them, built once per
-/// [GuideView].
+/// Each spelling of a shown name ([_spellings]) and the shown key it links
+/// to (null when two or more shown entries hold it), with one matcher over
+/// all of them, built once per [GuideView].
 typedef _NameMatcher = ({Map<String, String?> owners, RegExp? pattern});
 
 final _matchers = Expando<_NameMatcher>();
@@ -315,15 +315,28 @@ final _matchers = Expando<_NameMatcher>();
 _NameMatcher _matcherFor(GuideView view) =>
     _matchers[view] ??= _buildMatcher(view);
 
+/// How a sentence can write [name]: exactly, or with a leading "The"
+/// lowered mid-sentence. Case for case, so an entry named like a common word
+/// ("Gate") never links ordinary prose ("rebuilds the gate").
+List<String> _spellings(String name) => name.startsWith(RegExp(r'The\s'))
+    ? [name, 't${name.substring(1)}']
+    : [name];
+
+// Shorter names match too much ("A", "I").
+const _minName = 2;
+
 _NameMatcher _buildMatcher(GuideView view) {
   final owners = <String, String?>{};
   for (final entity in view.byKey.values) {
     for (final name in entity.shownNames) {
-      if (name.text.trim().isEmpty) continue;
-      final held = owners[name.text];
-      owners[name.text] = !owners.containsKey(name.text) || held == entity.key
-          ? entity.key
-          : null;
+      final text = name.text.trim();
+      if (text.length < _minName) continue;
+      for (final spelling in _spellings(text)) {
+        final held = owners[spelling];
+        owners[spelling] = !owners.containsKey(spelling) || held == entity.key
+            ? entity.key
+            : null;
+      }
     }
   }
   if (owners.isEmpty) return (owners: owners, pattern: null);
@@ -341,18 +354,27 @@ _NameMatcher _buildMatcher(GuideView view) {
   );
 }
 
-/// [text] split into plain runs and names linked to the shown entry that
-/// holds them. Only names visible at the cut match, longest first, on word
-/// boundaries; a name held by two shown entries stays plain.
-List<TextSpanPart> linkNames(String text, GuideView view) {
+/// [text], one paragraph, split into plain runs and names linked to the
+/// shown entry that holds them, as BookOrbit's `mentionMatcher` does: only
+/// names visible at the cut match, longest first, on word boundaries, case
+/// for case (a leading "The" may be lowered), and each entry links once. A
+/// name held by two shown entries, of [self], or of an entry in [linked]
+/// (linked earlier in the same paragraph) stays plain.
+List<TextSpanPart> linkNames(
+  String text,
+  GuideView view, {
+  String? self,
+  Iterable<String> linked = const [],
+}) {
   final (:owners, :pattern) = _matcherFor(view);
   if (pattern == null || text.isEmpty) return [(text: text, key: null)];
 
+  final done = {...linked};
   final out = <TextSpanPart>[];
   var plainFrom = 0;
   for (final match in pattern.allMatches(text)) {
     final key = owners[match[0]!];
-    if (key == null) continue;
+    if (key == null || key == self || !done.add(key)) continue;
     if (match.start > plainFrom) {
       out.add((text: text.substring(plainFrom, match.start), key: null));
     }

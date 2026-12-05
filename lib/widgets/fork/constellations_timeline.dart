@@ -10,10 +10,45 @@ const _kNoChanges = 'No significant changes';
 const _kYouAreHere = 'You are here';
 const _kGoTo = 'Go to';
 
-/// An entity's visible timeline as a sliver: a chapter label, the note with
-/// name links and a jump per row ("No significant changes" with no jump
-/// when the note is null), then the
-/// reader's own unit marked "You are here" when [currentUnit] is known.
+/// One chapter of the timeline: its label and the entries read in it.
+typedef TimelineChapter = ({String label, List<ChronicleEntry> entries});
+
+/// [timeline] in chapters, in order: entries next to each other with the
+/// same label share one. A chapter with a note drops its no-change entries;
+/// one with only those keeps one, so the chapter still says nothing changed.
+List<TimelineChapter> timelineChapters(
+  List<ChronicleEntry> timeline,
+  String Function(ChronicleEntry entry) labelOf,
+) {
+  final chapters = <TimelineChapter>[];
+  for (final entry in timeline) {
+    final label = labelOf(entry);
+    if (chapters.isEmpty || chapters.last.label != label) {
+      chapters.add((label: label, entries: [entry]));
+    } else {
+      chapters.last.entries.add(entry);
+    }
+  }
+  return [
+    for (final chapter in chapters)
+      if (chapter.entries.any((e) => e.note != null))
+        (
+          label: chapter.label,
+          entries: [
+            for (final e in chapter.entries)
+              if (e.note != null) e,
+          ],
+        )
+      else
+        (label: chapter.label, entries: [chapter.entries.first]),
+  ];
+}
+
+/// An entity's visible timeline as a sliver: each chapter a heading with
+/// what happened in it beneath, a note with name links and a jump each
+/// ("No significant changes" with no jump when nothing did), then the
+/// reader's own unit marked "You are here" when [currentUnit] is known,
+/// under its chapter's heading.
 class ConstellationsTimeline extends StatelessWidget {
   const ConstellationsTimeline({
     super.key,
@@ -44,7 +79,19 @@ class ConstellationsTimeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final here = currentUnit;
-    final rows = timeline.length + (here == null ? 0 : 1);
+    final hereLabel = here == null
+        ? null
+        : here.chapter ?? guideSectionChapter(guide, here.readerS);
+    final chapters = timelineChapters(
+      timeline,
+      (entry) => chronicleChapterLabel(guide, entry),
+    );
+    // You are here joins its chapter when the last one is it.
+    final hereJoins =
+        hereLabel != null &&
+        chapters.isNotEmpty &&
+        chapters.last.label == hereLabel;
+    final count = chapters.length + (hereLabel == null || hereJoins ? 0 : 1);
     final theme = Theme.of(context);
     final note = coverageNote;
     return SliverMainAxisGroup(
@@ -68,101 +115,107 @@ class ConstellationsTimeline extends StatelessWidget {
             ),
           ),
         SliverList.builder(
-          itemCount: rows,
-          itemBuilder: (context, i) => i < timeline.length
-              ? _entry(context, timeline[i])
-              : _here(context, here!),
+          itemCount: count,
+          itemBuilder: (context, i) {
+            if (i == chapters.length) {
+              return _chapter(context, hereLabel!, const [], here: true);
+            }
+            final chapter = chapters[i];
+            final last = i == chapters.length - 1;
+            return _chapter(
+              context,
+              chapter.label,
+              chapter.entries,
+              here: last && hereJoins,
+            );
+          },
         ),
       ],
     );
   }
 
-  Widget _entry(BuildContext context, ChronicleEntry entry) {
+  Widget _chapter(
+    BuildContext context,
+    String label,
+    List<ChronicleEntry> entries, {
+    required bool here,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final label = chronicleChapterLabel(guide, entry);
-    final note = entry.note;
-    return _Row(
-      label: Text(
-        label,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: colors.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      body: note == null
-          ? Text(
-              _kNoChanges,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-                fontStyle: FontStyle.italic,
-              ),
-            )
-          : ConstellationsLinkedText(
-              text: note,
-              view: view,
-              selfKey: entityKey,
-              style: theme.textTheme.bodyMedium,
-              onOpenEntity: onOpenEntity,
-            ),
-      trailing: note == null
-          ? null
-          : IconButton(
-              tooltip: '$_kGoTo $label',
-              visualDensity: VisualDensity.compact,
-              color: colors.onSurfaceVariant,
-              icon: const Icon(Icons.arrow_outward, size: 18),
-              onPressed: () => onAskJump(entry.at),
-            ),
-    );
-  }
-
-  Widget _here(BuildContext context, ReaderUnit unit) {
-    final theme = Theme.of(context);
-    final accent = theme.textTheme.labelMedium?.copyWith(
-      color: theme.colorScheme.primary,
+    final accent = theme.textTheme.labelLarge?.copyWith(
+      color: colors.primary,
       fontWeight: FontWeight.w600,
     );
-    return _Row(
-      label: Text(
-        unit.chapter ?? guideSectionChapter(guide, unit.readerS),
-        style: accent,
-      ),
-      body: Text(_kYouAreHere, style: accent),
-    );
-  }
-}
-
-class _Row extends StatelessWidget {
-  const _Row({required this.label, required this.body, this.trailing});
-
-  final Widget label;
-  final Widget body;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.only(top: 10, bottom: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: SizedBox(width: 62, child: label),
+            Text(
+              label,
+              style: here && entries.isEmpty
+                  ? accent
+                  : theme.textTheme.labelLarge?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
             ),
-            const SizedBox(width: 10),
-            Expanded(child: body),
-            SizedBox(width: 40, child: trailing),
+            for (final entry in entries) _entry(context, entry, label),
+            if (here)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 4),
+                child: Text(_kYouAreHere, style: accent),
+              ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _entry(BuildContext context, ChronicleEntry entry, String label) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final note = entry.note;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            child: note == null
+                ? Text(
+                    _kNoChanges,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  )
+                : ConstellationsLinkedText(
+                    text: note,
+                    view: view,
+                    selfKey: entityKey,
+                    style: theme.textTheme.bodyMedium,
+                    onOpenEntity: onOpenEntity,
+                  ),
+          ),
+        ),
+        SizedBox(
+          width: 40,
+          child: note == null
+              ? null
+              : IconButton(
+                  tooltip: '$_kGoTo $label',
+                  visualDensity: VisualDensity.compact,
+                  color: colors.onSurfaceVariant,
+                  icon: const Icon(Icons.arrow_outward, size: 18),
+                  onPressed: () => onAskJump(entry.at),
+                ),
+        ),
+      ],
     );
   }
 }

@@ -134,6 +134,42 @@ void main() {
     });
   });
 
+  testWidgets('From book folds a long Also to four and a count', (
+    tester,
+  ) async {
+    final guide = _guide([
+      {
+        'key': 'eldest',
+        'name': 'Eldest',
+        'kind': 'character',
+        'names': [
+          _name('Eldest', 1),
+          for (var i = 1; i <= 7; i++) _name('Name$i', 1),
+        ],
+      },
+    ]);
+    final views = cutAll((
+      guide: guide,
+      cut: (s: 11, o: null, placedQuotes: const <String>{}, matches: true),
+    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GuideFromBook(
+            view: views.view,
+            entityKey: 'eldest',
+            chronicle: null,
+            onOpen: () {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('Character · Also Name1, Name2, Name3, Name4 +3 more'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('From book holds still while the definition loads above it', (
     tester,
   ) async {

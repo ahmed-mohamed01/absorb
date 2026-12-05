@@ -586,7 +586,11 @@ void main() {
       await tester.tapOnText(find.textRange.ofSubstring('Cernit').first);
       expect(opened, ['cernit']);
 
-      await tester.tapOnText(find.textRange.ofSubstring('Solfis').first);
+      // Only a paragraph's first mention links, so try each until one opens.
+      final solfis = find.textRange.ofSubstring('Solfis');
+      for (var i = 0; i < solfis.evaluate().length && opened.length < 2; i++) {
+        await tester.tapOnText(solfis.at(i));
+      }
       expect(opened, ['cernit', 'solfis']);
     });
   });

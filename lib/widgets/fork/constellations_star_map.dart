@@ -7,6 +7,7 @@ import '../../services/fork/chronicle_cut.dart';
 import '../../services/fork/star_map.dart';
 import '../../services/fork/story_guide_cut.dart';
 import '../../services/fork/story_guide_model.dart';
+import 'constellations_linked_text.dart';
 
 const _kHelp = 'Tap a star to see its ties. Pinch to zoom, drag to move.';
 const _kOpen = 'Open';
@@ -603,7 +604,13 @@ class ConstellationsStarMapState extends State<ConstellationsStarMap>
         if (about != null)
           Padding(
             padding: const EdgeInsets.only(top: 4, bottom: 6),
-            child: Text(about, style: tt.bodyMedium),
+            child: ConstellationsLinkedText(
+              text: about,
+              view: widget.view,
+              selfKey: key,
+              style: tt.bodyMedium,
+              onOpenEntity: widget.onOpenEntity,
+            ),
           ),
         Row(
           children: [

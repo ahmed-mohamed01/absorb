@@ -575,6 +575,67 @@ void main() {
     );
   });
 
+  group('linkNames, as BookOrbit links mentions', () {
+    late GuideView view;
+    setUp(() => view = _at(bob, _endCh14.$1, _endCh14.$2).view);
+    List<String> keys(List<TextSpanPart> parts) => [
+      for (final part in parts)
+        if (part.key case final key?) key,
+    ];
+
+    test('only the first mention of each entry links', () {
+      final parts = linkNames('Cernit saw Arthur. Cernit left.', view);
+      expect(keys(parts), ['cernit', 'arthur']);
+      expect(parts.last, (text: '. Cernit left.', key: null));
+    });
+
+    test('an entry linked earlier in the paragraph stays plain', () {
+      expect(keys(linkNames('Cernit saw Arthur.', view, linked: {'cernit'})), [
+        'arthur',
+      ]);
+    });
+
+    test("the page's own entry never links", () {
+      expect(keys(linkNames('Cernit saw Arthur.', view, self: 'cernit')), [
+        'arthur',
+      ]);
+    });
+
+    test('names match case for case, so a common word stays prose', () {
+      expect(keys(linkNames('fort Stone and fort stone', view)), isEmpty);
+      expect(keys(linkNames('Fort STONE', view)), isEmpty);
+      expect(keys(linkNames('Fort Stone', view)), ['fort-stone']);
+    });
+
+    test('a leading "The" also matches lowered mid-sentence', () {
+      final guide = _json('bob_guide.json');
+      final arthur =
+          (guide['entities'] as List).firstWhere((e) => e['key'] == 'arthur')
+              as Map;
+      (arthur['names'] as List).add({
+        'text': 'The Old Man',
+        'at': {'s': 1, 'o': 0, 'q': 'Arthur'},
+      });
+      final v = _at(_bob(guide: guide), _endCh14.$1, _endCh14.$2).view;
+      expect(keys(linkNames('Ask the Old Man.', v)), ['arthur']);
+      expect(keys(linkNames('The Old Man left.', v)), ['arthur']);
+      expect(keys(linkNames('Ask the old man.', v)), isEmpty);
+    });
+
+    test('a one-letter name never links', () {
+      final guide = _json('bob_guide.json');
+      final arthur =
+          (guide['entities'] as List).firstWhere((e) => e['key'] == 'arthur')
+              as Map;
+      (arthur['names'] as List).add({
+        'text': 'A',
+        'at': {'s': 1, 'o': 0, 'q': 'Arthur'},
+      });
+      final v = _at(_bob(guide: guide), _endCh14.$1, _endCh14.$2).view;
+      expect(keys(linkNames('A cat.', v)), isEmpty);
+    });
+  });
+
   test('a unique name never links inside a shared longer name', () {
     final guide = _json('bob_guide.json');
     final solfis =

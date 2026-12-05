@@ -4,6 +4,7 @@ import 'package:absorb/services/fork/profile_prefs.dart';
 import 'package:absorb/services/fork/story_guide_model.dart';
 import 'package:absorb/widgets/fork/constellations_entity.dart';
 import 'package:absorb/widgets/fork/constellations_profile.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -111,6 +112,7 @@ Future<List<String>> _show(
   WidgetTester tester,
   StoryGuide guide, {
   Map<String, Object> prefs = const {},
+  List<GuideAnchor>? jumps,
 }) async {
   // A fresh page, so it loads the saved state again.
   await tester.pumpWidget(const SizedBox());
@@ -131,7 +133,7 @@ Future<List<String>> _show(
           view: views.view,
           entityKey: 'eldest',
           cutLabel: '',
-          onAskJump: (_) {},
+          onAskJump: (at) => jumps?.add(at),
           onOpenEntity: opened.add,
         ),
       ),
@@ -144,6 +146,172 @@ Future<List<String>> _show(
 double _top(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
 
 void main() {
+  StoryGuide named(int others) => StoryGuide.fromJson({
+    'entities': [
+      {
+        'key': 'eldest',
+        'name': 'Eldest',
+        'kind': 'character',
+        'names': [
+          _name('Eldest', 1),
+          for (var i = 1; i <= others; i++) _name('Name$i', 1),
+        ],
+        'lines': [
+          {'through': _end(1), 'text': 'A battle-hungry ant.'},
+        ],
+      },
+    ],
+  });
+
+  testWidgets('names in texts and plain facts link once, bonds dotted', (
+    tester,
+  ) async {
+    final guide = StoryGuide.fromJson({
+      'entities': [
+        {
+          'key': 'eldest',
+          'name': 'Eldest',
+          'kind': 'character',
+          'names': [_name('Eldest', 1)],
+          'card': {
+            'v': 1,
+            'tier': 'full',
+            'sections': [
+              {
+                'id': 'history',
+                'label': 'History',
+                'type': 'text',
+                'versions': [
+                  {
+                    'through': _end(2),
+                    'text': 'Raised with Tiny. Tiny stayed. Eldest left.',
+                  },
+                ],
+              },
+              {
+                'id': 'looks',
+                'label': 'Appearance',
+                'type': 'facts',
+                'facts': [_fact('Guarded by Tiny', 3)],
+              },
+              {
+                'id': 'bonds',
+                'label': 'Bonds',
+                'type': 'facts',
+                'facts': [_fact('Tiny: pet', 3)],
+              },
+            ],
+          },
+        },
+        {
+          'key': 'tiny',
+          'name': 'Tiny',
+          'kind': 'character',
+          'names': [_name('Tiny', 2)],
+        },
+      ],
+    });
+    final opened = await _show(tester, guide);
+
+    TextSpan? spanOf(String text, {String? within}) {
+      TextSpan? found;
+      for (final rich in tester.widgetList<RichText>(find.byType(RichText))) {
+        final plain = rich.text.toPlainText();
+        if (within != null && !plain.contains(within)) continue;
+        rich.text.visitChildren((span) {
+          if (span is TextSpan &&
+              span.text == text &&
+              span.recognizer != null) {
+            found ??= span;
+          }
+          return true;
+        });
+      }
+      return found;
+    }
+
+    // One link in the paragraph, and the page's own name stays plain.
+    final history = spanOf('Tiny', within: 'Raised with');
+    expect(history, isNotNull);
+    expect(history!.style?.decorationStyle, TextDecorationStyle.dotted);
+    var links = 0;
+    final rich = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .firstWhere((r) => r.text.toPlainText().contains('Raised with'));
+    rich.text.visitChildren((span) {
+      if (span is TextSpan && span.recognizer != null) links++;
+      return true;
+    });
+    expect(links, 1);
+    (history.recognizer! as TapGestureRecognizer).onTap!();
+    expect(opened, ['tiny']);
+
+    expect(spanOf('Tiny', within: 'Guarded by'), isNotNull);
+
+    final bond = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .firstWhere((r) => r.text.toPlainText().startsWith('Tiny: pet'));
+    TextStyle? bondName;
+    bond.text.visitChildren((span) {
+      if (span is TextSpan && span.text == 'Tiny') bondName = span.style;
+      return true;
+    });
+    expect(bondName?.decorationStyle, TextDecorationStyle.dotted);
+  });
+
+  testWidgets('a fact keeps its chapter in an info box that peeks there', (
+    tester,
+  ) async {
+    final jumps = <GuideAnchor>[];
+    await _show(tester, _guide(), jumps: jumps);
+    final row = find.ancestor(
+      of: find.textContaining('Tough armoured carapace', findRichText: true),
+      matching: find.byType(Row),
+    );
+    final info = find.descendant(
+      of: row.first,
+      matching: find.byIcon(Icons.info_outline),
+    );
+    // Section 3 is Chapter 4.
+    expect(
+      find.descendant(of: row.first, matching: find.text('Ch 4')),
+      findsNothing,
+    );
+    expect(find.text('From Ch 4'), findsNothing);
+    // Right after the text, not out at the row's far edge.
+    expect(tester.getTopLeft(info).dx, lessThan(300));
+    await tester.tap(info);
+    await tester.pumpAndSettle();
+    expect(find.text('From Ch 4'), findsOneWidget);
+    await tester.tap(find.text('From Ch 4'));
+    await tester.pumpAndSettle();
+    expect(jumps, hasLength(1));
+    expect(jumps.single.s, 3);
+    expect(find.text('From Ch 4'), findsNothing);
+  });
+
+  testWidgets('a long Also folds to four with a +N more toggle', (
+    tester,
+  ) async {
+    await _show(tester, named(6));
+    expect(find.text('Also Name1, Name2, Name3, Name4'), findsOneWidget);
+    await tester.tap(find.text('+2 more'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Also Name1, Name2, Name3, Name4, Name5, Name6'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Show fewer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Also Name1, Name2, Name3, Name4'), findsOneWidget);
+  });
+
+  testWidgets('five other names all show, with no toggle', (tester) async {
+    await _show(tester, named(5));
+    expect(find.text('Also Name1, Name2, Name3, Name4, Name5'), findsOneWidget);
+    expect(find.textContaining('more'), findsNothing);
+  });
+
   testWidgets('an ended intro does not bring back the held-back line', (
     tester,
   ) async {
@@ -291,10 +459,10 @@ void main() {
   testWidgets('long sections show six until Show all', (tester) async {
     await _show(tester, _guide());
 
-    expect(find.text('Skill 6', findRichText: true), findsNothing);
+    expect(find.textContaining('Skill 6', findRichText: true), findsNothing);
     await tester.tap(find.text('Show all 8'));
     await tester.pumpAndSettle();
-    expect(find.text('Skill 6', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Skill 6', findRichText: true), findsOneWidget);
     expect(find.text('Show fewer'), findsOneWidget);
   });
 
@@ -310,11 +478,17 @@ void main() {
   ) async {
     await _show(tester, _guide());
 
-    expect(find.text('Tough armoured carapace'), findsOneWidget);
+    expect(
+      find.textContaining('Tough armoured carapace', findRichText: true),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Appearance'));
 
     await tester.pumpAndSettle();
-    expect(find.text('Tough armoured carapace'), findsNothing);
+    expect(
+      find.textContaining('Tough armoured carapace', findRichText: true),
+      findsNothing,
+    );
     await tester.pump(const Duration(milliseconds: 10));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('fork_guide_folded_sections'), ['looks']);
@@ -327,13 +501,16 @@ void main() {
       },
     );
     expect(find.text('Appearance'), findsOneWidget);
-    expect(find.text('Tough armoured carapace'), findsNothing);
+    expect(
+      find.textContaining('Tough armoured carapace', findRichText: true),
+      findsNothing,
+    );
   });
 
   testWidgets('a bond names its entry and opens it', (tester) async {
     final opened = await _show(tester, _guide());
 
-    await tester.tap(find.text('Tiny: pet', findRichText: true));
+    await tester.tap(find.textContaining('Tiny: pet', findRichText: true));
     expect(opened, ['tiny']);
   });
 

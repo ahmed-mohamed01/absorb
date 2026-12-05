@@ -35,6 +35,7 @@ class ProfileFact {
     required this.s,
     this.stage,
     this.link,
+    this.at,
   });
 
   /// The text before the colon, when the fact names something.
@@ -47,6 +48,9 @@ class ProfileFact {
 
   /// The entry [name] (or a row's whole text) names, other than this one.
   final String? link;
+
+  /// Where the book states the fact, for a peek there.
+  final GuideAnchor? at;
 }
 
 class ProfileSection {
@@ -170,8 +174,14 @@ ProfileSection abilitiesSection(AbilitiesSnapshot snapshot) {
               name: item.name,
               detail: detail,
               s: item.since.s,
+              at: item.since,
             ),
-            _ => ProfileFact(name: null, detail: item.name, s: item.since.s),
+            _ => ProfileFact(
+              name: null,
+              detail: item.name,
+              s: item.since.s,
+              at: item.since,
+            ),
           },
     ],
   );
@@ -269,6 +279,7 @@ List<ProfileFact> _facts(
             ? _stageLabel(card, strands, fact.strand, visible)
             : null,
         link: linkName == null ? null : linkOf(linkName),
+        at: fact.from,
       ),
     ));
   }

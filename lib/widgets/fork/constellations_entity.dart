@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/fork/display_text.dart';
+import '../../services/fork/folded_list.dart';
 import '../../services/fork/chronicle_cut.dart';
 import '../../services/fork/guide_chapters.dart';
 import '../../services/fork/guide_rank.dart';
@@ -27,6 +28,7 @@ const _object = 'Object';
 const _idea = 'Idea';
 const _term = 'Term';
 const _also = 'Also';
+const _showFewerNames = 'Show fewer';
 const _whoTheyAre = 'Who they are';
 const _whatItIs = 'What it is';
 const _now = 'Now';
@@ -157,6 +159,9 @@ class ConstellationsEntityPage extends StatefulWidget {
 }
 
 class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
+  /// Every other name shows, not the first [kNamesShown].
+  bool _allNames = false;
+
   @override
   void initState() {
     super.initState();
@@ -243,6 +248,9 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
                 texts: texts,
                 chapterOf: _chapterOf,
                 onOpenEntity: widget.onOpenEntity,
+                view: view,
+                selfKey: entityKey,
+                onPeek: widget.onAskJump,
               ),
             ],
           ),
@@ -370,12 +378,7 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
                           if (aliases.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                '$_also ${aliases.join(', ')}',
-                                style: text.bodyMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
+                              child: _otherNames(text, colors, aliases),
                             ),
                           if (about != null || now != null) ...[
                             const SizedBox(height: 16),
@@ -432,6 +435,34 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
     );
   }
 
+  /// Also and the other names, folded past [kNamesShown] behind a toggle,
+  /// as BookOrbit's entry sheet does.
+  Widget _otherNames(TextTheme text, ColorScheme colors, Set<String> aliases) {
+    final all = aliases.toList();
+    final shown = _allNames ? all : foldedList(all, kNamesShown);
+    final hidden = all.length - shown.length;
+    final line = Text(
+      '$_also ${shown.join(', ')}',
+      style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+    );
+    if (hidden == 0 && !_allNames) return line;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      children: [
+        line,
+        TextButton(
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          onPressed: () => setState(() => _allNames = !_allNames),
+          child: Text(_allNames ? _showFewerNames : moreNamesLabel(hidden)),
+        ),
+      ],
+    );
+  }
+
   static bool _hasSkills(ProfileCard? card) =>
       card?.sections.any((s) => s.id == 'skills') ?? false;
 
@@ -472,11 +503,14 @@ class _ConstellationsEntityPageState extends State<ConstellationsEntityPage> {
               ),
             if (role != null) ...[
               const SizedBox(height: 8),
-              Text(
-                '$_inTheStory: ${tidyLine(role)}',
+              ConstellationsLinkedText(
+                text: '$_inTheStory: ${tidyLine(role)}',
+                view: widget.view,
+                selfKey: widget.entityKey,
                 style: text.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
+                onOpenEntity: widget.onOpenEntity,
               ),
             ],
             if (lastSeenChapter != null) ...[
