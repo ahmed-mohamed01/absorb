@@ -21,6 +21,59 @@ Map<String, dynamic> _job(
 };
 
 void main() {
+  test('quota presence and timing override the legacy provider error', () {
+    GuideJob parse(Map<String, dynamic> quota) => GuideJob.fromJson({
+      'state': 'paused',
+      'reason': 'provider-down',
+      'quota': quota,
+    })!;
+
+    expect(parse({}).waitingForQuota, isTrue);
+    expect(readingGuideReasonText(parse({})), 'Waiting for the AI quota');
+    const until = '2026-12-04T14:00:00Z';
+    expect(
+      readingGuideReasonText(parse({'until': until, 'known': true})),
+      contains('Quota resets'),
+    );
+    expect(
+      readingGuideReasonText(parse({'until': until, 'known': false})),
+      contains('Next check'),
+    );
+  });
+
+  test('imported guide identifies its origin without a source edition', () {
+    final status = ReadingGuideStatus.fromJson({
+      'canManage': true,
+      'build': {'allowed': true},
+      'guide': {'origin': 'import', 'copies': 2},
+    })!;
+    expect(status.provenance, 'Imported guide');
+    expect(status.source, isNull);
+    expect(status.copies, 2);
+  });
+
+  test(
+    'unknown origins and incomplete source identities cannot authorize actions',
+    () {
+      for (final guide in [
+        {'origin': 'unrecognized'},
+        {
+          'origin': 'copy',
+          'source': {'bookId': 9},
+        },
+      ]) {
+        expect(
+          ReadingGuideStatus.fromJson({
+            'canManage': true,
+            'build': {'allowed': true},
+            'guide': guide,
+          }),
+          isNull,
+        );
+      }
+    },
+  );
+
   test('fromJson parses a manager\'s running job', () {
     final s = _status({
       'canManage': true,

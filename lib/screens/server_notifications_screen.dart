@@ -157,6 +157,7 @@ class _ServerNotificationsScreenState extends State<ServerNotificationsScreen> {
         BookRequestsScreen.open(context, openList: true);
       case NotificationLinkKind.achievements:
         forkOpenAwards(context); // Fork: the Stats tab's Awards
+      case NotificationLinkKind.importedGuides: await ForkNotifications.openImportedGuides(context, api); // Fork
       case null:
         break;
     }

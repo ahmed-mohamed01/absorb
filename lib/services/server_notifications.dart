@@ -3,6 +3,7 @@
 /// shared types (packages/types/src/notification.ts).
 library;
 
+part 'fork/imported_guide_notifications.dart'; // Fork
 enum NotificationSeverity { success, warning, error }
 
 const _s = NotificationSeverity.success;
@@ -11,6 +12,7 @@ const _e = NotificationSeverity.error;
 
 /// Each type's category and how it went, as BookOrbit defines them.
 const Map<String, (String, NotificationSeverity)> _typeMeta = {
+  ..._forkImportedGuideMeta, // Fork
   'scan_completed': ('scanning', _s),
   'scan_failed': ('scanning', _e),
   'books_unavailable': ('scanning', _w),
@@ -84,7 +86,7 @@ String resolveNotificationLevel(Object? raw) {
 }
 
 /// Where a notification's link goes, among the places Absorb can open.
-enum NotificationLinkKind { book, requests, achievements }
+enum NotificationLinkKind { book, requests, achievements, importedGuides } // Fork
 
 class NotificationLink {
   final NotificationLinkKind kind;
@@ -95,6 +97,7 @@ class NotificationLink {
     if (url == null || url.isEmpty) return null;
     final uri = Uri.tryParse(url);
     if (uri == null) return null;
+    if (uri.path == _importedGuidesPath) return _importedGuidesLink; // Fork
     final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return null;
     if (parts[0] == 'book' && parts.length > 1 && int.tryParse(parts[1]) != null) {
@@ -143,6 +146,7 @@ class ServerNotification {
 
   NotificationLink? get link =>
       NotificationLink.parse(actionUrl) ??
+      (_forkImportedGuideMeta.containsKey(type) ? _importedGuidesLink : null) ?? // Fork
       (type == 'achievement_unlocked' ? const NotificationLink(NotificationLinkKind.achievements) : null);
 
   /// The time it last happened.

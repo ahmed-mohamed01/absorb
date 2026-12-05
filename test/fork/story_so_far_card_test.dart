@@ -228,6 +228,43 @@ void main() {
     expect(watched, ['initial', 'page 5']);
   });
 
+  testWidgets('a new guide reloads the open recap at the same position', (
+    tester,
+  ) async {
+    final changes = StreamController<void>.broadcast();
+    addTearDown(changes.close);
+    final watches = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StorySoFarCard(
+            cfi: 'same position',
+            offline: false,
+            guideChanges: changes.stream,
+            watch: (position, {bool full = false}) {
+              watches.add(position);
+              return Stream.value(
+                _recap(
+                  stop: StoryRecapStop(
+                    'ok',
+                    text: watches.length == 1 ? 'Old recap' : 'New recap',
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Old recap'), findsOneWidget);
+    changes.add(null);
+    await tester.pumpAndSettle();
+    expect(watches, ['same position', 'same position']);
+    expect(find.text('Old recap'), findsNothing);
+    expect(find.text('New recap'), findsOneWidget);
+  });
+
   testWidgets('a recreated card requests its own stream', (tester) async {
     var watches = 0;
     Widget host() => MaterialApp(

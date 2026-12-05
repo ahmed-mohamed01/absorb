@@ -21,20 +21,35 @@ extension _ForkConstellations on EbookReaderViewState {
   /// Called on every relocation; the first one starts the guide watch, so
   /// the webview exists by the time a guide arrives.
   void _forkConstellationsRelocated() {
-    if (_forkConstellationsTried[this] != true) _forkConstellationsStart();
+    final offline = context.read<LibraryProvider>().isOffline;
+    final session = _forkConstellations[this];
+    if (_forkConstellationsTried[this] != true ||
+        (session?.shouldReconnect(offline: offline) ?? false)) {
+      session?.dispose();
+      _forkConstellations[this] = null;
+      _forkConstellationsStart(offline: offline);
+    }
     _forkConstellations[this]?.relocated();
     _forkGuideLinksRelocated();
   }
 
-  void _forkConstellationsStart() {
+  void _forkConstellationsStart({required bool offline}) {
     _forkConstellationsTried[this] = true;
-    _forkConstellationsOpenedAt[this] = DateTime.now();
+    _forkConstellationsOpenedAt[this] ??= DateTime.now();
     final api = _readingApi;
     final ino = widget.ebookFile['ino'];
     final fileId = ino == null ? '' : '$ino';
     if (api is! BookOrbitApiService || fileId.isEmpty) return;
     final session = ConstellationsSession(
-      guides: _forkStoryGuides.watch(api, _forkGuideServerKey(api), fileId),
+      startedOffline: offline,
+      guides: _forkStoryGuides.watch(
+        api,
+        _forkGuideServerKey(api),
+        fileId,
+        bookId: int.tryParse(widget.itemId),
+        live: true,
+        offline: offline,
+      ),
       bridgeFor: (guide) => StoryCutBridge.withCall(guide, (body, args) async {
         final wc = _epubController?.webViewController;
         if (wc == null) throw StateError('Reader web view is unavailable');
@@ -118,7 +133,7 @@ extension _ForkConstellations on EbookReaderViewState {
             )
           : null;
       await session.watchPage();
-      if (!mounted) {
+      if (!mounted || _forkConstellations[this] != session) {
         session.unwatchPage();
         return;
       }

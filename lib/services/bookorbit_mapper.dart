@@ -86,6 +86,7 @@ class BookOrbitMapper {
       'createdAt': ms(lib['createdAt']),
       'lastUpdate': ms(lib['updatedAt']),
       'bookCount': lib['bookCount'],
+      if (lib.containsKey('accessLevel')) 'accessLevel': lib['accessLevel'], // Fork
     };
   }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:absorb/services/fork/story_guide_socket.dart';
 import 'package:absorb/widgets/fork/reading_guide_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,15 +45,25 @@ const _ready = {
 };
 
 class _Rig {
-  _Rig(this.first, {this.on = true});
+  _Rig(this.first, {this.on = true, this.live});
   final Map<String, dynamic> first;
+  var statusReads = 0;
+  final nextStatuses = <Map<String, dynamic>>[];
   final bool on;
+  final Stream<StoryGuideEvent>? live;
   final actions = <String>[];
   late final controller = ReadingGuideController(
     bookId: 7,
     cacheKey: 'k',
     available: () async => on,
-    status: (_, {String? etag}) async => (code: 200, json: first, etag: '"a"'),
+    status: (_, {String? etag}) async {
+      statusReads++;
+      return (
+        code: 200,
+        json: nextStatuses.isEmpty ? first : nextStatuses.removeAt(0),
+        etag: '"$statusReads"',
+      );
+    },
     start: (_) async => _act('start'),
     retry: (_) async => _act('retry'),
     cancel: (_) async => _act('cancel'),
@@ -61,6 +72,7 @@ class _Rig {
     remove: (_, {required bool keepFixes}) async =>
         _act(keepFixes ? 'delete keep' : 'delete all'),
     notifications: const Stream.empty(),
+    watch: live == null ? null : () => live!,
     timer: (d, r) => _NoTimer(),
   );
   _Reply _act(String name) {
@@ -87,8 +99,9 @@ Future<_Rig> _pump(
   bool on = true,
   bool offline = false,
   double after = 0,
+  Stream<StoryGuideEvent>? live,
 }) async {
-  final rig = _Rig(status, on: on);
+  final rig = _Rig(status, on: on, live: live);
   await tester.runAsync(rig.controller.load);
   await tester.pumpWidget(
     MaterialApp(
@@ -128,6 +141,188 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     ReadingGuideController.forgetAll();
+  });
+
+  testWidgets('source deletion always warns even with zero copies', (
+    tester,
+  ) async {
+    await _pump(tester, {
+      ..._ready,
+      'guide': {'copies': 0},
+    });
+    await _open(tester);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('deletes any dependent copies'), findsOneWidget);
+  });
+
+  testWidgets('the open card offers Rebuild after the live job completes', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final live = StreamController<StoryGuideEvent>.broadcast();
+    addTearDown(live.close);
+    final rig = await _pump(tester, _overGuide('running'), live: live.stream);
+    await _open(tester);
+    expect(find.text('Rebuild from scratch'), findsNothing);
+
+    rig.nextStatuses.add(_outdated);
+    await tester.runAsync(() async {
+      live.add(StoryGuideEvent.changed);
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Rebuild from scratch'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+  });
+
+  const source = {
+    'bookId': 4,
+    'fileId': 17,
+    'title': 'First edition',
+    'format': 'epub',
+  };
+
+  testWidgets('delete asks again when the number of dependent copies changes', (
+    tester,
+  ) async {
+    final zero = {
+      ..._ready,
+      'guide': {'copies': 0},
+    };
+    final two = {
+      ..._ready,
+      'guide': {'copies': 2},
+    };
+    final rig = await _pump(tester, zero);
+    await _open(tester);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Dependent copies: 0'), findsOneWidget);
+
+    rig.nextStatuses.addAll([two, two]);
+    await tester.tap(find.text('Delete guide, keep fixes'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, isEmpty);
+    expect(find.textContaining('Dependent copies: 2'), findsOneWidget);
+    await tester.tap(find.text('Delete guide and fixes'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['delete all']);
+  });
+
+  testWidgets('delete warns about dependents of a copy with no source', (
+    tester,
+  ) async {
+    final rig = await _pump(tester, {
+      ..._ready,
+      'guide': {'origin': 'copy', 'copies': 2},
+    });
+    await _open(tester);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('may also delete'), findsOneWidget);
+    expect(find.textContaining('Dependent copies: 2'), findsOneWidget);
+    await tester.tap(find.text('Delete guide, keep fixes'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['delete keep']);
+  });
+
+  testWidgets('local copy delete ignores unseen changes to the source', (
+    tester,
+  ) async {
+    final rig = await _pump(tester, {
+      ..._ready,
+      'guide': {'origin': 'copy', 'source': source, 'copies': 1},
+    });
+    await _open(tester);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Dependent copies:'), findsNothing);
+
+    rig.nextStatuses.add({
+      ..._overGuide('running'),
+      'guide': {'origin': 'copy', 'source': source, 'copies': 2},
+    });
+    await tester.tap(find.text('Delete guide, keep fixes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete the Reading Guide?'), findsNothing);
+    expect(rig.actions, ['delete keep']);
+  });
+
+  testWidgets('update asks again when the file starts following a source', (
+    tester,
+  ) async {
+    final rig = await _pump(tester, _outdated);
+    await _open(tester);
+    final confirm = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.widgetWithText(FilledButton, 'Update'),
+    );
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Affected edition · This edition'),
+      findsOneWidget,
+    );
+
+    final followed = {
+      ..._outdated,
+      'guide': {'origin': 'copy', 'source': source, 'outdated': true},
+    };
+    rig.nextStatuses.addAll([followed, followed]);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(rig.actions, isEmpty);
+    expect(
+      find.textContaining('Affected edition · First edition'),
+      findsOneWidget,
+    );
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['update']);
+  });
+
+  testWidgets('a followed copy shows provenance and names the update target', (
+    tester,
+  ) async {
+    await _pump(tester, {
+      ..._outdated,
+      'guide': {'origin': 'copy', 'source': source, 'outdated': true},
+    }, storySoFar: const Text('Recap content'));
+    await _open(tester);
+    expect(
+      find.text('Copied from First edition (EPUB · file 17)'),
+      findsOneWidget,
+    );
+    expect(find.text('Recap content'), findsOneWidget);
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Affected edition · First edition'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('quota pause offers cancel and names the followed job target', (
+    tester,
+  ) async {
+    final status = _job('paused', reason: 'provider-down');
+    (status['job'] as Map)['quota'] = {};
+    status['guide'] = {'origin': 'copy', 'source': source};
+    final rig = await _pump(tester, status);
+    await _open(tester);
+    expect(find.text('Waiting for the AI quota'), findsWidgets);
+    expect(find.text('Try again'), findsNothing);
+    await tester.tap(find.text('Cancel build'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, isEmpty);
+    expect(
+      find.textContaining('Affected edition · First edition'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel build').last);
+    await tester.pumpAndSettle();
+    expect(rig.actions, ['cancel']);
   });
 
   testWidgets('collapsed by default shows header only', (tester) async {
@@ -198,6 +393,14 @@ void main() {
     );
     expect(find.text('Dismiss'), findsOneWidget);
     await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(rig.actions, isEmpty);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Try again'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(rig.actions, ['retry']);
   });
@@ -298,7 +501,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text(
+      find.textContaining(
         'Replaces the guide for everyone who reads this book. Fixes made '
         'for everyone are kept. About 25 minutes.',
       ),
@@ -321,7 +524,10 @@ void main() {
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(find.text('Delete the Reading Guide?'), findsOneWidget);
-    expect(find.text('Everyone who reads this book loses it.'), findsOneWidget);
+    expect(
+      find.textContaining('Everyone who reads this book loses it.'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Delete guide, keep fixes'));
     await tester.pumpAndSettle();
     expect(rig.actions, ['delete keep']);
@@ -335,10 +541,7 @@ void main() {
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(
-      find.text(
-        'Everyone who reads this book loses it. The build in progress '
-        'stops too.',
-      ),
+      find.textContaining('The build in progress stops too.'),
       findsOneWidget,
     );
     await tester.tap(find.text('Delete guide and fixes'));

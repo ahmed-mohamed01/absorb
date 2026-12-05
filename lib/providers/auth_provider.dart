@@ -1,3 +1,4 @@
+import '../services/fork/library_delete_access.dart'; // Fork
 import 'dart:async';
 import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -167,6 +168,7 @@ class AuthProvider extends ChangeNotifier {
     return perms?['delete'] == true;
   }
 
+  bool forkCanDeleteIn(Iterable<dynamic> libraries, Iterable<Object?> libraryIds) => forkCanDeleteBooks(permitted: canDelete, bookOrbit: isBookOrbit, account: _userJson?['bookOrbit'], libraries: libraries, libraryIds: libraryIds); // Fork
   /// True when the server allows this user to download library item files.
   bool get canDownload {
     final perms = _userJson?['permissions'] as Map<String, dynamic>?;

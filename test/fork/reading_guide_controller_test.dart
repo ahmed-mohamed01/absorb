@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:absorb/services/fork/reading_guide_controller.dart';
+import 'package:absorb/services/fork/reading_guide_status.dart';
+import 'package:absorb/services/fork/story_guide_socket.dart';
 import 'package:absorb/services/server_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,7 +43,10 @@ class _FakeTimer implements Timer {
 }
 
 class _Rig {
-  _Rig({this.available = true});
+  _Rig({this.available = true, this.watch});
+
+  final Stream<StoryGuideEvent> Function()? watch;
+  var contentRefreshes = 0;
 
   bool? available;
   final timers = <_FakeTimer>[];
@@ -73,6 +78,10 @@ class _Rig {
     remove: (id, {required bool keepFixes}) async =>
         _act(keepFixes ? 'delete keep' : 'delete all'),
     notifications: notifications.stream,
+    watch: watch,
+    refreshContent: () async {
+      contentRefreshes++;
+    },
     timer: (delay, run) {
       final t = _FakeTimer(delay, run);
       timers.add(t);
@@ -103,6 +112,71 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     ReadingGuideController.forgetAll();
   });
+
+  test(
+    'live changes refresh the open guide, with polling as fallback',
+    () async {
+      final live = StreamController<StoryGuideEvent>.broadcast();
+      final rig = _Rig(watch: () => live.stream);
+      const settle = Duration(milliseconds: 180);
+      rig.statusReplies.add((code: 200, json: _ready, etag: '"a"'));
+      await rig.controller.load();
+      expect(rig.live.delay, const Duration(seconds: 60));
+
+      live.add(StoryGuideEvent.queueChanged);
+      await Future<void>.delayed(settle);
+      expect(rig.statusCalls, 1);
+
+      final queued = {
+        ..._ready,
+        'job': {'state': 'queued', 'position': 3},
+      };
+      rig.statusReplies.add((code: 200, json: queued, etag: '"b"'));
+      live.add(StoryGuideEvent.changed);
+      await Future<void>.delayed(settle);
+      expect(rig.statusCalls, 2);
+      expect(rig.controller.status?.job?.position, 3);
+      expect(rig.contentRefreshes, greaterThan(0));
+
+      rig.statusReplies.add((
+        code: 200,
+        json: {
+          ...queued,
+          'job': {'state': 'queued', 'position': 1},
+        },
+        etag: '"c"',
+      ));
+      live.add(StoryGuideEvent.queueChanged);
+      await Future<void>.delayed(settle);
+      expect(rig.controller.status?.job?.position, 1);
+
+      rig.statusReplies.add((
+        code: 200,
+        json: {
+          ..._ready,
+          'build': {'allowed': true},
+        },
+        etag: '"d"',
+      ));
+      live.add(StoryGuideEvent.changed);
+      await Future<void>.delayed(settle);
+      expect(readingGuideActions(rig.controller.status!).rebuild, isTrue);
+
+      final refreshes = rig.contentRefreshes;
+      rig.statusReplies.add((code: 503, json: null, etag: null));
+      live.add(StoryGuideEvent.changed);
+      await Future<void>.delayed(settle);
+      expect(rig.contentRefreshes, refreshes + 1);
+      expect(rig.controller.status?.hasGuide, isTrue);
+
+      rig.controller.visible = false;
+      expect(live.hasListener, isFalse);
+      expect(rig.anyLive, isFalse);
+      rig.controller.dispose();
+      await live.close();
+      await rig.notifications.close();
+    },
+  );
 
   test('cached status shows before the network answers', () async {
     SharedPreferences.setMockInitialValues({
@@ -284,11 +358,18 @@ void main() {
     final rig = _Rig();
     rig.statusReplies.add((code: 200, json: _ready, etag: '"r"'));
     await rig.controller.load();
-    rig.actionReplies.add((code: 202, json: _running(), etag: null));
+    Map<String, dynamic> started(String kind) => {
+      ..._ready,
+      'job': {'kind': kind, 'state': 'queued'},
+    };
+    rig.actionReplies.add((code: 202, json: started('update'), etag: null));
     await rig.controller.update();
-    expect(rig.controller.status!.job, isNotNull);
-    rig.actionReplies.add((code: 202, json: _running(), etag: null));
+    expect(rig.controller.status!.job?.kind, 'update');
+    rig.statusReplies.add((code: 200, json: _ready, etag: '"completed"'));
+    await rig.fire();
+    rig.actionReplies.add((code: 202, json: started('rebuild'), etag: null));
     await rig.controller.rebuild();
+    expect(rig.controller.status!.job?.kind, 'rebuild');
     expect(rig.actions, ['update', 'rebuild']);
     expect(rig.controller.takeError(), isNull);
   });
@@ -307,6 +388,7 @@ void main() {
     rig.statusReplies.add((code: 200, json: _ready, etag: '"r"'));
     await rig.controller.load();
     rig.actionReplies.add((code: 200, json: _none, etag: null));
+    rig.statusReplies.add((code: 200, json: _none, etag: '"none"'));
     await rig.controller.delete(keepFixes: true);
     expect(rig.controller.status!.hasGuide, isFalse);
     rig.actionReplies.add((code: 200, json: _none, etag: null));
@@ -478,31 +560,72 @@ void main() {
     expect(rig.controller.status!.hasGuide, isTrue);
   });
 
+  test(
+    'cached actions stay disabled until the first status is validated',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'fork_reading_guide_v1:slow': jsonEncode({
+          'etag': '"old"',
+          'json': _running(),
+        }),
+      });
+      final held = Completer<({int code, Object? json, String? etag})>();
+      var actionCalls = 0;
+      final slow = ReadingGuideController(
+        bookId: 7,
+        cacheKey: 'slow',
+        available: () async => true,
+        status: (_, {String? etag}) => held.future,
+        start: (_) async => (code: 202, json: _running(), etag: null),
+        retry: (_) async => (code: 200, json: _running(), etag: null),
+        cancel: (_) async {
+          actionCalls++;
+          return (code: 200, json: _none, etag: null);
+        },
+        notifications: const Stream.empty(),
+        timer: (d, r) => _FakeTimer(d, r),
+      );
+      addTearDown(slow.dispose);
+      final loaded = slow.load();
+      await pump();
+      expect(slow.status!.job, isNotNull);
+      expect(slow.canAct, isFalse);
+      await slow.cancel();
+      expect(actionCalls, 0);
+      held.complete((code: 304, json: null, etag: '"old"'));
+      await loaded;
+      expect(slow.canAct, isTrue);
+      await slow.cancel();
+      expect(actionCalls, 1);
+    },
+  );
+
   test('a status reply sent before an action does not undo it', () async {
-    final rig = _Rig();
-    rig.statusReplies.add((code: 200, json: _running(), etag: '"a"'));
-    await rig.controller.load();
     final held = Completer<({int code, Object? json, String? etag})>();
-    final slow = ReadingGuideController(
+    var calls = 0;
+    final controller = ReadingGuideController(
       bookId: 7,
-      cacheKey: 'slow',
+      cacheKey: 'slow-poll',
       available: () async => true,
-      status: (_, {String? etag}) => held.future,
+      status: (_, {String? etag}) async {
+        if (++calls == 1) return (code: 200, json: _running(), etag: '"first"');
+        return held.future;
+      },
       start: (_) async => (code: 202, json: _running(), etag: null),
       retry: (_) async => (code: 200, json: _running(), etag: null),
       cancel: (_) async => (code: 200, json: _none, etag: null),
       notifications: const Stream.empty(),
       timer: (d, r) => _FakeTimer(d, r),
     );
-    addTearDown(slow.dispose);
-    unawaited(slow.load());
-    await pump();
-    await pump();
-    await slow.cancel();
-    expect(slow.status!.job, isNull);
+    addTearDown(controller.dispose);
+    await controller.load();
+    controller.visible = false;
+    controller.visible = true;
+    expect(calls, 2);
+    await controller.cancel();
     held.complete((code: 200, json: _running(), etag: '"old"'));
     await pump();
-    expect(slow.status!.job, isNull);
+    expect(controller.status!.job, isNull);
   });
 
   test('a failed job is not polled; a paused one waits 60 s', () async {
