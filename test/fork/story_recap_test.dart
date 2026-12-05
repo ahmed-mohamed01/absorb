@@ -105,6 +105,44 @@ void main() {
   });
 
   test(
+    'a replacement guide skips the old recap cache at the same position',
+    () async {
+      replies.addAll([
+        RecapFresh(_reply(summaries: ['Old'])),
+        RecapFresh(_reply(summaries: ['New'])),
+      ]);
+      await watch(here);
+      await store.invalidate('server-a', '42');
+      final updated = await watch(here);
+      expect(updated.single.previously.single.title, 'New');
+      expect(sentStops, [true, true]);
+      expect((await stored())?.previously.single.title, 'New');
+    },
+  );
+
+  test(
+    'two open recaps both receive the replacement at the same position',
+    () async {
+      replies.addAll([
+        RecapFresh(_reply(summaries: ['Old'])),
+        RecapFresh(_reply(summaries: ['New'])),
+        RecapFresh(_reply(summaries: ['New'])),
+      ]);
+      await watch(here);
+      await store.invalidate('server-a', '42');
+      final updates = await Future.wait([
+        store.watch(api, 'server-a', '42', here).single,
+        store.watch(api, 'server-a', '42', here).single,
+      ]);
+      expect(updates.map((recap) => recap.previously.single.title), [
+        'New',
+        'New',
+      ]);
+      expect((await stored())?.previously.single.title, 'New');
+    },
+  );
+
+  test(
     'a skipped reply for another position requests and stores its answer',
     () async {
       replies.addAll([

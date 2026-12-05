@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'theme/surfaces.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../main.dart' show rootNavigatorKey;
@@ -25,6 +26,8 @@ import '../../services/server_notifications.dart';
 import '../book_detail_sheet.dart' show showBookDetailSheet;
 import '../overlay_toast.dart';
 import 'shelf_sheet_frame.dart';
+
+const _openImportedGuidesFailed = "Couldn't open BookOrbit's imported guides.";
 
 /// The notifications kept between openings, so the sheet opens whole and
 /// refreshes in place, and the one way to open them.
@@ -53,6 +56,19 @@ class ForkNotifications {
 
   /// Whether the sheet is open, so the toast for a new one stays quiet.
   static bool get isOpen => _openSheets > 0;
+
+  static Future<void> openImportedGuides(BuildContext context, ApiService api) async {
+    final uri = forkImportedGuidesUri(api.baseUrl);
+    try {
+      if (uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {
+      // Fall through to the same message as an unavailable browser.
+    }
+    if (!context.mounted) return;
+    showOverlayToast(context, _openImportedGuidesFailed, icon: Icons.error_outline_rounded);
+  }
 
   /// Whether each account may see notifications (BookOrbit's
   /// notification_access, not a demo account), once asked.
@@ -227,6 +243,8 @@ class _SheetState extends State<_Sheet> {
         BookRequestsScreen.open(app, openList: true);
       case NotificationLinkKind.achievements:
         forkOpenAwards(app);
+      case NotificationLinkKind.importedGuides:
+        await ForkNotifications.openImportedGuides(app, widget.api);
     }
   }
 

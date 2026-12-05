@@ -22,7 +22,7 @@ StoryGuide _bob({Map<String, int>? importance, bool chronicle = true}) {
       if (rank != null) e['importance'] = rank;
     }
   }
-  return StoryGuide.fromJson(json);
+  return StoryGuide.fromJson(json).withProvenance(null);
 }
 
 // Chapter 14 is section 21; the start of Chapter 15 is its end.

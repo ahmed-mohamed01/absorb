@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:absorb/services/api_service.dart';
 import 'package:absorb/services/fork/corner_style.dart';
 import 'package:absorb/services/fork/page_names.dart';
 import 'package:absorb/services/fork/story_guide_cut.dart';
 import 'package:absorb/services/fork/story_guide_model.dart';
 import 'package:absorb/services/fork/theme/corners.dart';
 import 'package:absorb/widgets/fork/constellations_entity.dart';
+import 'package:absorb/widgets/fork/constellations_from_page.dart';
 import 'package:absorb/widgets/fork/constellations_list.dart';
 import 'package:absorb/widgets/fork/constellations_session.dart';
 import 'package:absorb/widgets/fork/constellations_sheet.dart';
@@ -17,7 +19,11 @@ import 'package:absorb/widgets/fork/constellations_tie_web.dart';
 import 'package:absorb/widgets/fork/story_cut_bridge.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> _fixtureJson() =>
     jsonDecode(
@@ -27,7 +33,8 @@ Map<String, dynamic> _fixtureJson() =>
         )
         as Map<String, dynamic>;
 
-StoryGuide _fixture() => StoryGuide.fromJson(_fixtureJson());
+StoryGuide _fixture() =>
+    StoryGuide.fromJson(_fixtureJson()).withProvenance(null);
 
 StoryGuide _bob() => StoryGuide.fromJson(
   jsonDecode(File('test/fork/fixtures/bob_guide.json').readAsStringSync())
@@ -154,6 +161,100 @@ class _FakeBridge implements StoryCutBridge {
 }
 
 void main() {
+  testWidgets('recap access denial empties the open book-page guide', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    // Open from the mocked HTTP response without native directory lookups.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) => SynchronousFuture<Object?>(null),
+    );
+    final recap = Completer<http.Response>();
+    var recapRequested = false;
+    var openFinished = false;
+    final content = jsonEncode(_fixtureJson());
+    final api = BookOrbitApiService(
+      baseUrl: 'https://book-page-denial.test',
+      token: '',
+      isLegacyToken: true,
+      httpClient: MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/v1/app-info':
+            return http.Response('{"features":[]}', 200);
+          case '/api/v1/story-guide-content/files/42':
+            return http.Response(content, 200, headers: {'etag': '"guide"'});
+          case '/api/v1/story-guide-content/files/42/recap':
+            recapRequested = true;
+            return recap.future;
+          default:
+            return http.Response('', 503);
+        }
+      }),
+    );
+    late BuildContext host;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              host = context;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    final opened =
+        openConstellationsFromPage(
+          host,
+          api: api,
+          serverKey: 'book-page-denial-test',
+          fileId: '42',
+          bookId: '7',
+          offline: false,
+          savedCfi: null,
+          savedProgress: 0,
+          openReader: () => fail('The reader should stay closed'),
+        ).then<void>((_) {
+          openFinished = true;
+        });
+    final navigator = Navigator.of(host);
+    final guideSheet = find.byType(ConstellationsSheet);
+    const sheetTransition = Duration(milliseconds: 500);
+    try {
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(sheetTransition);
+      expect(recapRequested, isTrue);
+      expect(guideSheet, findsOneWidget);
+      final sheet = tester.widget<ConstellationsSheet>(guideSheet);
+      expect(sheet.state.value.guide.sections, isNotEmpty);
+
+      recap.complete(http.Response('', 403));
+      await tester.pump();
+      await tester.pump();
+      expect(guideSheet, findsOneWidget);
+      expect(sheet.state.value.guide.sections, isEmpty);
+    } finally {
+      if (!recap.isCompleted) recap.complete(http.Response('', 403));
+      if (navigator.canPop()) navigator.pop();
+      await tester.pump();
+      await tester.pump(sheetTransition);
+      // A broadcast subscription's cancel future completes on the root zone,
+      // which fake time never drains.
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+    expect(guideSheet, findsNothing);
+    expect(
+      openFinished,
+      isTrue,
+      reason: 'Closing should finish the guide watch',
+    );
+    await opened;
+  });
+
   group('chapter labels', () {
     test('an untitled section takes the chapter it continues', () {
       final bob = _bob();

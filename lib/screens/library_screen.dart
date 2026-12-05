@@ -3125,7 +3125,7 @@ class LibraryScreenState extends State<LibraryScreen>
               busyLabel: _bookMatchProgress,
               canQuickMatch: _canQuickMatchBooks(auth, libWatch),
               canMarkProgress: !libWatch.isPodcastLibrary,
-              canDelete: auth.canDelete,
+              canDelete: _forkCanDeleteSelected(auth, libWatch, selectableItems), // Fork
               canDownload: !AppPlatform.lacksPhonePlugins && !libWatch.isPodcastLibrary,
               onSelectAll: _toggleSelectAll,
               onClear: _clearSelection,

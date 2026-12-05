@@ -215,6 +215,8 @@ class StoryGuide {
     this.events = const [],
     this.strands = const [],
     this.nonfiction = false,
+    this.provenance,
+    this.provenanceKnown = false,
   });
 
   factory StoryGuide.fromJson(Map<String, dynamic> json) {
@@ -252,6 +254,27 @@ class StoryGuide {
   final List<GuideEvent> events;
   final List<GuideStrand> strands;
   final bool nonfiction;
+  final String? provenance;
+  final bool provenanceKnown;
+
+  StoryGuide withProvenance(String? value) {
+    if (provenanceKnown && value == provenance) return this;
+    return StoryGuide(
+      entities: entities,
+      ties: ties,
+      summaries: summaries,
+      sections: sections,
+      links: links,
+      soFar: soFar,
+      builtAt: builtAt,
+      chronicle: chronicle,
+      events: events,
+      strands: strands,
+      nonfiction: nonfiction,
+      provenance: value,
+      provenanceKnown: true,
+    );
+  }
 
   late final Map<int, GuideSection> _sectionsByS = {
     for (final section in sections) section.s: section,

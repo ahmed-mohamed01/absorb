@@ -2181,6 +2181,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
           add(Icons.info_outline_rounded, l.fileInfoTitle, () => showBookFilesSheet(context, item, onFilesChanged: _filesChanged));
         }
         if (auth.canDelete && !lib.isOffline) {
+          if (_forkCanDeleteEdition(auth, lib)) // Fork
           add(Icons.delete_outline_rounded, l.deleteFromServerAction,
             () => _deleteFromServer(context, auth, lib, title), tint: cs.error);
         }

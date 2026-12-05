@@ -62,7 +62,7 @@ void main() {
       for (var i = 0; i < 15; i++)
         _tie('anna', 'friend_of', 'extra$i', [(0, 30 + i)]),
     ],
-  });
+  }).withProvenance(null);
 
   group('tieNeighbours', () {
     test('most ties first, at most twelve, none still ahead', () {

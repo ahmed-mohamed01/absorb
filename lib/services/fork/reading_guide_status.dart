@@ -18,6 +18,64 @@ const _kFailed = 'Build failed';
 const _kReady = 'Ready';
 const _kUpdateAvailable = 'Update available';
 
+const _kQuotaWait = 'Waiting for the AI quota';
+const _kQuotaFailed = 'The AI quota was used up.';
+const _kQuotaReset = 'Quota resets';
+const _kQuotaCheck = 'Next check';
+const _kCopiedGuide = 'Copied guide';
+const _kCopiedFrom = 'Copied from';
+const _kImportedGuide = 'Imported guide';
+const _kSourceEdition = 'source edition';
+const _kSourceFile = 'file';
+
+enum GuideOrigin { copy, import }
+
+class GuideSource {
+  const GuideSource({
+    required this.bookId,
+    required this.fileId,
+    this.title,
+    this.format,
+  });
+
+  final int bookId;
+  final int fileId;
+  final String? title;
+  final String? format;
+
+  String get label {
+    final edition = title?.trim();
+    final name = edition == null || edition.isEmpty ? _kSourceEdition : edition;
+    final type = format?.trim();
+    return '$name (${type == null || type.isEmpty ? '' : '${type.toUpperCase()} · '}$_kSourceFile $fileId)';
+  }
+
+  static GuideSource? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final bookId = _int(json['bookId']);
+    final fileId = _int(json['fileId']);
+    if (bookId == null || fileId == null) return null;
+    return GuideSource(
+      bookId: bookId,
+      fileId: fileId,
+      title: _str(json['title']),
+      format: _str(json['format']),
+    );
+  }
+}
+
+class GuideQuota {
+  const GuideQuota({this.until, required this.known});
+
+  final DateTime? until;
+  final bool known;
+
+  factory GuideQuota.fromJson(Object? json) => GuideQuota(
+    until: json is Map ? DateTime.tryParse(_str(json['until']) ?? '') : null,
+    known: json is Map && json['known'] == true,
+  );
+}
+
 enum GuideJobState { queued, running, paused, failed }
 
 class GuideJob {
@@ -26,6 +84,7 @@ class GuideJob {
     required this.state,
     required this.phase,
     this.reason,
+    this.quota,
     this.position,
     this.done,
     this.total,
@@ -36,6 +95,9 @@ class GuideJob {
   final GuideJobState state;
   final String phase;
   final String? reason;
+  final GuideQuota? quota;
+
+  bool get waitingForQuota => state == GuideJobState.paused && quota != null;
   final int? position;
   final int? done;
   final int? total;
@@ -58,6 +120,9 @@ class GuideJob {
       state: state,
       phase: _str(json['phase']) ?? '',
       reason: _str(json['reason']),
+      quota: json.containsKey('quota')
+          ? GuideQuota.fromJson(json['quota'])
+          : null,
       position: _int(json['position']),
       done: _int(json['done']),
       total: _int(json['total']),
@@ -76,6 +141,9 @@ class ReadingGuideStatus {
     this.job,
     this.estimateMinutes,
     this.hasGuide = false,
+    this.origin,
+    this.source,
+    this.copies,
     this.updateAvailable = false,
     this.updateEstimateMinutes,
   });
@@ -88,6 +156,25 @@ class ReadingGuideStatus {
   final GuideJob? job;
   final int? estimateMinutes;
   final bool hasGuide;
+  final GuideOrigin? origin;
+  final GuideSource? source;
+  final int? copies;
+
+  ({GuideOrigin? origin, int? bookId, int? fileId, String? label, int? copies})
+  get actionTarget => (
+    origin: origin,
+    bookId: source?.bookId,
+    fileId: source?.fileId,
+    label: source?.label,
+    copies: copies,
+  );
+
+  String? get provenance => switch (origin) {
+    GuideOrigin.import => _kImportedGuide,
+    GuideOrigin.copy =>
+      source == null ? _kCopiedGuide : '$_kCopiedFrom ${source!.label}',
+    null => null,
+  };
 
   /// The guide was built by an older pipeline or other models, so Update
   /// redoes only what has improved, keeping fixes.
@@ -104,11 +191,26 @@ class ReadingGuideStatus {
     final estimate = json['estimate'];
     final updateEstimate = json['updateEstimate'];
     final hasGuide = guide is Map;
+    final rawOrigin = hasGuide ? guide['origin'] : null;
+    final origin = switch (rawOrigin) {
+      'copy' => GuideOrigin.copy,
+      'import' => GuideOrigin.import,
+      _ => null,
+    };
+    final rawSource = hasGuide ? guide['source'] : null;
+    final source = GuideSource.fromJson(rawSource);
+    if ((rawOrigin != null && origin == null) ||
+        (rawSource != null && source == null)) {
+      return null;
+    }
     return ReadingGuideStatus(
       canManage: json['canManage'] == true,
       buildAllowed: build['allowed'] == true,
       buildReason: _str(build['reason']),
       hasGuide: hasGuide,
+      origin: origin,
+      source: source,
+      copies: hasGuide ? _int(guide['copies']) : null,
       builtAt: hasGuide
           ? DateTime.tryParse(_str(guide['builtAt']) ?? '')
           : null,
@@ -226,7 +328,7 @@ String readingGuideHeader(ReadingGuideStatus s, {String? chapterLabel}) {
         final pct = readingGuideOverallPercent(job);
         return pct == null ? _kBuilding : '$_kBuilding · $pct%';
       case GuideJobState.paused:
-        return _kPaused;
+        return job.waitingForQuota ? _kQuotaWait : _kPaused;
       case GuideJobState.failed:
         return _kFailed;
     }
@@ -263,9 +365,19 @@ const _pauses = {
 const _pauseFallback = 'Paused.';
 
 /// Why a failed or paused build stopped, in the web app's words.
-String readingGuideReasonText(GuideJob job) => job.state == GuideJobState.paused
-    ? _pauses[job.reason] ?? _pauseFallback
-    : _failures[job.reason] ?? _failureFallback;
+String readingGuideReasonText(GuideJob job) {
+  final quota = job.quota;
+  if (quota != null) {
+    if (!job.waitingForQuota) return _kQuotaFailed;
+    final until = quota.until?.toLocal();
+    if (until == null) return _kQuotaWait;
+    final label = quota.known ? _kQuotaReset : _kQuotaCheck;
+    return '$_kQuotaWait. $label ${DateFormat.MMMd().add_jm().format(until)}.';
+  }
+  return job.state == GuideJobState.paused
+      ? _pauses[job.reason] ?? _pauseFallback
+      : _failures[job.reason] ?? _failureFallback;
+}
 
 String readingGuideBuiltLine(ReadingGuideStatus s) {
   final at = s.builtAt;

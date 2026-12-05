@@ -28,6 +28,7 @@ class ConstellationsSession extends ChangeNotifier {
   ConstellationsSession({
     required Stream<StoryGuide?> guides,
     required StoryCutBridge? Function(StoryGuide guide) bridgeFor,
+    this.startedOffline = false,
     this.debounce = const Duration(milliseconds: 300),
   }) : _bridgeFor = bridgeFor {
     _guides = guides.listen(_guideChanged, onError: (Object _) {});
@@ -35,6 +36,7 @@ class ConstellationsSession extends ChangeNotifier {
 
   final StoryCutBridge? Function(StoryGuide guide) _bridgeFor;
   final Duration debounce;
+  final bool startedOffline;
   late final StreamSubscription<StoryGuide?> _guides;
   final ValueNotifier<GuideCut> state = ValueNotifier((
     guide: _noGuide,
@@ -66,6 +68,9 @@ class ConstellationsSession extends ChangeNotifier {
   /// While frozen the cut stays where the jump left from.
   bool get frozen => _back != null;
 
+  bool shouldReconnect({required bool offline}) =>
+      startedOffline && !offline && !frozen;
+
   bool get shown => _guide != null;
 
   StoryCutBridge? get _currentBridge {
@@ -87,13 +92,16 @@ class ConstellationsSession extends ChangeNotifier {
 
   void _guideChanged(StoryGuide? guide) {
     if (_disposed) return;
+    final sameSections = identical(_guide?.sections, guide?.sections);
     _guide = guide;
     _bridge = null;
     _run++;
     _timer?.cancel();
-    // A guide arriving during a jump keeps the cut from before it: cutting
-    // here would read the jump target's page.
-    final kept = frozen && guide != null ? state.value.cut : null;
+    // Recutting while frozen would use the jump target. A replacement
+    // cannot use a cut taken against the previous guide either.
+    final kept = frozen && guide != null && sameSections
+        ? state.value.cut
+        : null;
     state.value = (guide: guide ?? _noGuide, cut: kept ?? constellationsNoCut);
     if (kept == null) {
       page.value = null;

@@ -136,14 +136,32 @@ typedef StoryRecapFetcher =
 /// Keeps the last recap per server and file next to the story guides, so the
 /// book page paints at once and only asks for a new answer when the reading
 /// position moved.
+// Views at the same saved position can all receive the answer. Only the
+// latest request can touch disk, and moving on invalidates the old position.
+class _RecapPosition {
+  _RecapPosition(this.cfi);
+
+  final String cfi;
+  int readers = 0;
+  Object? writer;
+}
+
 class StoryRecapStore {
   StoryRecapStore({Directory? directory, StoryRecapFetcher? fetcher})
     : _directory = directory,
       _fetcher = fetcher ?? _fetchRecap;
 
+  static final shared = StoryRecapStore();
+
   final Directory? _directory;
   final StoryRecapFetcher _fetcher;
-  final _generations = <(String, String), int>{};
+  final _positions = <(String, String), _RecapPosition>{};
+
+  Future<void> invalidate(String serverKey, String fileId) async {
+    final file = await _file(serverKey, fileId);
+    _positions.remove((serverKey, fileId));
+    _delete(file);
+  }
 
   /// [full] asks for a new answer even at the stored position ("Try again").
   Stream<StoryRecap> watch(
@@ -155,55 +173,72 @@ class StoryRecapStore {
     bool full = false,
   }) async* {
     final key = (serverKey, fileId);
-    final generation = (_generations[key] ?? 0) + 1;
-    _generations[key] = generation;
-    bool isCurrent() => _generations[key] == generation;
+    final previous = _positions[key];
+    final position = previous?.cfi == currentCfi
+        ? previous!
+        : _positions[key] = _RecapPosition(currentCfi);
+    position.readers++;
+    final writer = Object();
+    position.writer = writer;
+    bool isCurrent() => identical(_positions[key], position);
+    bool canWrite() => isCurrent() && identical(position.writer, writer);
 
-    final file = await _file(serverKey, fileId);
-    final saved = await _read(file);
-    if (!isCurrent()) return;
-    final kept = saved?.forCfi == currentCfi ? saved : null;
-    final reuse = !full && kept != null && kept.stop.state != 'skipped';
-    if (kept != null) {
-      yield full && !offline ? kept.withStop(StoryRecapStop.loading) : kept;
-    }
-    if (offline || !isCurrent()) return;
+    try {
+      final file = await _file(serverKey, fileId);
+      final saved = await _read(file);
+      if (!isCurrent()) return;
+      final kept = saved?.forCfi == currentCfi ? saved : null;
+      final reuse = !full && kept != null && kept.stop.state != 'skipped';
+      if (kept != null) {
+        yield full && !offline ? kept.withStop(StoryRecapStop.loading) : kept;
+      }
+      if (offline || !isCurrent()) return;
 
-    var result = await _fetcher(api, fileId, stop: !reuse);
-    var retried = false;
-    while (isCurrent()) {
-      switch (result) {
-        case RecapFresh():
-          if (result.json['state'] == 'no-position') {
-            _delete(file);
+      var result = await _fetcher(api, fileId, stop: !reuse);
+      var retried = false;
+      while (isCurrent()) {
+        switch (result) {
+          case RecapFresh():
+            if (result.json['state'] == 'no-position') {
+              if (canWrite()) _delete(file);
+              yield StoryRecap.empty;
+              return;
+            }
+            final placed = _positionCfi(result.json);
+            var recap = StoryRecap.fromJson(
+              result.json,
+              fallbackCfi: currentCfi,
+            );
+            if (recap.stop.state == 'skipped') {
+              if (reuse &&
+                  !retried &&
+                  placed != null &&
+                  placed == kept.forCfi) {
+                recap = recap.withStop(kept.stop);
+              } else if (!retried) {
+                retried = true;
+                result = await _fetcher(api, fileId, stop: true);
+                continue;
+              }
+            }
+            final keepPlaced = placed == null && saved?.chapterIndex != null;
+            if (file != null && !keepPlaced && recap.stop.state != 'skipped') {
+              await _write(file, recap, canWrite);
+            }
+            if (isCurrent()) yield recap;
+            return;
+          case RecapDenied():
+            if (canWrite()) _delete(file);
             yield StoryRecap.empty;
             return;
-          }
-          final placed = _positionCfi(result.json);
-          var recap = StoryRecap.fromJson(result.json, fallbackCfi: currentCfi);
-          if (recap.stop.state == 'skipped') {
-            if (reuse && !retried && placed != null && placed == kept.forCfi) {
-              recap = recap.withStop(kept.stop);
-            } else if (!retried) {
-              retried = true;
-              result = await _fetcher(api, fileId, stop: true);
-              continue;
-            }
-          }
-          final keepPlaced = placed == null && saved?.chapterIndex != null;
-          if (file != null && !keepPlaced && recap.stop.state != 'skipped') {
-            await _write(file, recap, isCurrent);
-          }
-          if (isCurrent()) yield recap;
-          return;
-        case RecapDenied():
-          _delete(file);
-          yield StoryRecap.empty;
-          return;
-        case RecapUnreachable():
-          if (full && kept != null) yield kept.withStop(StoryRecapStop.failed);
-          return;
+          case RecapUnreachable():
+            if (full && kept != null)
+              yield kept.withStop(StoryRecapStop.failed);
+            return;
+        }
       }
+    } finally {
+      if (--position.readers == 0 && isCurrent()) _positions.remove(key);
     }
   }
 

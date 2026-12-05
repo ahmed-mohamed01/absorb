@@ -81,7 +81,6 @@ class _ForkDetailUi {
 }
 
 final _forkDetailUi = Expando<_ForkDetailUi>();
-final _forkStoryRecaps = StoryRecapStore();
 
 IconData _forkReadStatusIcon(String s) => switch (s) {
       'want_to_read' => Icons.bookmark_add_outlined,
@@ -137,6 +136,9 @@ class _ForkSheetOption<T> {
 extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
   _ForkDetailUi get _ui => _forkDetailUi[this] ??= _ForkDetailUi();
 
+  bool _forkCanDeleteEdition(AuthProvider auth, LibraryProvider lib) =>
+      auth.forkCanDeleteIn(lib.libraries, [_item?['libraryId']]);
+
   /// The Story so far card, for a BookOrbit EPUB the reader is part way
   /// through. The saved CFI decides whether the stored answer still fits.
   Widget? _forkStorySoFar(
@@ -144,6 +146,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
     LibraryProvider lib,
     dynamic ebookFile, {
     bool framed = true,
+    Stream<void>? guideChanges,
   }) {
     final api = auth.apiService;
     if (!auth.isBookOrbit ||
@@ -168,7 +171,8 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
       cfi: cfi,
       offline: offline,
       framed: framed,
-      watch: (position, {bool full = false}) => _forkStoryRecaps.watch(
+      guideChanges: guideChanges,
+      watch: (position, {bool full = false}) => StoryRecapStore.shared.watch(
         api,
         serverKey,
         fileId,
@@ -205,13 +209,17 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
       fileId,
       () => ReadingGuideController.forApi(api, bookId, fileId, serverKey),
     );
-    final framed = _forkStorySoFar(auth, lib, ebookFile);
+    final framed = _forkStorySoFar(
+      auth, lib, ebookFile, guideChanges: guide.contentChanges,
+    );
     return [
       ReadingGuideCard(
         key: ValueKey('fork-reading-guide-${widget.itemId}-$fileId'),
         controller: guide,
         offline: lib.isOffline,
-        storySoFar: _forkStorySoFar(auth, lib, ebookFile, framed: false),
+        storySoFar: _forkStorySoFar(
+          auth, lib, ebookFile, framed: false, guideChanges: guide.contentChanges,
+        ),
         chapterLabel: null,
         fallback: framed,
         onOpenConstellations: () => openConstellationsFromPage(
@@ -757,7 +765,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
       showInfo: showInfo != null,
       hasItem: item != null,
       canUpdateMetadata: auth.canUpdateMetadata,
-      canDelete: auth.canDelete,
+      canDelete: auth.forkCanDeleteIn(lib.libraries, [item?['libraryId']]),
     );
 
     final options = <_ForkSheetOption<VoidCallback>>[];

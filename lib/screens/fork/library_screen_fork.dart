@@ -358,3 +358,14 @@ extension ForkRequestsInLibrary on LibraryScreenState {
     );
   }
 }
+
+extension _ForkBatchDelete on LibraryScreenState {
+  bool _forkCanDeleteSelected(
+    AuthProvider auth,
+    LibraryProvider library,
+    List<Map<String, dynamic>> selectable,
+  ) => auth.forkCanDeleteIn(library.libraries, [
+    for (final book in selectable)
+      if (_selectedItemIds.contains(book['id'])) book['libraryId'],
+  ]);
+}

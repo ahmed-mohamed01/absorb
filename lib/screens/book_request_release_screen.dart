@@ -392,6 +392,7 @@ class _BookRequestReleaseScreenState extends State<BookRequestReleaseScreen> {
       'expectedSize' => l.breqReasonExpectedSize,
       'suspiciousSize' => l.breqReasonSuspiciousSize,
       'seeders' => l.breqReasonSeeders(d),
+      'abridged' => forkAbridgedReleaseLabel, // Fork
       'freeleech' => l.breqReasonFreeleech,
       'likelySeveralBooks' => l.breqReasonSeveralBooks,
       _ => r.code,
@@ -428,6 +429,7 @@ class _BookRequestReleaseScreenState extends State<BookRequestReleaseScreen> {
             if (r.tierName != null) _chip(r.tierName!, Colors.green) else _chip(l.breqScore(r.score.round()), cs.primary),
             for (final f in r.formats) _chip(f.toUpperCase(), cs.onSurfaceVariant),
             if (r.language != null) _chip(r.language!.toUpperCase(), cs.onSurfaceVariant),
+            if (r.abridged) _chip(forkAbridgedReleaseLabel, cs.error), // Fork
             if (r.freeleech) _chip(l.breqFreeleech, Colors.green),
             if (r.vipOnly) _chip(l.breqVipOnly, cs.error),
             if (r.alreadyGrabbed) _chip(l.breqAlreadyGrabbed, Colors.orange),

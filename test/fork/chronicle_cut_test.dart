@@ -20,7 +20,7 @@ StoryGuide _bob({
   if (withChronicle) {
     json['chronicle'] = chronicle ?? _json('bob_chronicle.json');
   }
-  return StoryGuide.fromJson(json);
+  return StoryGuide.fromJson(json).withProvenance(null);
 }
 
 ReaderCut _cut(int s, int? o) =>

@@ -5,16 +5,20 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api_service.dart';
 import 'perf_caches.dart';
+import 'reading_guide_status.dart';
 import 'story_guide_model.dart';
+import 'story_guide_socket.dart';
+import 'story_recap.dart';
 
 typedef _CachedGuide = ({StoryGuide guide, String etag});
 typedef _ParsedGuide = ({StoryGuide guide, String cache});
 const _largeGuideBytes = 100 * 1024;
 
-typedef _GuideUpdate = ({StoryGuide? guide, bool changed});
+typedef _GuideUpdate = ({String key, StoryGuide? guide, bool contentChanged});
 typedef StoryGuideFetcher =
     Future<StoryGuideFetch> Function(
       BookOrbitApiService api,
@@ -26,10 +30,16 @@ class StoryGuideStore {
   StoryGuideStore({
     Directory? directory,
     StoryGuideFetcher? fetcher,
+    StoryRecapStore? recapStore,
     Directory? documentsDirectory,
     bool? debugOverride,
   }) : _directory = directory,
        _fetcher = fetcher ?? _fetchGuide,
+       _recaps =
+           recapStore ??
+           (directory == null
+               ? StoryRecapStore.shared
+               : StoryRecapStore(directory: directory)),
        _documentsDirectory = documentsDirectory,
        _debugOverride = debugOverride ?? kDebugMode;
 
@@ -41,7 +51,16 @@ class StoryGuideStore {
   final Directory? _documentsDirectory;
   final bool _debugOverride;
   final StoryGuideFetcher _fetcher;
-  final _refreshes = InFlightJoin<(BookOrbitApiService, String)>();
+  final StoryRecapStore _recaps;
+  final _refreshes = InFlightJoin<String>();
+  final _updates = StreamController<_GuideUpdate>.broadcast(sync: true);
+
+  Stream<void> contentChanges(String serverKey, String fileId) {
+    final key = _cacheKey(serverKey, fileId);
+    return _updates.stream
+        .where((event) => event.key == key && event.contentChanged)
+        .map<void>((_) {});
+  }
 
   Future<StoryGuide?> cached(String serverKey, String fileId) async {
     final file = await _cacheFile(_cacheKey(serverKey, fileId));
@@ -63,54 +82,272 @@ class StoryGuideStore {
   Stream<StoryGuide?> watch(
     BookOrbitApiService api,
     String serverKey,
-    String fileId,
-  ) async* {
+    String fileId, {
+    int? bookId,
+    bool offline = false,
+    bool live = false,
+    bool recheck = false,
+  }) async* {
     final key = _cacheKey(serverKey, fileId);
     final file = await _cacheFile(key);
     final override = await _override(fileId);
-    final kept = await _read(file, override);
-    if (kept != null) yield kept.guide;
+    final prefs = bookId == null ? null : await SharedPreferences.getInstance();
+    final provenanceKey = 'fork_guide_provenance:$key';
+    if (offline) {
+      final kept = await _read(file, override);
+      if (kept != null) yield _withSavedProvenance(kept, prefs, provenanceKey);
+      return;
+    }
 
-    final update = await _refreshes.run((
-      api,
-      key,
-    ), () => _refresh(api, fileId, file, kept?.etag, override));
-    if (update.changed || kept == null) yield update.guide;
+    yield* Stream<StoryGuide?>.multi((out) {
+      var emitted = false;
+      final updates = _updates.stream.where((event) => event.key == key).listen(
+        (event) {
+          emitted = true;
+          out.add(event.guide);
+        },
+      );
+      StreamSubscription<StoryGuideEvent>? socket;
+      Timer? poll;
+      Timer? debounce;
+      var closed = false;
+      var running = false;
+      var pending = false;
+      Future<void> refresh({bool recheck = false}) async {
+        if (closed) return;
+        if (running) {
+          pending = true;
+          return;
+        }
+        running = true;
+        try {
+          do {
+            pending = false;
+            var started = false;
+            Future<void> load() {
+              started = true;
+              return _refresh(
+                api,
+                key,
+                serverKey,
+                fileId,
+                bookId,
+                file,
+                override,
+                prefs,
+                provenanceKey,
+              );
+            }
+
+            await _refreshes.run(key, load);
+            if (!closed && recheck && !started) {
+              // The joined read could have started before the change event.
+              await _refreshes.run(key, load);
+            }
+          } while (!closed && pending);
+          if (!closed && !emitted) {
+            // A refresh may have joined after another view received the payload.
+            final saved = await _read(file, override);
+            if (!closed && !emitted) {
+              emitted = true;
+              out.add(
+                saved == null
+                    ? null
+                    : _withSavedProvenance(saved, prefs, provenanceKey),
+              );
+            }
+          }
+        } catch (error, stack) {
+          if (!closed) out.addError(error, stack);
+        } finally {
+          running = false;
+          if (!closed && !live) out.close();
+        }
+      }
+
+      out.onCancel = () async {
+        closed = true;
+        poll?.cancel();
+        debounce?.cancel();
+        await Future.wait([
+          updates.cancel(),
+          if (socket != null) socket!.cancel(),
+        ]);
+      };
+      Future<void> start() async {
+        // Listen before reading disk so a concurrent refresh cannot pass a new
+        // watcher between its cache read and its subscription.
+        final kept = await _read(file, override);
+        if (closed) return;
+        if (!emitted && kept != null) {
+          emitted = true;
+          out.add(_withSavedProvenance(kept, prefs, provenanceKey));
+        }
+        await refresh(recheck: recheck);
+      }
+
+      unawaited(start());
+      if (live) {
+        poll = Timer.periodic(
+          const Duration(minutes: 1),
+          (_) => unawaited(refresh()),
+        );
+        if (bookId != null) {
+          unawaited(
+            api
+                .supportsStoryGuideCopies()
+                .then((supported) {
+                  if (closed || !supported) return;
+                  socket = watchStoryGuide(api, bookId).listen((event) {
+                    if (event != StoryGuideEvent.changed) return;
+                    debounce?.cancel();
+                    debounce = Timer(
+                      const Duration(milliseconds: 150),
+                      () => unawaited(refresh(recheck: true)),
+                    );
+                  });
+                })
+                .catchError((Object _) {}),
+          );
+        }
+      }
+    });
   }
 
-  Future<_GuideUpdate> _refresh(
+  Future<void> _refresh(
     BookOrbitApiService api,
+    String key,
+    String serverKey,
+    String fileId,
+    int? bookId,
+    File? file,
+    Uint8List? override,
+    SharedPreferences? prefs,
+    String provenanceKey,
+  ) async {
+    final kept = await _read(file, override);
+    var current = await _apply(
+      await _fetcher(api, fileId, etag: kept?.etag),
+      key,
+      serverKey,
+      fileId,
+      file,
+      override,
+      kept,
+    );
+    final id = int.tryParse(fileId);
+    if (current == null || bookId == null || id == null) return;
+
+    for (var attempt = 0; attempt < 2 && current != null; attempt++) {
+      final reply = await api.storyGuideStatus(bookId, id);
+      final json = reply.json;
+      final status =
+          reply.code == 200 &&
+              json is Map &&
+              (!json.containsKey('fileId') || json['fileId'] == id)
+          ? ReadingGuideStatus.fromJson(reply.json)
+          : null;
+      if (status == null || !status.hasGuide) return;
+      final previous = _withSavedProvenance(current, prefs, provenanceKey);
+      final provenance = status.provenance;
+      if (previous.provenanceKnown && previous.provenance == provenance) return;
+
+      // Status and content have different validators. Confirm the same payload
+      // was current on both sides of the status read before applying its origin.
+      final checked = await _fetcher(api, fileId, etag: current.etag);
+      if (checked is GuideNotModified) {
+        await prefs?.setString(
+          provenanceKey,
+          jsonEncode([current.etag, provenance]),
+        );
+        _updates.add((
+          key: key,
+          guide: current.guide.withProvenance(provenance),
+          contentChanged: false,
+        ));
+        return;
+      }
+      final next = await _apply(
+        checked,
+        key,
+        serverKey,
+        fileId,
+        file,
+        override,
+        current,
+      );
+      if (next?.etag == current.etag) return;
+      current = next;
+    }
+  }
+
+  StoryGuide _withSavedProvenance(
+    _CachedGuide cached,
+    SharedPreferences? prefs,
+    String key,
+  ) {
+    final saved = prefs?.getString(key);
+    if (saved != null) {
+      try {
+        final value = jsonDecode(saved);
+        if (value is List &&
+            value.length == 2 &&
+            value.first == cached.etag &&
+            (value.last == null || value.last is String)) {
+          return cached.guide.withProvenance(value.last as String?);
+        }
+      } on FormatException {
+        // Older versions stored unversioned provenance.
+      }
+    }
+    return cached.guide;
+  }
+
+  Future<_CachedGuide?> _apply(
+    StoryGuideFetch result,
+    String key,
+    String serverKey,
     String fileId,
     File? file,
-    String? etag,
     Uint8List? override,
+    _CachedGuide? kept,
   ) async {
-    final result = await _fetcher(api, fileId, etag: etag);
     switch (result) {
       case GuideFresh():
+        if (result.etag == kept?.etag) return kept;
         try {
           final input = (result, override);
           final parsed = _isLarge(result.bytes, override)
               ? await compute(_decodeFresh, input)
               : _decodeFresh(input);
-          if (parsed == null) return (guide: null, changed: false);
+          if (parsed == null) return kept;
+          final current = (guide: parsed.guide, etag: result.etag);
           if (file != null) await _write(file, parsed.cache);
-          return (guide: parsed.guide, changed: true);
+          if (kept != null) await _recaps.invalidate(serverKey, fileId);
+          _updates.add((
+            key: key,
+            guide: current.guide,
+            contentChanged: kept != null,
+          ));
+          return current;
         } on FormatException {
-          return (guide: null, changed: false);
+          return kept;
         }
       case GuideMissing():
-        if (file != null) {
+        if (file != null && kept != null) {
           try {
             await file.delete();
           } on FileSystemException {
             // The stream still needs to hide the guide if disk access fails.
           }
         }
-        return (guide: null, changed: true);
+        if (kept != null) await _recaps.invalidate(serverKey, fileId);
+        _updates.add((key: key, guide: null, contentChanged: kept != null));
+        return null;
       case GuideNotModified():
+        return kept;
       case GuideUnreachable():
-        return (guide: null, changed: false);
+        return null;
     }
   }
 
@@ -222,8 +459,8 @@ _CachedGuide? _decodeCache((Uint8List, Uint8List?) input) {
 
 /// The first guide [guides] yields (null when it ends without one), with the
 /// subscription kept open so a newer guide from the refresh reaches
-/// [onUpdate], and so does null when the server says the guide is gone. Taking `.first` instead would cancel the watch before its
-/// refresh runs. Cancel [subscription] when done.
+/// [onUpdate], and so does null when the server says the guide is gone.
+/// Cancel [subscription] when done.
 ({Future<StoryGuide?> first, StreamSubscription<StoryGuide?> subscription})
 followGuides(
   Stream<StoryGuide?> guides,

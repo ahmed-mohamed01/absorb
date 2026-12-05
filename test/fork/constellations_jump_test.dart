@@ -81,6 +81,26 @@ StoryGuide _bob() => StoryGuide.fromJson(
 );
 
 void main() {
+  test('a session started offline can reconnect on an unfrozen relocation', () {
+    final offline = ConstellationsSession(
+      guides: const Stream.empty(),
+      bridgeFor: (_) => null,
+      startedOffline: true,
+    );
+    final online = ConstellationsSession(
+      guides: const Stream.empty(),
+      bridgeFor: (_) => null,
+    );
+    addTearDown(offline.dispose);
+    addTearDown(online.dispose);
+    expect(online.shouldReconnect(offline: false), isFalse);
+    expect(offline.shouldReconnect(offline: true), isFalse);
+    offline.freeze(_back);
+    expect(offline.shouldReconnect(offline: false), isFalse);
+    offline.release();
+    expect(offline.shouldReconnect(offline: false), isTrue);
+  });
+
   test('the way back uses the guide chapter on a shifted spine', () async {
     const text = 'Current chapter';
     final hash = sha256.convert(utf8.encode(text)).toString().substring(0, 8);
@@ -469,29 +489,47 @@ void main() {
       expect(await session.askOnce(() async => true), isTrue);
     });
 
-    test('a guide arriving while frozen keeps the frozen cut', () async {
-      final guides = StreamController<StoryGuide?>();
-      final bridges = <_FakeBridge>[];
-      final session = ConstellationsSession(
-        guides: guides.stream,
-        bridgeFor: (g) {
-          final bridge = _FakeBridge(g, _cut(3, 70));
-          bridges.add(bridge);
-          return bridge;
-        },
-        debounce: _debounce,
-      );
-      addTearDown(session.dispose);
-      guides.add(_fixture());
-      await pumpEventQueue();
-      session.freeze(_back);
-      final next = _fixture();
-      guides.add(next);
-      await _settle();
-      expect(identical(session.state.value.guide, next), isTrue);
-      expect(session.state.value.cut, _cut(3, 70));
-      expect(bridges, hasLength(1));
-    });
+    test(
+      'a frozen cut survives provenance changes but clears on replacement',
+      () async {
+        final guides = StreamController<StoryGuide?>();
+        final bridges = <_FakeBridge>[];
+        final session = ConstellationsSession(
+          guides: guides.stream,
+          bridgeFor: (g) {
+            final bridge = _FakeBridge(g, _cut(3, 70));
+            bridges.add(bridge);
+            return bridge;
+          },
+          debounce: _debounce,
+        );
+        addTearDown(guides.close);
+        addTearDown(session.dispose);
+        final guide = _fixture();
+        guides.add(guide);
+        await pumpEventQueue();
+        session.freeze(_back);
+
+        final relabelled = guide.withProvenance('Imported guide');
+        guides.add(relabelled);
+        await pumpEventQueue();
+        expect(session.state.value.guide, same(relabelled));
+        expect(session.state.value.cut, _cut(3, 70));
+
+        final replacement = _bob();
+        guides.add(replacement);
+        await pumpEventQueue();
+        expect(session.state.value.guide, same(replacement));
+        expect(session.state.value.cut, constellationsNoCut);
+        expect(session.back, _back);
+        expect(bridges, hasLength(1));
+
+        session.release();
+        await _settle();
+        expect(session.state.value.cut, _cut(3, 70));
+        expect(bridges, hasLength(2));
+      },
+    );
 
     test('release without a freeze does nothing', () async {
       final (session, bridge) = await _session();

@@ -228,7 +228,7 @@ class _BookFilesBodyState extends State<_BookFilesBody> {
   bool get _canDelete {
     if (!(context.read<AuthProvider?>()?.canDelete ?? false)) return false;
     if (context.read<LibraryProvider?>()?.isOffline ?? true) return false;
-    if (bookOrbit && forkCachedBookOrbitDetailIsReadOnly(_bookId)) return false; // Fork
+    if (bookOrbit && forkBookOrbitFileDeleteBlocked(context, _bookId, _item['libraryId'])) return false; // Fork
     if (bookOrbit) return _bookId != null;
     return _item['id'] is String && _item['mediaType'] != 'podcast';
   }

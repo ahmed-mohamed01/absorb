@@ -29,7 +29,7 @@ StoryGuide _bob({
   final chronicle = _fixture('bob_chronicle');
   edit?.call(json, chronicle);
   json['chronicle'] = chronicle;
-  return StoryGuide.fromJson(json);
+  return StoryGuide.fromJson(json).withProvenance(null);
 }
 
 /// Every chronicle timeline entry whose unit ends at section [s].
@@ -95,8 +95,12 @@ void main() {
   late StoryGuide bob;
 
   setUp(() {
-    guide = StoryGuide.fromJson(_fixture('story_guide_payload'));
-    edge = StoryGuide.fromJson(_fixture('story_guide_edge'));
+    guide = StoryGuide.fromJson(
+      _fixture('story_guide_payload'),
+    ).withProvenance(null);
+    edge = StoryGuide.fromJson(
+      _fixture('story_guide_edge'),
+    ).withProvenance(null);
     bob = _bob();
   });
 
@@ -134,7 +138,12 @@ void main() {
       ((violetta['profiles'] as List).last as Map)['text'] =
           'The daughter of Lord Leverance. Now: Hiding the egg in the tower. '
           'Appearance: A silver mask.';
-      await _show(tester, StoryGuide.fromJson(json), 'violetta', 5);
+      await _show(
+        tester,
+        StoryGuide.fromJson(json).withProvenance(null),
+        'violetta',
+        5,
+      );
 
       expect(find.text('The daughter of Lord Leverance.'), findsOneWidget);
       expect(find.text('Now'), findsOneWidget);
@@ -272,7 +281,7 @@ void main() {
           'at': {'s': 1, 'o': 71, 'q': 'Her brother was waiting'},
         },
       ];
-      final withLinks = StoryGuide.fromJson(json);
+      final withLinks = StoryGuide.fromJson(json).withProvenance(null);
       await _show(tester, withLinks, 'cid', 2, o: 59);
       expect(find.text(heading), findsNothing);
 

@@ -6,6 +6,7 @@ library;
 
 import 'bookorbit_match.dart';
 
+part 'fork/book_request_release_compat.dart'; // Fork
 const bookRequestMediaKinds = ['audiobook', 'ebook', 'comic'];
 
 /// What a server from BookOrbit 3.4 on offers instead: comics count as
@@ -637,6 +638,7 @@ List<BookRequestRelease> sortBookRequestReleases(List<BookRequestRelease> releas
     return a - b;
   }
 
+  if (sort == BookRequestReleaseSort.best) return _forkSortBestReleases(releases, byTier); // Fork
   double orderOf(BookRequestRelease r) => switch (sort) {
         BookRequestReleaseSort.seeders => (r.seeders ?? -1).toDouble(),
         BookRequestReleaseSort.size => (r.sizeBytes ?? -1).toDouble(),

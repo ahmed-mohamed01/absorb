@@ -54,6 +54,15 @@ const _kRebuildBody =
 const _kRebuildAction = 'Rebuild';
 const _kDeleteTitle = 'Delete the Reading Guide?';
 const _kDeleteBody = 'Everyone who reads this book loses it.';
+const _kDeleteCopies =
+    'This also deletes any dependent copies of the guide from other editions.';
+const _kDeleteCopy = 'This deletes the guide from this edition.';
+const _kDeletePossibleCopies =
+    'This may also delete dependent copies of the guide from other editions.';
+const _kAffects = 'Affected edition';
+const _kThisEdition = 'This edition';
+const _kCheckActionFailed =
+    'Could not verify which edition this action affects.';
 const _kDeleteStops = 'The build in progress stops too.';
 const _kDeleteKeep = 'Delete guide, keep fixes';
 const _kDeleteAll = 'Delete guide and fixes';
@@ -67,6 +76,22 @@ String _minutes(int m) => m == 1 ? 'About 1 minute' : 'About $m minutes';
 
 String _withMinutes(String text, int? m) =>
     m == null ? text : '$text ${_minutes(m)}.';
+
+String _editionBody(
+  String body,
+  GuideSource? source,
+  int? fileId, {
+  int? copies,
+}) {
+  final edition =
+      source?.label ??
+      (fileId == null ? _kThisEdition : '$_kThisEdition (file $fileId)');
+  return [
+    if (body.isNotEmpty) body,
+    '$_kAffects · $edition',
+    if (copies != null) 'Dependent copies: $copies',
+  ].join('\n\n');
+}
 
 /// Asks before an Update or a Rebuild. True only for its action.
 Future<bool> _confirmStart(
@@ -95,15 +120,37 @@ Future<bool> _confirmStart(
   return go ?? false;
 }
 
+String _deleteDetails(ReadingGuideStatus status, int? fileId) {
+  final copy = status.origin == GuideOrigin.copy;
+  final mayDeleteCopies =
+      copy && status.source == null && (status.copies ?? 0) > 0;
+  final body = [
+    copy ? _kDeleteCopy : _kDeleteBody,
+    if (!copy) _kDeleteCopies,
+    if (mayDeleteCopies) _kDeletePossibleCopies,
+    if (status.job != null && status.source == null) _kDeleteStops,
+  ].join(' ');
+  return _editionBody(
+    body,
+    null,
+    fileId,
+    copies: !copy || mayDeleteCopies ? status.copies : null,
+  );
+}
+
 /// Asks before a delete: true keeps the fixes made for everyone, false
 /// deletes them too, null is Cancel.
-Future<bool?> _confirmDelete(BuildContext context, {required bool stopsBuild}) {
+Future<bool?> _confirmDelete(
+  BuildContext context, {
+  required ReadingGuideStatus status,
+  required int? fileId,
+}) {
   final cs = Theme.of(context).colorScheme;
   return showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text(_kDeleteTitle),
-      content: Text(stopsBuild ? '$_kDeleteBody $_kDeleteStops' : _kDeleteBody),
+      content: Text(_deleteDetails(status, fileId)),
       actionsOverflowDirection: VerticalDirection.down,
       actions: [
         Column(
@@ -196,8 +243,10 @@ class ReadingGuideCard extends StatefulWidget {
 }
 
 class _ReadingGuideCardState extends State<ReadingGuideCard>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   bool _expanded = false;
+  bool _confirming = false;
+  bool _routeVisible = true;
 
   // The book page is a plain ListView: kept alive, the card stays open and
   // its poll stays tied to a live card while scrolled out of view.
@@ -207,6 +256,8 @@ class _ReadingGuideCardState extends State<ReadingGuideCard>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncVisibility();
     widget.controller
       ..addListener(_changed)
       ..online = !widget.offline
@@ -216,23 +267,37 @@ class _ReadingGuideCardState extends State<ReadingGuideCard>
   @override
   void didUpdateWidget(ReadingGuideCard old) {
     super.didUpdateWidget(old);
+    widget.controller.online = !widget.offline;
     if (old.controller != widget.controller) {
-      old.controller.removeListener(_changed);
+      old.controller
+        ..removeListener(_changed)
+        ..visible = false;
+      _syncVisibility();
       widget.controller
         ..addListener(_changed)
         ..ensureLoaded();
     }
-    widget.controller.online = !widget.offline;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    widget.controller.visible = TickerMode.of(context);
+    _routeVisible = TickerMode.of(context);
+    _syncVisibility();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _syncVisibility();
+
+  void _syncVisibility() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    widget.controller.visible =
+        _routeVisible && (state == null || state == AppLifecycleState.resumed);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller
       ..removeListener(_changed)
       ..visible = false;
@@ -258,39 +323,120 @@ class _ReadingGuideCardState extends State<ReadingGuideCard>
     await c.build();
   }
 
-  Future<void> _update() async {
+  Future<void> _confirmAction<T>(
+    bool Function(ReadingGuideStatus) allowed,
+    Future<T?> Function(ReadingGuideStatus) confirm,
+    Future<void> Function(T) run, {
+    Object Function(ReadingGuideStatus)? confirmationTarget,
+  }) async {
     final c = widget.controller;
-    final go = await _confirmStart(
-      context,
-      title: _kUpdateTitle,
-      body: _withMinutes(_kUpdateBody, c.status?.updateEstimateMinutes),
-      action: _kUpdate,
-    );
-    if (!go || !mounted) return;
-    await c.update();
+    if (!c.canAct || _confirming) return;
+    final target = confirmationTarget ?? (s) => s.actionTarget;
+    _confirming = true;
+    try {
+      var status = await c.checkActionTarget();
+      while (mounted && c == widget.controller) {
+        if (status == null) {
+          showOverlayToast(
+            context,
+            _kCheckActionFailed,
+            icon: Icons.error_outline_rounded,
+          );
+          return;
+        }
+        if (!allowed(status)) return;
+        final answer = await confirm(status);
+        if (!mounted || c != widget.controller || answer == null) return;
+        final fresh = await c.checkActionTarget();
+        if (!mounted || c != widget.controller) return;
+        if (fresh != null &&
+            allowed(fresh) &&
+            target(fresh) == target(status)) {
+          await run(answer);
+          return;
+        }
+        status = fresh;
+      }
+    } finally {
+      _confirming = false;
+    }
   }
 
-  Future<void> _rebuild() async {
-    final c = widget.controller;
+  Future<void> _confirmChange({
+    required bool Function(ReadingGuideStatus) allowed,
+    required String title,
+    required String action,
+    required String Function(ReadingGuideStatus) body,
+    required Future<void> Function() run,
+  }) => _confirmAction<bool>(allowed, (s) async {
     final go = await _confirmStart(
       context,
-      title: _kRebuildTitle,
-      body: _withMinutes(_kRebuildBody, c.status?.estimateMinutes),
-      action: _kRebuildAction,
+      title: title,
+      body: _editionBody(
+        body(s),
+        s.source,
+        widget.controller.fileId,
+        copies: s.copies,
+      ),
+      action: action,
     );
-    if (!go || !mounted) return;
-    await c.rebuild();
+    return go ? true : null;
+  }, (_) => run());
+
+  Future<void> _jobAction(String label, {required bool retry}) {
+    final c = widget.controller;
+    return _confirmChange(
+      allowed: (s) {
+        final job = s.job;
+        if (!s.canManage || job == null) return false;
+        return switch (label) {
+          _kDismiss => job.state == GuideJobState.failed,
+          _kCancelBuild => job.state != GuideJobState.failed,
+          _kContinue =>
+            job.state == GuideJobState.paused &&
+                job.reason == 'over-estimate' &&
+                !job.waitingForQuota,
+          _kResume =>
+            job.state == GuideJobState.paused &&
+                job.reason == 'user' &&
+                !job.waitingForQuota,
+          _ =>
+            job.state == GuideJobState.failed ||
+                (job.state == GuideJobState.paused &&
+                    !job.waitingForQuota &&
+                    job.reason != 'over-estimate' &&
+                    job.reason != 'user'),
+        };
+      },
+      title: '$label?',
+      action: label,
+      body: (_) => '',
+      run: retry ? c.retry : c.cancel,
+    );
   }
 
-  Future<void> _delete() async {
-    final c = widget.controller;
-    final keep = await _confirmDelete(
-      context,
-      stopsBuild: c.status?.job != null,
-    );
-    if (keep == null || !mounted) return;
-    await c.delete(keepFixes: keep);
-  }
+  Future<void> _update() => _confirmChange(
+    allowed: (s) => readingGuideActions(s).update,
+    title: _kUpdateTitle,
+    action: _kUpdate,
+    body: (s) => _withMinutes(_kUpdateBody, s.updateEstimateMinutes),
+    run: widget.controller.update,
+  );
+
+  Future<void> _rebuild() => _confirmChange(
+    allowed: (s) => readingGuideActions(s).rebuild,
+    title: _kRebuildTitle,
+    action: _kRebuildAction,
+    body: (s) => _withMinutes(_kRebuildBody, s.estimateMinutes),
+    run: widget.controller.rebuild,
+  );
+
+  Future<void> _delete() => _confirmAction<bool>(
+    (s) => readingGuideActions(s).delete,
+    (s) => _confirmDelete(context, status: s, fileId: widget.controller.fileId),
+    (keep) => widget.controller.delete(keepFixes: keep),
+    confirmationTarget: (s) => _deleteDetails(s, widget.controller.fileId),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -469,7 +615,7 @@ class _ReadingGuideCardState extends State<ReadingGuideCard>
                 style: muted,
               ),
             _bar(cs, 0),
-            text(_kCancelBuild, c.cancel),
+            text(_kCancelBuild, () => _jobAction(_kCancelBuild, retry: false)),
           ]);
         case GuideJobState.running:
           final pct = readingGuidePercent(job);
@@ -488,7 +634,7 @@ class _ReadingGuideCardState extends State<ReadingGuideCard>
             _bar(cs, pct == null ? null : pct / 100),
             if (step > 0) _steps(cs, step),
             Text('$lead$_kLeave', style: muted),
-            text(_kCancelBuild, c.cancel),
+            text(_kCancelBuild, () => _jobAction(_kCancelBuild, retry: false)),
           ]);
         case GuideJobState.failed:
           section = column([
@@ -503,21 +649,33 @@ class _ReadingGuideCardState extends State<ReadingGuideCard>
             if (job.phase.isNotEmpty)
               Text(_stoppedAt(readingGuidePhaseLine(job)), style: muted),
             buttons([
-              tonal(_kTryAgain, c.retry),
-              outlined(_kDismiss, c.cancel),
+              tonal(_kTryAgain, () => _jobAction(_kTryAgain, retry: true)),
+              outlined(_kDismiss, () => _jobAction(_kDismiss, retry: false)),
             ]),
           ]);
         case GuideJobState.paused:
           final actions = switch (job.reason) {
+            _ when job.waitingForQuota => [
+              outlined(
+                _kCancelBuild,
+                () => _jobAction(_kCancelBuild, retry: false),
+              ),
+            ],
             'over-estimate' => [
-              tonal(_kContinue, c.retry),
-              outlined(_kCancelBuild, c.cancel),
+              tonal(_kContinue, () => _jobAction(_kContinue, retry: true)),
+              outlined(
+                _kCancelBuild,
+                () => _jobAction(_kCancelBuild, retry: false),
+              ),
             ],
             'user' => [
-              tonal(_kResume, c.retry),
-              outlined(_kCancelBuild, c.cancel),
+              tonal(_kResume, () => _jobAction(_kResume, retry: true)),
+              outlined(
+                _kCancelBuild,
+                () => _jobAction(_kCancelBuild, retry: false),
+              ),
             ],
-            _ => [tonal(_kTryAgain, c.retry)],
+            _ => [tonal(_kTryAgain, () => _jobAction(_kTryAgain, retry: true))],
           };
           section = column([
             Text(readingGuideReasonText(job), style: body),
@@ -617,6 +775,7 @@ class _ReadingGuideCardState extends State<ReadingGuideCard>
           widget.storySoFar!,
           const SizedBox(height: 10),
         ],
+        if (s.provenance case final provenance?) Text(provenance, style: muted),
         Row(
           children: [
             Expanded(child: Text(readingGuideBuiltLine(s), style: muted)),

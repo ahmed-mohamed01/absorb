@@ -105,7 +105,7 @@ StoryGuide _guide({String kind = 'character', bool ties = true}) =>
             ],
           },
       ],
-    });
+    }).withProvenance(null);
 
 Future<List<String>> _show(
   WidgetTester tester,

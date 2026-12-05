@@ -27,8 +27,34 @@ void main() {
   late StoryGuide real;
 
   setUp(() {
-    edge = StoryGuide.fromJson(_json('story_guide_edge.json'));
-    real = StoryGuide.fromJson(_json('story_guide_payload.json'));
+    edge = StoryGuide.fromJson(
+      _json('story_guide_edge.json'),
+    ).withProvenance(null);
+    real = StoryGuide.fromJson(
+      _json('story_guide_payload.json'),
+    ).withProvenance(null);
+  });
+
+  test('unknown, copied and imported ties require an intact cutoff anchor', () {
+    final normal = _view(edge, 3, null);
+    expect(
+      normal.tiesByEntity.values
+          .expand((ties) => ties)
+          .where((tie) => tie.tie.until == null),
+      isNotEmpty,
+    );
+    for (final restricted in [
+      StoryGuide.fromJson(_json('story_guide_edge.json')),
+      edge.withProvenance('Copied guide'),
+      edge.withProvenance('Imported guide'),
+    ]) {
+      expect(
+        _view(restricted, 3, null).tiesByEntity.values
+            .expand((ties) => ties)
+            .where((tie) => tie.tie.until == null),
+        isEmpty,
+      );
+    }
   });
 
   group('anchorVisible', () {
@@ -97,7 +123,7 @@ void main() {
       final json = _json('story_guide_edge.json');
       final anna = (json['entities'] as List).first as Map<String, dynamic>;
       anna['name'] = 'Annie';
-      final g = StoryGuide.fromJson(json);
+      final g = StoryGuide.fromJson(json).withProvenance(null);
       expect(_view(g, 2, 44).byKey['anna']!.displayName, 'Anna');
       expect(_view(g, 2, 45).byKey['anna']!.displayName, 'Annie');
     });
@@ -178,7 +204,7 @@ void main() {
           tie['until'] = {'s': 3, 'end': true};
         }
       }
-      final g = StoryGuide.fromJson(json);
+      final g = StoryGuide.fromJson(json).withProvenance(null);
       final key = 'anna|friend_of|the-stranger';
       Iterable<String> ties(int s) =>
           (_view(g, s, null).tiesByEntity['anna'] ?? []).map((t) => t.tie.key);
@@ -361,7 +387,7 @@ void main() {
           },
         ],
       });
-      final g = StoryGuide.fromJson(json);
+      final g = StoryGuide.fromJson(json).withProvenance(null);
       expect(cutGuide(g, placed({})).byKey.containsKey('dan'), isFalse);
       final view = cutGuide(g, placed({'Bert'}));
       expect(view.byKey.containsKey('bert'), isTrue);
@@ -381,7 +407,7 @@ void main() {
           'at': {'s': 2, 'o': 61, 'q': 'Cid', 'n': 4},
         },
       ];
-      final g = StoryGuide.fromJson(json);
+      final g = StoryGuide.fromJson(json).withProvenance(null);
       expect(g.links.single.score, 0.5);
       expect(_view(g, 2, 63).linksByEntity['dover'], isNull);
       final link = _view(g, 2, 64).linksByEntity['dover']!.single;
@@ -401,7 +427,7 @@ void main() {
           'until': {'s': 2, 'o': 61, 'q': 'Cid'},
         },
       ];
-      final g = StoryGuide.fromJson(json);
+      final g = StoryGuide.fromJson(json).withProvenance(null);
       final until = g.links.single.until as GuideQuote;
       expect((until.s, until.o, until.q), (2, 61, 'Cid'));
       expect(_view(g, 2, 63).linksByEntity['anna'], hasLength(1));
@@ -443,7 +469,7 @@ void main() {
             'at': {'s': 1, 'end': true},
           },
       ];
-      final g = StoryGuide.fromJson(json);
+      final g = StoryGuide.fromJson(json).withProvenance(null);
       final links = _view(g, 2, 0).linksByEntity['anna']!;
       expect(links, hasLength(guideLinksPerEntity));
       expect(links.map((l) => l.b), [
@@ -473,7 +499,7 @@ void main() {
       final json = _json('story_guide_edge.json');
       final anna = (json['entities'] as List).first as Map<String, dynamic>;
       (anna['names'] as List).first['at'] = {'s': 1};
-      final g = StoryGuide.fromJson(json);
+      final g = StoryGuide.fromJson(json).withProvenance(null);
       expect(_view(g, 9, null).byKey['anna']!.shownNames.map((n) => n.text), [
         'Annie',
       ]);

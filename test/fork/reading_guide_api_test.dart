@@ -97,12 +97,60 @@ void main() {
     final client = api();
     final r = await client.deleteStoryGuide(7, 42, keepFixes: true);
     await client.deleteStoryGuide(7, 42, keepFixes: false);
-    expect(sent.map((r) => r.method), ['DELETE', 'DELETE']);
-    expect(sent.first.url.path, endsWith('/api/v1/books/7/story-guide'));
-    expect(sent.first.url.queryParameters, {'fileId': '42', 'fixes': 'keep'});
-    expect(sent.last.url.queryParameters, {'fileId': '42', 'fixes': 'delete'});
+    final deletes = sent.where((r) => r.method == 'DELETE').toList();
+    expect(deletes, hasLength(2));
+    expect(deletes.first.url.path, endsWith('/api/v1/books/7/story-guide'));
+    expect(deletes.first.url.queryParameters, {
+      'fileId': '42',
+      'fixes': 'keep',
+    });
+    expect(deletes.last.url.queryParameters, {
+      'fileId': '42',
+      'fixes': 'delete',
+    });
     expect(r.code, 200);
     expect((r.json as Map)['canManage'], isTrue);
+  });
+
+  test('copies-capable delete is scoped to this copy', () async {
+    reply = (request) => request.url.path.endsWith('/app-info')
+        ? http.Response(
+            jsonEncode({
+              'version': '3.11',
+              'features': ['story-guides', 'story-guide-copies'],
+            }),
+            200,
+          )
+        : http.Response(jsonEncode(_status), 200);
+    final result = await api().deleteStoryGuide(7, 42, keepFixes: false);
+    expect(result.code, 200);
+    expect(sent.last.method, 'DELETE');
+    expect(sent.last.url.queryParameters, {
+      'fileId': '42',
+      'fixes': 'delete',
+      'copies': 'this',
+    });
+  });
+
+  test(
+    'a verified copy scope sends the delete without another lookup',
+    () async {
+      final result = await api().deleteStoryGuide(
+        7,
+        42,
+        keepFixes: true,
+        copiesSupported: true,
+      );
+      expect(result.code, 200);
+      expect(sent.single.method, 'DELETE');
+      expect(sent.single.url.queryParameters['copies'], 'this');
+    },
+  );
+
+  test('unknown capabilities do not send an unscoped delete', () async {
+    reply = (_) => http.Response('', 503);
+    expect((await api().deleteStoryGuide(7, 42, keepFixes: true)).code, 0);
+    expect(sent.where((r) => r.method == 'DELETE'), isEmpty);
   });
 
   test('delete network error gives code 0', () async {
