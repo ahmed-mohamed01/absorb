@@ -75,6 +75,70 @@ void main() {
     },
   );
 
+  testWidgets(
+    'with the floating pill, scrolling slides the card away under the bar, '
+    'which stays, and the card leaves taps, room and screen readers',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final card = AnimationController(vsync: const TestVSync(), value: 1);
+      addTearDown(card.dispose);
+      var cardTaps = 0;
+      var barTaps = 0;
+      final cardKey = GlobalKey();
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: ForkBottomLayers(
+            shown: kAlwaysCompleteAnimation,
+            cardShown: card,
+            card: Semantics(
+              label: 'mini player',
+              child: GestureDetector(
+                key: cardKey,
+                behavior: HitTestBehavior.opaque,
+                onTap: () => cardTaps++,
+                child: const SizedBox(height: 76),
+              ),
+            ),
+            nav: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => barTaps++,
+              child: const SizedBox(height: 80),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      final bar = tester.getTopLeft(find.byType(ForkBottomLayers));
+      await tester.tapAt(bar + const Offset(200, -38));
+      expect(cardTaps, 1);
+      expect(find.semantics.byLabel('mini player'), findsOneWidget);
+      expect(forkMiniPlayerClearance.value, 76);
+
+      // Half hidden: the card has slid half its way (78 of 156) and is over
+      // the bar, which takes the tap.
+      card.value = 0.5;
+      await tester.pump();
+      expect(tester.getTopLeft(find.byKey(cardKey)).dy, bar.dy - 76 + 78);
+      await tester.tapAt(bar + const Offset(200, 10));
+      expect((cardTaps, barTaps), (1, 1));
+
+      // Scrolled away: below the screen, out of reach and unread; the bar
+      // keeps its height, and things over the card drop with it.
+      card.value = 0;
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getTopLeft(find.byKey(cardKey)).dy, bar.dy + 80);
+      await tester.tapAt(bar + const Offset(200, -38));
+      expect(cardTaps, 1);
+      expect(find.semantics.byLabel('mini player'), findsNothing);
+      expect(tester.getSize(find.byType(ForkBottomLayers)).height, 80);
+      expect(forkMiniPlayerClearance.value, 0);
+      semantics.dispose();
+    },
+  );
+
   group('the phone shell with the card over its pages', () {
     late AnimationController shown;
     var rooms = <double>[];

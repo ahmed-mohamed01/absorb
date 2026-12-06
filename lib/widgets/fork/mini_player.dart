@@ -689,7 +689,7 @@ class _ForkMiniPlayerState extends State<ForkMiniPlayer>
               alignment: AlignmentDirectional.centerStart,
               children: [
                 Positioned.fill(
-                  child: BackdropFilter(
+                  child: BackdropFilter.grouped(
                     filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                     child: ColoredBox(color: cs.surface.withValues(alpha: 0.6)),
                   ),
@@ -861,7 +861,10 @@ Widget forkShellScaffold({
   required Widget body,
   required Widget bottomNavigationBar,
   bool Function(ScrollNotification)? onPageScroll,
-}) => Scaffold(
+}) => BackdropGroup(
+  // The card, the tab pill and the pages' switchers blur one shared copy
+  // of the page.
+  child: Scaffold(
   extendBody: onPageScroll != null,
   body: ValueListenableBuilder<double>(
     valueListenable: _forkSettledRoom,
@@ -876,6 +879,7 @@ Widget forkShellScaffold({
   ),
   floatingActionButtonLocation: const _ForkOnNav(),
   floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
+  ),
 );
 
 /// The snack bar lift's place: straight on the nav, so its height is the
@@ -1023,20 +1027,28 @@ class _ForkFabAbove extends FloatingActionButtonLocation {
 class ForkBottomLayers extends MultiChildRenderObjectWidget {
   final Animation<double> shown;
 
+  /// Hides the card alone, when the bar stays (Expressive's floating pill,
+  /// which shrinks instead): the card slides down under the bar and off the
+  /// screen, as the pages' switchers do. Null: the card goes with [shown].
+  final Animation<double>? cardShown;
+
   ForkBottomLayers({
     super.key,
     required this.shown,
+    this.cardShown,
     required Widget card,
     required Widget nav,
   }) : super(children: [nav, card]);
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderBottomLayers(shown);
+      _RenderBottomLayers(shown, cardShown);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
-      (renderObject as _RenderBottomLayers).shown = shown;
+      (renderObject as _RenderBottomLayers)
+        ..shown = shown
+        ..cardShown = cardShown;
 }
 
 class _LayerData extends ContainerBoxParentData<RenderBox> {}
@@ -1045,7 +1057,7 @@ class _RenderBottomLayers extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _LayerData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _LayerData> {
-  _RenderBottomLayers(this._shown);
+  _RenderBottomLayers(this._shown, this._cardShown);
 
   /// The room the card takes on screen at the last layout (one shell at a
   /// time), for `forkToastLift`.
@@ -1060,10 +1072,26 @@ class _RenderBottomLayers extends RenderBox
     markNeedsLayout();
   }
 
+  Animation<double>? _cardShown;
+  set cardShown(Animation<double>? value) {
+    if (value == _cardShown) return;
+    if (attached) _cardShown?.removeListener(markNeedsLayout);
+    _cardShown = value;
+    if (attached) _cardShown?.addListener(markNeedsLayout);
+    markNeedsLayout();
+  }
+
+  RenderBox get _nav => firstChild!;
+  RenderBox get _card => childAfter(_nav)!;
+
+  /// Whether the card is too far slid away to take touches or be read out.
+  bool _cardAway = false;
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _shown.addListener(markNeedsLayout);
+    _cardShown?.addListener(markNeedsLayout);
     // Moved here within a frame, after detach queued a reset: lay out again
     // so the pages get the card's room back.
     markNeedsLayout();
@@ -1072,6 +1100,7 @@ class _RenderBottomLayers extends RenderBox
   @override
   void detach() {
     _shown.removeListener(markNeedsLayout);
+    _cardShown?.removeListener(markNeedsLayout);
     cardRoom = 0;
     _published = null;
     _publish();
@@ -1085,20 +1114,28 @@ class _RenderBottomLayers extends RenderBox
 
   @override
   void performLayout() {
-    final nav = firstChild!;
-    final card = childAfter(nav)!;
+    final nav = _nav;
+    final card = _card;
     final width = constraints.maxWidth;
     final inner = BoxConstraints(minWidth: width, maxWidth: width);
     nav.layout(inner, parentUsesSize: true);
     card.layout(inner, parentUsesSize: true);
     final v = _shown.value.clamp(0.0, 1.0);
+    final c = (_cardShown?.value ?? v).clamp(0.0, 1.0);
     final m = card.size.height;
     final n = nav.size.height;
-    (card.parentData! as _LayerData).offset = Offset(0, -m * v);
+    // The card's top runs from the bar's top less its height down to the
+    // screen's bottom edge; the bar's top is n * v above that edge.
+    (card.parentData! as _LayerData).offset = Offset(0, n * v - (n + m) * c);
     (nav.parentData! as _LayerData).offset = Offset.zero;
-    cardRoom = m * v;
+    cardRoom = m * c;
     size = constraints.constrain(Size(width, n * v));
-    final room = (rise: m * v, shows: m > 0);
+    final away = _cardShown != null && c < 0.5;
+    if (away != _cardAway) {
+      _cardAway = away;
+      markNeedsSemanticsUpdate();
+    }
+    final room = (rise: m * c, shows: m > 0);
     if (room != _published) {
       _published = room;
       _publish();
@@ -1131,10 +1168,37 @@ class _RenderBottomLayers extends RenderBox
   }
 
   @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
+  void paint(PaintingContext context, Offset offset) {
+    final c = _cardShown?.value;
+    if (c == null) return defaultPaint(context, offset);
+    // Under the bar, so it slides away beneath it.
+    if (c > 0.02) {
+      context.paintChild(_card, offset + (_card.parentData! as _LayerData).offset);
+    }
+    context.paintChild(_nav, offset);
+  }
 
   @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    if (_cardShown == null) {
+      return defaultHitTestChildren(result, position: position);
+    }
+    // The bar is on top; the card takes touches only while mostly shown.
+    if (_hitChild(_nav, result, position)) return true;
+    return !_cardAway && _hitChild(_card, result, position);
+  }
+
+  bool _hitChild(RenderBox child, BoxHitTestResult result, Offset position) =>
+      result.addWithPaintOffset(
+        offset: (child.parentData! as _LayerData).offset,
+        position: position,
+        hitTest: (result, p) => child.hitTest(result, position: p),
+      );
+
+  // A card slid away isn't read out.
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    visitor(_nav);
+    if (!_cardAway) visitor(_card);
+  }
 }

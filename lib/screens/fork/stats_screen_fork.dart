@@ -1079,6 +1079,7 @@ class ForkStatsScreenState extends State<StatsScreen>
           (value: 'reading', label: l.statsMediaReading),
         ],
         onChanged: _setMedia,
+        hideOnScroll: !widget.pushed,
       );
 
   Widget _mediaPicker(ColorScheme cs, TextTheme tt, AppLocalizations l, Map<String, dynamic> bo) {

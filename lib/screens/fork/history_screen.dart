@@ -536,6 +536,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
                 value: _mode == ForkActivityMode.day && _day != _today ? '' : _mode.name,
                 options: [for (final m in ForkActivityMode.values) (value: m.name, label: m.label)],
                 onChanged: (name) => _pick(ForkActivityMode.values.byName(name)),
+                hideOnScroll: !widget.pushed,
               ),
             ),
           ),
