@@ -209,6 +209,41 @@ void main() {
     expect(tapped?.id, 2);
   });
 
+  testWidgets('a long day lists every session, to scroll, with no button', (tester) async {
+    final sessions = [
+      for (var h = 0; h < 9; h++)
+        ForkHistorySession(
+          id: h,
+          bookId: '$h',
+          title: 'Book $h',
+          listening: true,
+          startedAt: DateTime.utc(2026, 11, 6, h * 2),
+          seconds: 60,
+        ),
+    ];
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(size: Size(400, 800)),
+        child: Scaffold(
+          body: ListView(
+            children: [
+              ForkHistoryDayTimeline(
+                day: ForkHistoryDay(day: '2026-11-06', sessions: sessions),
+                embedded: true,
+                coverOf: (_, _) => const SizedBox(width: 44, height: 44),
+                onSession: (_) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+    for (var h = 0; h < 9; h++) {
+      expect(find.text('Book $h', skipOffstage: false), findsOneWidget);
+    }
+    expect(find.text('Show the whole day'), findsNothing);
+  });
+
   testWidgets('the day reads newest first, and a reading row asks for the ebook cover', (tester) async {
     final covers = <String, bool>{};
     ForkHistorySession at(int id, int hour, bool listening) => ForkHistorySession(
