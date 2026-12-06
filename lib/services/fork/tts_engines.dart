@@ -39,6 +39,10 @@ abstract class ForkTtsEngine {
 
   Future<void> setVoice(ForkTtsVoice? voice);
   Future<void> setSpeed(double speed);
+
+  /// How much of the sentence goes by each second while it is heard, so the
+  /// page can move the mark on between words; 0 when it isn't known.
+  double get pace;
   Future<List<ForkTtsVoice>> voices();
 
   /// A short sample of [voice], over whatever was being read.
@@ -76,18 +80,18 @@ class ForkDeviceTts implements ForkTtsEngine {
   bool _started = false;
 
   Future<void> _setUp() => _ready ??= () async {
-        await _tts.awaitSpeakCompletion(false);
-        if (AppPlatform.isIOS) {
-          await _tts.setSharedInstance(true);
-          // The same session the book player sets up (no mixing), so its
-          // Now Playing and lock screen controls keep working after.
-          await _tts.setIosAudioCategory(
-            IosTextToSpeechAudioCategory.playback,
-            const [],
-            IosTextToSpeechAudioMode.defaultMode,
-          );
-        }
-      }();
+    await _tts.awaitSpeakCompletion(false);
+    if (AppPlatform.isIOS) {
+      await _tts.setSharedInstance(true);
+      // The same session the book player sets up (no mixing), so its
+      // Now Playing and lock screen controls keep working after.
+      await _tts.setIosAudioCategory(
+        IosTextToSpeechAudioCategory.playback,
+        const [],
+        IosTextToSpeechAudioMode.defaultMode,
+      );
+    }
+  }();
 
   void _finish(bool ok) {
     final d = _done;
@@ -123,6 +127,10 @@ class ForkDeviceTts implements ForkTtsEngine {
     await _tts.stop();
   }
 
+  // The phone's voice says where each word starts, but not how fast.
+  @override
+  double get pace => 0;
+
   @override
   bool get canPause => false;
 
@@ -149,7 +157,9 @@ class ForkDeviceTts implements ForkTtsEngine {
     await _setUp();
     // Android's plugin doubles what it is given (0.5 is normal); iOS takes
     // AVSpeechUtterance's 0..1, where 0.5 is normal too.
-    await _tts.setSpeechRate((speed * 0.5).clamp(0.05, AppPlatform.isIOS ? 1.0 : 2.0));
+    await _tts.setSpeechRate(
+      (speed * 0.5).clamp(0.05, AppPlatform.isIOS ? 1.0 : 2.0),
+    );
   }
 
   @override
@@ -161,15 +171,21 @@ class ForkDeviceTts implements ForkTtsEngine {
       final name = '${v['name'] ?? ''}';
       if (name.isEmpty) continue;
       final quality = '${v['quality'] ?? ''}';
-      out.add(ForkTtsVoice(
-        id: name,
-        label: name,
-        locale: '${v['locale'] ?? ''}',
-        detail: [
-          if (v['gender'] != null && '${v['gender']}' != 'unspecified') '${v['gender']}',
-          if (quality.isNotEmpty && quality != 'default' && quality != 'normal') quality,
-        ].join(' · '),
-      ));
+      out.add(
+        ForkTtsVoice(
+          id: name,
+          label: name,
+          locale: '${v['locale'] ?? ''}',
+          detail: [
+            if (v['gender'] != null && '${v['gender']}' != 'unspecified')
+              '${v['gender']}',
+            if (quality.isNotEmpty &&
+                quality != 'default' &&
+                quality != 'normal')
+              quality,
+          ].join(' · '),
+        ),
+      );
     }
     return out;
   }
@@ -207,22 +223,33 @@ class ForkServerTts implements ForkTtsEngine {
   final List<String> _order = [];
   Completer<bool>? _done;
   StreamSubscription<Duration>? _posSub;
+  // One for the engine: the player keeps each such stream's timer until it is
+  // disposed, and the timer only runs while a clip plays.
+  late final Stream<Duration> _ticks = _player.createPositionStream(
+    minPeriod: kForkTtsWordTick,
+    maxPeriod: kForkTtsWordTick,
+  );
   StreamSubscription<PlayerState>? _stateSub;
   Directory? _dir;
   int _n = 0;
   bool _paused = false;
   bool _disposed = false;
 
-  String _key(String text) => '${_voice?.providerId}|${_voice?.id}|$_speed|$text';
+  String _key(String text) =>
+      '${_voice?.providerId}|${_voice?.id}|$_speed|$text';
 
   /// Each engine keeps its clips in a folder of its own. Clips left by an
   /// app that was closed mid-sentence are swept the first time one is made.
   Future<Directory> _folder() async {
     var d = _dir;
     if (d == null) {
-      final root = Directory('${(await getTemporaryDirectory()).path}/fork_tts');
+      final root = Directory(
+        '${(await getTemporaryDirectory()).path}/fork_tts',
+      );
       await _sweep(root);
-      d = _dir = Directory('${root.path}/${DateTime.now().microsecondsSinceEpoch}');
+      d = _dir = Directory(
+        '${root.path}/${DateTime.now().microsecondsSinceEpoch}',
+      );
     }
     if (!await d.exists()) await d.create(recursive: true);
     return d;
@@ -237,7 +264,8 @@ class ForkServerTts implements ForkTtsEngine {
       if (!await root.exists()) return;
       final old = DateTime.now().subtract(const Duration(hours: 1));
       await for (final e in root.list()) {
-        if ((await e.stat()).modified.isBefore(old)) await e.delete(recursive: true);
+        if ((await e.stat()).modified.isBefore(old))
+          await e.delete(recursive: true);
       }
     } catch (e) {
       debugPrint('[TTS] old clips not swept: $e');
@@ -252,32 +280,46 @@ class ForkServerTts implements ForkTtsEngine {
     _clips[key] = f;
     _order.add(key);
     // A clip the server would not read is asked for again next time.
-    unawaited(f.then((file) {
-      if (file == null && identical(_clips[key], f)) {
-        _clips.remove(key);
-        _order.remove(key);
-      }
-    }));
+    unawaited(
+      f.then((file) {
+        if (file == null && identical(_clips[key], f)) {
+          _clips.remove(key);
+          _order.remove(key);
+        }
+      }),
+    );
     while (_order.length > 8) {
       final old = _clips.remove(_order.removeAt(0));
-      unawaited(old?.then((f) async {
-        try {
-          await f?.delete();
-        } catch (_) {}
-      }));
+      unawaited(
+        old?.then((f) async {
+          try {
+            await f?.delete();
+          } catch (_) {}
+        }),
+      );
     }
     return f;
   }
+
+  /// Whether the server reads [text] now. Its clip is kept, so the sentence
+  /// it was asked for plays at once when it comes.
+  Future<bool> ready(String text) async => await _clip(text) != null;
 
   Future<File?> _fetch(String text) async {
     final v = _voice;
     final pid = v?.providerId;
     if (pid == null) return null;
     try {
-      final bytes = await _api.forkTtsSynthesize(text,
-          providerId: pid, voiceId: v!.id, speed: _speed);
+      final bytes = await _api.forkTtsSynthesize(
+        text,
+        providerId: pid,
+        voiceId: v!.id,
+        speed: _speed,
+      );
       if (bytes == null || _disposed) return null;
-      final f = File('${(await _folder()).path}/${DateTime.now().microsecondsSinceEpoch}_${_n++}.mp3');
+      final f = File(
+        '${(await _folder()).path}/${DateTime.now().microsecondsSinceEpoch}_${_n++}.mp3',
+      );
       await f.writeAsBytes(bytes, flush: true);
       if (_disposed) {
         await f.delete().catchError((_) => f);
@@ -311,7 +353,12 @@ class ForkServerTts implements ForkTtsEngine {
     for (final next in upcoming.take(3)) {
       unawaited(_clip(next));
     }
-    final file = await _clip(text);
+    // A request that fails once (a blip on the phone's connection, the
+    // server busy) is asked again before the phone's voice takes over.
+    final file = await forkTtsRetry(
+      () => _clip(text),
+      gaveUp: () => done.isCompleted,
+    );
     if (done.isCompleted) return done.future;
     if (file == null) {
       _finish(false);
@@ -328,8 +375,9 @@ class ForkServerTts implements ForkTtsEngine {
     if (done.isCompleted) return done.future;
     final words = forkWordSpans(text);
     final total = length?.inMilliseconds ?? 0;
+    _pace = total > 0 ? 1000 / total : 0;
     var last = -1;
-    _posSub = _player.positionStream.listen((p) {
+    _posSub = _ticks.listen((p) {
       if (total <= 0 || words.isEmpty) return;
       final i = forkWordAt(words, text.length, p.inMilliseconds / total);
       if (i != last) {
@@ -350,6 +398,12 @@ class ForkServerTts implements ForkTtsEngine {
     _finish(false);
     await _player.stop();
   }
+
+  // The clip being heard is placed by its share of the letters, so the
+  // mark moving on by its length is where the next tick will put it.
+  double _pace = 0;
+  @override
+  double get pace => _player.playing ? _pace : 0;
 
   @override
   bool get canPause => true;
@@ -412,10 +466,41 @@ class ForkTtsUnavailable implements Exception {
   String toString() => message;
 }
 
+/// How often a server voice's place is checked while it speaks. The player's
+/// own position stream ticks every half second, slower than a word at speed,
+/// so the highlight jumped words at a time.
+const kForkTtsWordTick = Duration(milliseconds: 30);
+
+/// How often BookOrbit is asked again while the phone's voice stands in.
+const kForkTtsServerRecheck = Duration(seconds: 30);
+
+/// The waits before each try again of a BookOrbit clip that failed.
+const kForkTtsRetryDelays = [Duration(seconds: 1), Duration(seconds: 3)];
+
+/// [attempt]'s answer, tried again after each of [delays] while it is null,
+/// until [gaveUp] says nobody is waiting for it any more.
+Future<T?> forkTtsRetry<T>(
+  Future<T?> Function() attempt, {
+  List<Duration> delays = kForkTtsRetryDelays,
+  bool Function()? gaveUp,
+}) async {
+  var r = await attempt();
+  for (final d in delays) {
+    if (r != null || (gaveUp?.call() ?? false)) return r;
+    debugPrint(
+      '[TTS] the server did not answer, asking again in ${d.inSeconds}s',
+    );
+    await Future<void>.delayed(d);
+    if (gaveUp?.call() ?? false) return r;
+    r = await attempt();
+  }
+  return r;
+}
+
 /// Each word of [text] as its letters, start to end.
 List<(int, int)> forkWordSpans(String text) => [
-      for (final m in RegExp(r'\S+').allMatches(text)) (m.start, m.end),
-    ];
+  for (final m in RegExp(r'\S+').allMatches(text)) (m.start, m.end),
+];
 
 /// The word being heard [frac] of the way through a sentence [length]
 /// letters long, its words placed by their share of the letters.
@@ -446,19 +531,33 @@ Future<(ForkTtsEngine, ForkTtsChoice)> forkTtsPrepare(
     var speed = choice.speed;
     if (voice?.providerId == null) {
       try {
-        final (voices, prefs) = await (api.forkTtsVoices(), api.forkTtsPreferences()).wait;
-        voice = voices.where((v) =>
-                v.id == prefs?['voiceId'] && v.providerId == '${prefs?['providerId']}')
-            .firstOrNull ?? voices.firstOrNull;
+        final (voices, prefs) = await (
+          api.forkTtsVoices(),
+          api.forkTtsPreferences(),
+        ).wait;
+        voice =
+            voices
+                .where(
+                  (v) =>
+                      v.id == prefs?['voiceId'] &&
+                      v.providerId == '${prefs?['providerId']}',
+                )
+                .firstOrNull ??
+            voices.firstOrNull;
         final s = prefs?['speed'];
-        if (s is num && serverSpeed) speed = ForkTtsSettings.clampSpeed(s.toDouble());
+        if (s is num && serverSpeed)
+          speed = ForkTtsSettings.clampSpeed(s.toDouble());
       } catch (e) {
         debugPrint('[TTS] server voices not read: $e');
       }
     }
     if (voice?.providerId != null) {
       final engine = ForkServerTts(api);
-      final c = ForkTtsChoice(engine: ForkTtsEngineKind.server, voice: voice, speed: speed);
+      final c = ForkTtsChoice(
+        engine: ForkTtsEngineKind.server,
+        voice: voice,
+        speed: speed,
+      );
       await engine.setVoice(c.voice);
       await engine.setSpeed(c.speed);
       return (engine as ForkTtsEngine, c);
@@ -467,7 +566,11 @@ Future<(ForkTtsEngine, ForkTtsChoice)> forkTtsPrepare(
     choice = await forkTtsDeviceChoice(choice.speed);
   }
   final engine = ForkDeviceTts();
-  final c = ForkTtsChoice(engine: ForkTtsEngineKind.device, voice: choice.voice, speed: choice.speed);
+  final c = ForkTtsChoice(
+    engine: ForkTtsEngineKind.device,
+    voice: choice.voice,
+    speed: choice.speed,
+  );
   await engine.setVoice(c.voice);
   await engine.setSpeed(c.speed);
   return (engine as ForkTtsEngine, c);
@@ -476,7 +579,7 @@ Future<(ForkTtsEngine, ForkTtsChoice)> forkTtsPrepare(
 /// The phone's own voice as the default has it, at [speed]: what a server
 /// voice falls back to.
 Future<ForkTtsChoice> forkTtsDeviceChoice(double speed) async => ForkTtsChoice(
-      engine: ForkTtsEngineKind.device,
-      voice: await ForkTtsSettings.defaultVoice(ForkTtsEngineKind.device),
-      speed: speed,
-    );
+  engine: ForkTtsEngineKind.device,
+  voice: await ForkTtsSettings.defaultVoice(ForkTtsEngineKind.device),
+  speed: speed,
+);

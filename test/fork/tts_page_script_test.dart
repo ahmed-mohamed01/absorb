@@ -67,33 +67,117 @@ console.log(JSON.stringify({
 }));
 ''';
 
+// Two sections loaded side by side, both able to place the selection's path:
+// the one the CFI names (spine item 3, the second) must be the one read.
+const _viewHarness = r'''
+const fs = require('fs');
+const vm = require('vm');
+const view = (index) => ({ section: { index, href: 's' + index + '.xhtml' },
+  contents: { range: () => ({ in: index }) } });
+const ctx = { NodeFilter: {}, Intl, WeakMap, Symbol,
+  rendition: { manager: { views: { all: () => [view(2), view(3)] } } },
+  ePub: { CFI: function(c) { this.spinePos = parseInt(/^epubcfi\(\/6\/(\d+)/.exec(c)[1], 10) / 2 - 1; } } };
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), ctx);
+const at = ctx.__absorbTTS.viewAt('epubcfi(/6/8!/4/2/1:5)');
+console.log(JSON.stringify({ index: at && at.v.section.index }));
+''';
+
 void main() {
   final node = Process.runSync('which', ['node']).exitCode == 0;
 
-  test('cuts sentences, keeps abbreviations whole and leaves out what is not read', () async {
-    final dir = await Directory.systemTemp.createTemp('tts-page-js-');
-    addTearDown(() => dir.delete(recursive: true));
-    final harness = File('${dir.path}/harness.js')..writeAsStringSync(_harness);
-    final script = File('${dir.path}/tts.js')..writeAsStringSync(forkTtsBootstrap(0xFFFFCC00, words: true));
-    final result = await Process.run('node', [harness.path, script.path]);
-    expect(result.exitCode, 0, reason: '${result.stderr}');
-    final out = jsonDecode(result.stdout as String) as Map<String, dynamic>;
-    final texts = (out['texts'] as List).cast<String>();
+  test(
+    'a selection is read from the section its CFI names, not a neighbour',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('tts-page-js-');
+      addTearDown(() => dir.delete(recursive: true));
+      final harness = File('${dir.path}/harness.js')
+        ..writeAsStringSync(_viewHarness);
+      final script = File('${dir.path}/tts.js')
+        ..writeAsStringSync(forkTtsBootstrap(0xFFFFCC00));
+      final result = await Process.run('node', [harness.path, script.path]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(jsonDecode(result.stdout as String), {'index': 3});
+    },
+    skip: node ? false : 'node is not installed',
+  );
 
-    expect(texts[0], 'Dr. Hale waited at the far end.');
-    // Runs of space are folded for the voice...
-    expect(texts[1], 'The rain had stopped.');
-    // ...and mapped back to the page's own letters.
-    expect(out['rawHad'], 'had');
-    // The page number and the note marker are not read.
-    expect(texts[2], 'Before the break and after it.');
-    expect(texts, isNot(contains('Nobody hears this.')));
-    expect(texts, isNot(contains('Nor this.')));
-    expect(texts[3], 'Chapter Two');
-    // A run with no full stop is cut so no one utterance is too long.
-    final words = texts.sublist(4);
-    expect(words.length, greaterThan(1));
-    expect(words.every((t) => t.length <= 600), isTrue);
-    expect(words.join(' ').split(' ').length, 200);
-  }, skip: node ? false : 'node is not installed');
+  test(
+    'cuts sentences, keeps abbreviations whole and leaves out what is not read',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('tts-page-js-');
+      addTearDown(() => dir.delete(recursive: true));
+      final harness = File('${dir.path}/harness.js')
+        ..writeAsStringSync(_harness);
+      final script = File('${dir.path}/tts.js')
+        ..writeAsStringSync(forkTtsBootstrap(0xFFFFCC00));
+      final result = await Process.run('node', [harness.path, script.path]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final out = jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      final texts = (out['texts'] as List).cast<String>();
+
+      expect(texts[0], 'Dr. Hale waited at the far end.');
+      // Runs of space are folded for the voice...
+      expect(texts[1], 'The rain had stopped.');
+      // ...and mapped back to the page's own letters.
+      expect(out['rawHad'], 'had');
+      // The page number and the note marker are not read.
+      expect(texts[2], 'Before the break and after it.');
+      expect(texts, isNot(contains('Nobody hears this.')));
+      expect(texts, isNot(contains('Nor this.')));
+      expect(texts[3], 'Chapter Two');
+      // A run with no full stop is cut so no one utterance is too long.
+      final words = texts.sublist(4);
+      expect(words.length, greaterThan(1));
+      expect(words.every((t) => t.length <= 600), isTrue);
+      expect(words.join(' ').split(' ').length, 200);
+    },
+    skip: node ? false : 'node is not installed',
+  );
+
+  group('lit as read along lights it', () {
+    test('in its style, by word, moving on at the voice\'s pace', () {
+      final js = forkTtsShowSource(
+        3,
+        10,
+        14,
+        style: 'glide',
+        byWord: true,
+        pace: 0.25,
+      );
+      expect(
+        js,
+        contains('__absorbTTS.show(3, 10, 14, "glide", true, 0.25000)'),
+      );
+      expect(js, contains('__absorbMO.calm(false)'));
+    });
+
+    test('by sentence when read along follows sentences, standing still', () {
+      final js = forkTtsShowSource(
+        3,
+        10,
+        14,
+        style: 'marker',
+        byWord: false,
+        pace: 0.25,
+      );
+      expect(
+        js,
+        contains('__absorbTTS.show(3, 10, 14, "marker", false, 0.00000)'),
+      );
+    });
+
+    test('Lamplight always follows words, as it does for read along', () {
+      final js = forkTtsShowSource(0, 0, 3, style: 'lamp', byWord: false);
+      expect(js, contains('"lamp", true, 0.00000'));
+    });
+
+    test('the mark jumps while a sheet is up', () {
+      expect(
+        forkTtsShowSource(0, 0, 3, style: 'classic', byWord: true, calm: true),
+        contains('__absorbMO.calm(true)'),
+      );
+    });
+  });
 }

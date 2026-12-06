@@ -1,22 +1,45 @@
 // Fork-owned: the page side of text to speech, installed as
-// `window.__absorbTTS`. It cuts the section in view into sentences, keeps a
-// DOM Range for each, and lights the sentence and word being read with the
-// CSS Custom Highlight API, so the book's markup (and with it every CFI) is
-// left alone. Where the mark is gets answered the way upstream's narration
-// script answers it ('on', 'low', 'before', 'after', 'far-before',
-// 'far-after', 'missing'), so the reader follows it the same way. See
-// FORK_NOTES.md.
+// `window.__absorbTTS`. It cuts the section in view into sentences and keeps
+// a DOM Range for each. The sentence and word being read are painted by read
+// along's own script (`__absorbMO`, see narration_words.dart), so its style,
+// motion, colour and word or sentence setting are the ones read along uses;
+// the CSS Custom Highlight API keeps the book's markup (and with it every
+// CFI) untouched. Where the mark is gets answered the way upstream's
+// narration script answers it ('on', 'low', 'before', 'after',
+// 'far-before', 'far-after', 'missing'), so the reader follows it the same
+// way. See FORK_NOTES.md.
+
+import 'dart:convert';
 
 import '../read_along_script.dart' show cssHex;
+import 'narration_words.dart';
 
-String forkTtsBootstrap(int argb, {required bool words, bool eink = false}) =>
+String forkTtsBootstrap(int argb, {bool eink = false}) =>
     '(function() {'
     'var T = window.__absorbTTS = window.__absorbTTS || {};'
     "T.color = '${cssHex(argb)}';"
-    'T.words = ${words ? 'true' : 'false'};'
     'T.eink = ${eink ? 'true' : 'false'};'
     '$_body'
     '})();';
+
+/// Lights sentence [i] with the voice on letters [a] to [b] of it, in read
+/// along [style], by word when the style or [byWord] says so, the mark moving
+/// on by [pace] of the sentence a second until the next call. [calm]: a sheet
+/// or the menu is up, so the mark jumps instead of sliding.
+String forkTtsShowSource(
+  int i,
+  int a,
+  int b, {
+  required String style,
+  required bool byWord,
+  double pace = 0,
+  bool calm = false,
+}) {
+  final word = ForkReadAlongStyle.followsWords(style, byWord);
+  final rate = word && pace > 0 ? pace : 0.0;
+  return '${forkNarrationCalmSource(calm)}; window.__absorbTTS ? '
+      '__absorbTTS.show($i, $a, $b, ${jsonEncode(style)}, $word, ${rate.toStringAsFixed(5)}) : ""';
+}
 
 const String _body = r'''
   T.list = T.list || null;
@@ -285,7 +308,45 @@ const String _body = r'''
     } catch (e) {}
   };
 
+  // Read along's painter, handed sentence [i] as the one it has lit: it
+  // draws it in [style] with the mark on [wr] when [word], moving on by
+  // [rate] of the sentence a second. False when its script isn't in the page
+  // or the page has no Highlight API, and the sentence is painted here.
+  T.mo = function(i, sr, wr, style, word, rate) {
+    var MO = window.__absorbMO, w = T.doc.defaultView;
+    if (!MO || !MO.fill || !MO.setMode || !MO.unlight) return false;
+    if (!w.CSS || !w.CSS.highlights || !w.Highlight) return false;
+    MO.setMode(style || 'classic', !!word);
+    var key = 'tts:' + T.href + '#' + i, c = MO.cur;
+    if (!c || c.key !== key || c.win !== w) {
+      // As read along's own show does: the old sentence goes, the shapes
+      // stay to move on to the new one.
+      MO.inShow = true;
+      try { MO.unlight(); } finally { MO.inShow = false; }
+      MO.style(T.doc);
+      w.CSS.highlights.set('absorb-mo', new w.Highlight(sr));
+      MO.cur = { key: key, tts: true, win: w, node: sr.startContainer, el: {
+        range: sr, ownerDocument: T.doc,
+        getClientRects: function() { return sr.getClientRects(); },
+        getBoundingClientRect: function() { return sr.getBoundingClientRect(); }
+      } };
+    }
+    var f = -1;
+    if (word && wr) {
+      // The word's first letter, as a share of the sentence's text.
+      var pre = T.doc.createRange(), r = MO.cur.el.range;
+      pre.setStart(r.startContainer, r.startOffset);
+      pre.setEnd(wr.startContainer, wr.startOffset);
+      var n = r.toString().length;
+      if (n) f = Math.min(1, (pre.toString().length + 0.5) / n);
+    }
+    MO.fill(f, f >= 0 ? rate : 0);
+    return true;
+  };
+
   T.clear = function() {
+    var MO = window.__absorbMO;
+    if (MO && MO.cur && MO.cur.tts) MO.clear();
     T.overlay(null);
     var vs = T.views();
     for (var i = 0; i < vs.length; i++) {
@@ -314,14 +375,30 @@ const String _body = r'''
 
   // Where reading starts: the sentence holding [cfi] (a selection), or the
   // first one whose end is on the page in view.
+  // The loaded section [cfi] is in, with its range there. With the next or
+  // the last section loaded beside it, a CFI's path can fit both, so the
+  // section it names is the one taken, as read along's idsAt does.
+  T.viewAt = function(cfi) {
+    var spine = -1;
+    try { spine = new ePub.CFI(cfi).spinePos; } catch (e) {}
+    var vs = T.views();
+    for (var i = 0; i < vs.length; i++) {
+      var v = vs[i];
+      if (!v.section || (spine >= 0 && v.section.index !== spine)) continue;
+      var r = null;
+      try { r = v.contents.range(cfi); } catch (e) {}
+      if (r) return { v: v, r: r };
+    }
+    return null;
+  };
+
   T.load = function(cfi) {
     var vs = T.views();
     if (cfi) {
-      for (var i = 0; i < vs.length; i++) {
-        var r = null;
-        try { r = vs[i].contents.range(cfi); } catch (e) {}
-        if (!r || !vs[i].section) continue;
-        T.take(vs[i]);
+      var at = T.viewAt(cfi);
+      if (at) {
+        var r = at.r;
+        T.take(at.v);
         for (var j = 0; j < T.list.length; j++) {
           var end = T.range(j, T.list[j].text.length - 1, T.list[j].text.length);
           if (end && r.comparePoint(end.startContainer, end.startOffset) >= 0) return T.answer(j);
@@ -367,7 +444,7 @@ const String _body = r'''
     return true;
   };
 
-  T.show = function(i, x, y) {
+  T.show = function(i, x, y, style, word, rate) {
     if (!T.alive()) return 'missing';
     var sr = T.range(i, -1, -1);
     if (!sr) return 'missing';
@@ -377,7 +454,7 @@ const String _body = r'''
     // The word places the page even when only the sentence is lit, so a
     // sentence running onto the next page turns it as the voice gets there.
     var wr = (x != null && x >= 0) ? T.range(i, x, y) : null;
-    T.paint(sr, T.words ? wr : null);
+    if (!T.mo(i, sr, wr, style, word, rate)) T.paint(sr, word ? wr : null);
     var vis = T.visibleRect(T.doc, T.firstRect(wr || sr));
     if (vis.low) return 'low';
     if (vis.far) return vis.dir < 0 ? 'far-before' : 'far-after';

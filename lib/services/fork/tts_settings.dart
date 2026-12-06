@@ -35,12 +35,12 @@ class ForkTtsVoice {
   final String? providerId;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'label': label,
-        'locale': locale,
-        'detail': detail,
-        if (providerId != null) 'providerId': providerId,
-      };
+    'id': id,
+    'label': label,
+    'locale': locale,
+    'detail': detail,
+    if (providerId != null) 'providerId': providerId,
+  };
 
   static ForkTtsVoice? fromJson(Object? raw) {
     if (raw is! Map) return null;
@@ -71,8 +71,11 @@ class ForkTtsChoice {
   final ForkTtsVoice? voice;
   final double speed;
 
-  ForkTtsChoice copyWith({ForkTtsVoice? voice, double? speed}) =>
-      ForkTtsChoice(engine: engine, voice: voice ?? this.voice, speed: speed ?? this.speed);
+  ForkTtsChoice copyWith({ForkTtsVoice? voice, double? speed}) => ForkTtsChoice(
+    engine: engine,
+    voice: voice ?? this.voice,
+    speed: speed ?? this.speed,
+  );
 }
 
 class ForkTtsSettings {
@@ -80,7 +83,6 @@ class ForkTtsSettings {
 
   static const _enabledKey = 'fork_tts_enabled';
   static const _engineKey = 'fork_tts_engine';
-  static const _followKey = 'fork_tts_follow_words';
   static const _speedKey = 'fork_tts_speed';
   static String _voiceKey(ForkTtsEngineKind e) => 'fork_tts_voice_${e.name}';
   static String _bookKey(String itemId) => 'fork_tts_book_$itemId';
@@ -91,7 +93,8 @@ class ForkTtsSettings {
   static Future<bool> enabled() async =>
       await ScopedPrefs.getBool(_enabledKey) ?? true;
 
-  static Future<void> setEnabled(bool on) => ScopedPrefs.setBool(_enabledKey, on);
+  static Future<void> setEnabled(bool on) =>
+      ScopedPrefs.setBool(_enabledKey, on);
 
   /// The engine in use. Server needs a BookOrbit account, so without one
   /// it is always the phone's.
@@ -105,11 +108,6 @@ class ForkTtsSettings {
 
   static Future<void> setEngine(ForkTtsEngineKind e) =>
       ScopedPrefs.setString(_engineKey, e.name);
-
-  static Future<bool> followWords() async =>
-      await ScopedPrefs.getBool(_followKey) ?? true;
-
-  static Future<void> setFollowWords(bool on) => ScopedPrefs.setBool(_followKey, on);
 
   static Future<double> defaultSpeed() async =>
       clampSpeed(await ScopedPrefs.getDouble(_speedKey) ?? 1.0);
@@ -151,7 +149,10 @@ class ForkTtsSettings {
 
   /// What [itemId] reads with: its own voice and speed when it has them
   /// (for the engine in use), otherwise the defaults.
-  static Future<ForkTtsChoice> forBook(String itemId, {required bool bookOrbit}) async {
+  static Future<ForkTtsChoice> forBook(
+    String itemId, {
+    required bool bookOrbit,
+  }) async {
     final e = await engine(bookOrbit: bookOrbit);
     var voice = await defaultVoice(e);
     var speed = await defaultSpeed();
@@ -185,7 +186,8 @@ class ForkTtsSettings {
 
   /// Makes [choice] the default for every book, and drops this book's own.
   static Future<void> setForAll(String itemId, ForkTtsChoice choice) async {
-    if (choice.voice != null) await setDefaultVoice(choice.engine, choice.voice!);
+    if (choice.voice != null)
+      await setDefaultVoice(choice.engine, choice.voice!);
     await setDefaultSpeed(choice.speed);
     await ScopedPrefs.remove(_bookKey(itemId));
   }

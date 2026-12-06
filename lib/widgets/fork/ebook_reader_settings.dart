@@ -387,7 +387,9 @@ extension _EbookReaderSettings on EbookReaderViewState {
             }
           }
 
-          final narrationStyle = _useNarration && !PlayerSettings.einkMode
+          // A book read aloud by text to speech is lit by the same painter.
+          final paintsNarration = _useNarration || _forkTtsOffered;
+          final narrationStyle = paintsNarration && !PlayerSettings.einkMode
               ? ForkReadAlongStyle.current
               : null;
 
@@ -413,7 +415,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
             narrationStyle: narrationStyle,
             wordHighlight: narrationStyle == null
                 ? LyricsService.instance.readAlongMode == 'word' &&
-                      !_useNarration
+                      !paintsNarration
                 : ForkReadAlongStyle.followsWords(
                     narrationStyle,
                     LyricsService.instance.readAlongMode == 'word',
@@ -528,7 +530,7 @@ extension _EbookReaderSettings on EbookReaderViewState {
                       ),
                   ]),
                   ForkReadAlongSettings(
-                    narrated: _useNarration,
+                    narrated: _useNarration || _forkTtsOffered,
                     eink: PlayerSettings.einkMode,
                     colors: cs,
                     page: _forkResolvePalette(ctx).bgColor,

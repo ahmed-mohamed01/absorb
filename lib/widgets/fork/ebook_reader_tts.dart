@@ -18,6 +18,13 @@ class _ForkTtsReader {
   // with the app.
   bool background = false;
   bool fellBack = false;
+  // While the phone's voice stands in for BookOrbit's: the BookOrbit voice
+  // to go back to, and the timer that asks the server whether it answers.
+  ForkTtsChoice? serverChoice;
+  bool serverForBook = false;
+  BookOrbitApiService? api;
+  Timer? backToServer;
+  bool probing = false;
   // The section that is being read, so the page script can be put back
   // after the page was remounted.
   String? href;
@@ -26,6 +33,9 @@ class _ForkTtsReader {
   AppLifecycleListener? lifecycle;
   VoidCallback? playerListener;
   bool starting = false;
+  // Play from a selection is finding its sentence: the voice is quiet and
+  // the page stays where the reader is, not following the old sentence.
+  bool jumping = false;
   (int, int, int)? pending;
   bool following = false;
   int lastI = -1;
@@ -59,8 +69,10 @@ extension _ForkTts on EbookReaderViewState {
         ]).timeout(const Duration(seconds: 20), onTimeout: () => const []);
         // A book lookup that never answered (offline, a server error) leaves
         // the audio unknown; a downloaded audiobook still counts.
-        final audio = _hasAudio ||
-            (_audioLibraryId == null && DownloadService().isDownloaded(widget.itemId));
+        final audio =
+            _hasAudio ||
+            (_audioLibraryId == null &&
+                DownloadService().isDownloaded(widget.itemId));
         t.noAudio = !audio;
         t.audioKnown = enabled;
         if (mounted && enabled) _forkSetState(() {});
@@ -71,22 +83,24 @@ extension _ForkTts on EbookReaderViewState {
         !AppPlatform.isWeb &&
         !_useNarration &&
         !_hasAudio &&
-        (t.session != null || AudioPlayerService().currentItemId != widget.itemId);
+        (t.session != null ||
+            AudioPlayerService().currentItemId != widget.itemId);
   }
 
   /// The play button on a selection, in place of read along's.
   Widget _forkTtsSelectionButton(ColorScheme cs) => IconButton(
-        icon: Icon(Icons.play_arrow_rounded, color: cs.onSurfaceVariant),
-        tooltip: AppLocalizations.of(context)!.narrationPlayFromHere,
-        onPressed: () {
-          final cfi = _selectionCfi;
-          _dismissSelection();
-          if (cfi != null) unawaited(_forkTtsPlayFrom(cfi));
-        },
-      );
+    icon: Icon(Icons.play_arrow_rounded, color: cs.onSurfaceVariant),
+    tooltip: AppLocalizations.of(context)!.narrationPlayFromHere,
+    onPressed: () {
+      final cfi = _selectionCfi;
+      _dismissSelection();
+      if (cfi != null) unawaited(_forkTtsPlayFrom(cfi));
+    },
+  );
 
   /// The play row in a highlight's sheet, in place of read along's.
-  Widget _forkTtsHighlightTile(BuildContext ctx, ColorScheme cs, String cfi) => ListTile(
+  Widget _forkTtsHighlightTile(BuildContext ctx, ColorScheme cs, String cfi) =>
+      ListTile(
         leading: Icon(Icons.play_arrow_rounded, color: cs.onSurfaceVariant),
         title: Text(AppLocalizations.of(context)!.narrationPlayFromHere),
         onTap: () {
@@ -105,29 +119,53 @@ extension _ForkTts on EbookReaderViewState {
 
   /// The play button on a selection: read from the sentence it is in.
   Future<void> _forkTtsPlayFrom(String cfi) async {
-    final s = _ftts.session;
+    final t = _ftts;
+    final s = t.session;
     if (s == null) {
       await _forkTtsStart(cfi);
       return;
     }
-    final at = await _forkTtsLoad(cfi);
-    if (at == null || !mounted) return;
-    _ftts.href = at.$3;
-    s.load(at.$1, at.$2);
-    _ftts.wentTo = -1;
-    _forkSetState(() => _readAlongBrowsing = false);
-    await s.jumpTo(at.$2);
-    s.play();
+    if (t.jumping) return;
+    t.jumping = true;
+    t.pending = null;
+    try {
+      await s.halt();
+      final at = await _forkTtsLoad(cfi, reuse: true);
+      if (!mounted || !identical(t.session, s)) return;
+      if (at == null) {
+        showOverlayToast(
+          context,
+          "Couldn't find that spot to read from",
+          icon: Icons.record_voice_over_rounded,
+        );
+        t.jumping = false;
+        await s.restartSentence();
+        return;
+      }
+      debugPrint(
+        '[TTS] reading on from sentence ${at.$2} of ${at.$1.length} (a selection)',
+      );
+      t.href = at.$3;
+      s.load(at.$1, at.$2);
+      t.wentTo = -1;
+      _forkSetState(() => _readAlongBrowsing = false);
+      t.jumping = false;
+      await s.jumpTo(at.$2);
+      s.play();
+    } finally {
+      t.jumping = false;
+    }
   }
 
   Future<void> _forkTtsInstall() async {
     final wc = _epubController?.webViewController;
     if (wc == null) return;
     _ftts.color = _readerHighlightColor;
+    // Read along's painter goes in first: the sentences are lit with it.
+    await _narrationInstall();
     await wc.evaluateJavascript(
       source: forkTtsBootstrap(
         _readerHighlightColor,
-        words: await ForkTtsSettings.followWords(),
         eink: PlayerSettings.einkMode,
       ),
     );
@@ -138,22 +176,38 @@ extension _ForkTts on EbookReaderViewState {
   Future<bool> _forkTtsEnsure() async {
     final wc = _epubController?.webViewController;
     if (wc == null) return false;
-    final have = await wc.evaluateJavascript(source: 'window.__absorbTTS ? __absorbTTS.href : ""');
+    final have = await wc.evaluateJavascript(
+      source: 'window.__absorbTTS ? __absorbTTS.href : ""',
+    );
     if (have is String && have.isNotEmpty) return true;
     final href = _ftts.href;
     if (href == null || href.isEmpty) return false;
     await _forkTtsInstall();
     return await wc.evaluateJavascript(
-            source: '__absorbTTS.href = ${jsonEncode(href)}; __absorbTTS.reload()') ==
+          source:
+              '__absorbTTS.href = ${jsonEncode(href)}; __absorbTTS.reload()',
+        ) ==
         true;
   }
 
   /// The sentences of the section at [cfi] (or the page in view) and the
   /// one to start on.
-  Future<(List<String>, int, String)?> _forkTtsLoad(String? cfi) async {
+  /// [reuse]: while reading, the scripts already in the page are kept;
+  /// putting them in again is most of the wait before the voice moves on.
+  Future<(List<String>, int, String)?> _forkTtsLoad(
+    String? cfi, {
+    bool reuse = false,
+  }) async {
     final wc = _epubController?.webViewController;
     if (wc == null) return null;
-    await _forkTtsInstall();
+    final have =
+        reuse &&
+        await wc.evaluateJavascript(
+              source:
+                  '!!(window.__absorbTTS && window.__absorbMO && __absorbTTS.viewAt)',
+            ) ==
+            true;
+    if (!have) await _forkTtsInstall();
     final raw = await wc.evaluateJavascript(
       source: '__absorbTTS.load(${cfi == null ? 'null' : jsonEncode(cfi)})',
     );
@@ -194,26 +248,41 @@ extension _ForkTts on EbookReaderViewState {
       final at = await _forkTtsLoad(cfi);
       if (!mounted) return;
       if (at == null) {
-        showOverlayToast(context, 'Nothing to read here', icon: Icons.record_voice_over_rounded);
+        showOverlayToast(
+          context,
+          'Nothing to read here',
+          icon: Icons.record_voice_over_rounded,
+        );
         return;
       }
-      final saved = await ForkTtsSettings.forBook(widget.itemId,
-          bookOrbit: auth.isBookOrbit && !_otherAccount);
+      final saved = await ForkTtsSettings.forBook(
+        widget.itemId,
+        bookOrbit: auth.isBookOrbit && !_otherAccount,
+      );
       t.forBook = await ForkTtsSettings.hasBookChoice(widget.itemId);
-      final serverSpeed = !t.forBook && !await ForkTtsSettings.hasDefaultSpeed();
-      final (engine, choice) =
-          await forkTtsPrepare(saved, _otherAccount ? null : api, serverSpeed: serverSpeed);
+      final serverSpeed =
+          !t.forBook && !await ForkTtsSettings.hasDefaultSpeed();
+      final (engine, choice) = await forkTtsPrepare(
+        saved,
+        _otherAccount ? null : api,
+        serverSpeed: serverSpeed,
+      );
       if (!mounted) {
         unawaited(engine.dispose());
         return;
       }
-      if (saved.engine == ForkTtsEngineKind.server && choice.engine == ForkTtsEngineKind.device) {
-        showOverlayToast(context, 'BookOrbit has no voices, reading with the phone',
-            icon: Icons.record_voice_over_rounded);
+      if (saved.engine == ForkTtsEngineKind.server &&
+          choice.engine == ForkTtsEngineKind.device) {
+        showOverlayToast(
+          context,
+          'BookOrbit has no voices, reading with the phone',
+          icon: Icons.record_voice_over_rounded,
+        );
       }
       t.choice = choice;
       final heard = choice.voice;
-      if (heard != null) unawaited(ForkTtsSettings.noteVoice(choice.engine, heard.id));
+      if (heard != null)
+        unawaited(ForkTtsSettings.noteVoice(choice.engine, heard.id));
       final session = ForkTtsSession(
         engine: engine,
         onMark: _forkTtsMark,
@@ -226,12 +295,14 @@ extension _ForkTts on EbookReaderViewState {
       t.lastI = -1;
       t.background = false;
       t.fellBack = false;
+      t.api = _otherAccount || api is! BookOrbitApiService ? null : api;
       t.lifecycle = AppLifecycleListener(onResume: _forkTtsResumed);
       // The book's own player starting (a headset, the notification) means
       // the voice gives way.
       t.playerListener = () {
         final s = _ftts.session;
-        if (s != null && s.playing && AudioPlayerService().isPlaying) unawaited(s.pause());
+        if (s != null && s.playing && AudioPlayerService().isPlaying)
+          unawaited(s.pause());
       };
       player.addListener(t.playerListener!);
       _forkSetState(() {
@@ -239,13 +310,19 @@ extension _ForkTts on EbookReaderViewState {
         _readAlongBrowsing = false;
       });
       _syncScreenWake();
-      debugPrint('[TTS] reading ${widget.itemId} with the ${choice.engine.name} voice '
-          '${choice.voice?.label ?? '(default)'} from sentence ${at.$2} of ${at.$1.length}');
+      debugPrint(
+        '[TTS] reading ${widget.itemId} with the ${choice.engine.name} voice '
+        '${choice.voice?.label ?? '(default)'} from sentence ${at.$2} of ${at.$1.length}',
+      );
       session.play();
     } catch (e) {
       debugPrint('[TTS] start failed: $e');
       if (mounted) {
-        showOverlayToast(context, 'Text to speech could not start', icon: Icons.error_outline_rounded);
+        showOverlayToast(
+          context,
+          'Text to speech could not start',
+          icon: Icons.error_outline_rounded,
+        );
       }
     } finally {
       t.starting = false;
@@ -267,6 +344,9 @@ extension _ForkTts on EbookReaderViewState {
     t.session = null;
     t.pending = null;
     t.background = false;
+    t.backToServer?.cancel();
+    t.backToServer = null;
+    t.serverChoice = null;
     t.lifecycle?.dispose();
     t.lifecycle = null;
     final l = t.playerListener;
@@ -278,7 +358,9 @@ extension _ForkTts on EbookReaderViewState {
     s.dispose();
     try {
       _epubController?.webViewController
-          ?.evaluateJavascript(source: 'window.__absorbTTS && __absorbTTS.clear()')
+          ?.evaluateJavascript(
+            source: 'window.__absorbTTS && __absorbTTS.clear()',
+          )
           .catchError((_) => null);
     } catch (_) {}
   }
@@ -309,6 +391,8 @@ extension _ForkTts on EbookReaderViewState {
     if (!mounted || s == null) return;
     if (s.engine is ForkServerTts && !t.fellBack) {
       t.fellBack = true;
+      t.serverChoice = t.choice;
+      t.serverForBook = t.forBook;
       final c = await forkTtsDeviceChoice(t.choice?.speed ?? 1.0);
       final dev = ForkDeviceTts();
       await dev.setVoice(c.voice);
@@ -321,17 +405,85 @@ extension _ForkTts on EbookReaderViewState {
       t.forBook = false;
       await s.swapEngine(dev);
       s.play();
+      t.backToServer?.cancel();
+      t.backToServer = Timer.periodic(
+        kForkTtsServerRecheck,
+        (_) => _forkTtsTryServer(),
+      );
       if (mounted) {
-        showOverlayToast(context, "BookOrbit's voice isn't answering, reading with the phone",
-            icon: Icons.record_voice_over_rounded);
+        showOverlayToast(
+          context,
+          "BookOrbit's voice isn't answering, reading with the phone for now",
+          icon: Icons.record_voice_over_rounded,
+        );
       }
       return;
     }
     showOverlayToast(context, message, icon: Icons.error_outline_rounded);
   }
 
+  /// While the phone stands in: BookOrbit is asked for the sentence after
+  /// the one being read, and once it answers its voice takes over again
+  /// from that sentence, already fetched.
+  Future<void> _forkTtsTryServer() async {
+    final t = _ftts;
+    final s = t.session;
+    final c = t.serverChoice;
+    final api = t.api;
+    if (s == null || c == null || api == null) {
+      t.backToServer?.cancel();
+      t.backToServer = null;
+      return;
+    }
+    if (t.probing ||
+        !s.playing ||
+        s.engine is ForkServerTts ||
+        s.sentences.isEmpty)
+      return;
+    // At a section's last sentence there is no next one in hand to ask for.
+    if (s.index + 1 >= s.sentences.length) return;
+    t.probing = true;
+    final server = ForkServerTts(api);
+    var kept = false;
+    try {
+      await server.setVoice(c.voice);
+      await server.setSpeed(c.speed);
+      final next = s.sentences[s.index + 1];
+      final ok = await server
+          .ready(next)
+          .timeout(const Duration(seconds: 20), onTimeout: () => false);
+      if (!ok ||
+          !mounted ||
+          !identical(t.session, s) ||
+          s.engine is ForkServerTts)
+        return;
+      t.backToServer?.cancel();
+      t.backToServer = null;
+      t.choice = c;
+      t.forBook = t.serverForBook;
+      t.serverChoice = null;
+      t.fellBack = false;
+      kept = true;
+      s.handOver(server);
+      debugPrint('[TTS] BookOrbit answers again - back to its voice');
+      if (mounted) {
+        showOverlayToast(
+          context,
+          "Back to BookOrbit's voice",
+          icon: Icons.record_voice_over_rounded,
+        );
+      }
+    } catch (e) {
+      debugPrint('[TTS] BookOrbit still not answering: $e');
+    } finally {
+      t.probing = false;
+      if (!kept) unawaited(server.dispose());
+    }
+  }
+
   void _forkTtsMark(int i, int a, int b) {
     final t = _ftts;
+    if (t.jumping) return;
     t.pending = (i, a, b);
     if (!t.following) unawaited(_forkTtsFollow());
   }
@@ -365,21 +517,38 @@ extension _ForkTts on EbookReaderViewState {
     if (!_readerActive && !force) return;
     if (t.color != _readerHighlightColor) {
       t.color = _readerHighlightColor;
+      final hex = cssHex(t.color);
       await wc.evaluateJavascript(
-          source: 'window.__absorbTTS && __absorbTTS.setColor("${cssHex(t.color)}")');
+        source:
+            'window.__absorbTTS && __absorbTTS.setColor("$hex"); '
+            'window.__absorbMO && __absorbMO.setColor("$hex")',
+      );
     }
-    final show = 'window.__absorbTTS ? __absorbTTS.show($i, $a, $b) : ""';
+    // Painted as read along paints: its style, motion and word or sentence
+    // setting, so there is one look to set for both.
+    final s = t.session!;
+    final show = forkTtsShowSource(
+      i,
+      a,
+      b,
+      style: ForkReadAlongStyle.current,
+      byWord: _readAlongWordMode,
+      pace: s.playing ? s.engine.pace : 0,
+      calm: _forkCalmWanted,
+    );
     var where = await wc.evaluateJavascript(source: show);
     if (where == '' || where == null) {
       // A layout change remounts the page and its script goes with it.
-      if (await _forkTtsEnsure()) where = await wc.evaluateJavascript(source: show);
+      if (await _forkTtsEnsure())
+        where = await wc.evaluateJavascript(source: show);
     } else if (where == 'missing') {
       // The section was laid out again: the same sentences, new ranges.
       if (await wc.evaluateJavascript(source: '__absorbTTS.reload()') == true) {
         where = await wc.evaluateJavascript(source: show);
       }
     }
-    if (!mounted || where is! String) return;
+    // A selection was played from meanwhile: the page is left for it.
+    if (!mounted || where is! String || (t.jumping && !force)) return;
     final now = DateTime.now();
     if (_readAlongBrowsing && !force) {
       if ((where == 'on' || where == 'low') &&
@@ -391,11 +560,13 @@ extension _ForkTts on EbookReaderViewState {
     // A finger on the page is turning it; the page is the reader's until
     // they let go.
     if (!force && _curlPointer != null) return;
-    if (!force && now.difference(t.turnAt) < const Duration(milliseconds: 700)) return;
+    if (!force && now.difference(t.turnAt) < const Duration(milliseconds: 700))
+      return;
     if (_scroll && (where == 'after' || where == 'before' || where == 'low')) {
       t.turnAt = now;
       await wc.evaluateJavascript(source: '__absorbTTS.reveal($i, $a, $b)');
-    } else if (where == 'far-after' || where == 'far-before' ||
+    } else if (where == 'far-after' ||
+        where == 'far-before' ||
         (force && (where == 'after' || where == 'before'))) {
       t.turnAt = now;
       _readAlongTurnPending = now;
@@ -428,14 +599,18 @@ extension _ForkTts on EbookReaderViewState {
     await _forkTtsEnsure();
     for (var hops = 0; hops < 5; hops++) {
       _readAlongTurnPending = DateTime.now();
-      final href = await wc.evaluateJavascript(source: 'window.__absorbTTS ? __absorbTTS.next() : ""');
+      final href = await wc.evaluateJavascript(
+        source: 'window.__absorbTTS ? __absorbTTS.next() : ""',
+      );
       if (href is! String || href.isEmpty) return false;
       (List<String>, int, String)? at;
       for (var tries = 0; tries < 40 && at == null; tries++) {
         await Future<void>.delayed(const Duration(milliseconds: 150));
         if (!mounted || !identical(_ftts.session, s)) return false;
         final raw = await wc.evaluateJavascript(
-            source: 'window.__absorbTTS ? __absorbTTS.loadSection(${jsonEncode(href)}) : ""');
+          source:
+              'window.__absorbTTS ? __absorbTTS.loadSection(${jsonEncode(href)}) : ""',
+        );
         if (raw is String && raw.isNotEmpty) {
           at = _forkTtsParse(raw);
           if (at == null) break; // a section with nothing to read
@@ -484,7 +659,9 @@ extension _ForkTts on EbookReaderViewState {
     final s = t.session;
     final c = t.choice;
     if (s == null || c == null) return;
-    final sample = s.index < s.sentences.length ? s.sentences[s.index] : kForkTtsSample;
+    final sample = s.index < s.sentences.length
+        ? s.sentences[s.index]
+        : kForkTtsSample;
     var changed = false;
     await showForkTtsVoiceSheet(
       context,
@@ -547,12 +724,14 @@ extension _ForkTts on EbookReaderViewState {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    skipShape(IconButton(
-                      icon: Icon(Icons.skip_previous_rounded, color: fg),
-                      tooltip: 'Previous sentence',
-                      iconSize: expressive ? 26 : 30,
-                      onPressed: () => s.skip(-1),
-                    )),
+                    skipShape(
+                      IconButton(
+                        icon: Icon(Icons.skip_previous_rounded, color: fg),
+                        tooltip: 'Previous sentence',
+                        iconSize: expressive ? 26 : 30,
+                        onPressed: () => s.skip(-1),
+                      ),
+                    ),
                     if (expressive) const SizedBox(width: 6),
                     IconButton(
                       icon: expressive
@@ -561,32 +740,43 @@ extension _ForkTts on EbookReaderViewState {
                               playing: playing,
                               color: accent,
                               child: Icon(
-                                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                playing
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
                                 size: 26,
-                                color: ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
+                                color:
+                                    ThemeData.estimateBrightnessForColor(
+                                          accent,
+                                        ) ==
+                                        Brightness.dark
                                     ? Colors.white
                                     : Colors.black,
                               ),
                             )
                           : Icon(
-                              playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
+                              playing
+                                  ? Icons.pause_circle_filled_rounded
+                                  : Icons.play_circle_filled_rounded,
                               color: accent,
                             ),
                       iconSize: 48,
                       onPressed: () {
                         // One voice at a time: the book's player gives way.
                         final player = AudioPlayerService();
-                        if (!s.playing && player.isPlaying) unawaited(player.pause());
+                        if (!s.playing && player.isPlaying)
+                          unawaited(player.pause());
                         s.toggle();
                       },
                     ),
                     if (expressive) const SizedBox(width: 6),
-                    skipShape(IconButton(
-                      icon: Icon(Icons.skip_next_rounded, color: fg),
-                      tooltip: 'Next sentence',
-                      iconSize: expressive ? 26 : 30,
-                      onPressed: () => s.skip(1),
-                    )),
+                    skipShape(
+                      IconButton(
+                        icon: Icon(Icons.skip_next_rounded, color: fg),
+                        tooltip: 'Next sentence',
+                        iconSize: expressive ? 26 : 30,
+                        onPressed: () => s.skip(1),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -625,7 +815,11 @@ extension _ForkTts on EbookReaderViewState {
           ),
           child: Text(
             'Getting the voice ready',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg.withValues(alpha: 0.75)),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: fg.withValues(alpha: 0.75),
+            ),
           ),
         ),
       ),

@@ -1,8 +1,8 @@
 // Fork-owned: Settings > Text to speech, beside Transcription. The defaults
 // every book reads with when it has no narration: which voices (the phone's
-// or BookOrbit's), the voice, the speed, and whether the mark follows words
-// or sentences. A book's own voice and speed are set from the reader's voice
-// sheet. See FORK_NOTES.md.
+// or BookOrbit's), the voice and the speed. The highlight is read along's,
+// set in the reader's settings. A book's own voice and speed are set from
+// the reader's voice sheet. See FORK_NOTES.md.
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -29,7 +29,10 @@ class ForkTtsSettingsTile extends StatelessWidget {
       icon: Icons.chrome_reader_mode_outlined,
       title: 'Text to speech',
       subtitle: 'Read ebooks aloud when they have no narration',
-      trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: cs.onSurfaceVariant.withValues(alpha: 0.5),
+      ),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const ForkTtsSettingsScreen()),
       ),
@@ -47,7 +50,6 @@ class ForkTtsSettingsScreen extends StatefulWidget {
 class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
   bool _loaded = false;
   bool _enabled = true;
-  bool _words = true;
   double _speed = 1.0;
   double? _dragSpeed;
   ForkTtsEngineKind _engine = ForkTtsEngineKind.device;
@@ -63,14 +65,12 @@ class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
 
   Future<void> _load() async {
     final enabled = await ForkTtsSettings.enabled();
-    final words = await ForkTtsSettings.followWords();
     final speed = await ForkTtsSettings.defaultSpeed();
     final engine = await ForkTtsSettings.engine(bookOrbit: _bookOrbit);
     final voice = await ForkTtsSettings.defaultVoice(engine);
     if (!mounted) return;
     setState(() {
       _enabled = enabled;
-      _words = words;
       _speed = speed;
       _engine = engine;
       _voice = voice;
@@ -94,8 +94,11 @@ class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
       if (choice.engine != wanted) {
         // BookOrbit had no voices to give; a phone voice picked here would
         // land in BookOrbit's place.
-        showOverlayToast(context, "BookOrbit's voices could not be reached",
-            icon: Icons.error_outline_rounded);
+        showOverlayToast(
+          context,
+          "BookOrbit's voices could not be reached",
+          icon: Icons.error_outline_rounded,
+        );
         return;
       }
       await showForkTtsVoiceSheet(
@@ -104,7 +107,8 @@ class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
         choice: choice,
         showSpeed: false,
         onChanged: (c, _) async {
-          if (c.voice != null) await ForkTtsSettings.setDefaultVoice(c.engine, c.voice!);
+          if (c.voice != null)
+            await ForkTtsSettings.setDefaultVoice(c.engine, c.voice!);
           if (mounted) setState(() => _voice = c.voice);
         },
       );
@@ -121,7 +125,10 @@ class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
       child: Text(
         title,
-        style: tt.titleSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
+        style: tt.titleSmall?.copyWith(
+          color: cs.primary,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -135,7 +142,11 @@ class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: forkPageToolbarHeight(context),
-        title: forkPageTitle(context, const Text('Text to speech'), title: 'Text to speech'),
+        title: forkPageTitle(
+          context,
+          const Text('Text to speech'),
+          title: 'Text to speech',
+        ),
       ),
       body: !_loaded
           ? const SizedBox.shrink()
@@ -192,8 +203,13 @@ class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
                   title: const Text('Voice'),
                   subtitle: Text(
                     _voice == null
-                        ? (_engine == ForkTtsEngineKind.server ? 'Your BookOrbit voice' : 'The phone\'s default')
-                        : [_voice!.label, _voice!.locale].where((s) => s.isNotEmpty).join(' · '),
+                        ? (_engine == ForkTtsEngineKind.server
+                              ? 'Your BookOrbit voice'
+                              : 'The phone\'s default')
+                        : [
+                            _voice!.label,
+                            _voice!.locale,
+                          ].where((s) => s.isNotEmpty).join(' · '),
                     style: hint,
                   ),
                   trailing: SizedBox(
@@ -204,7 +220,10 @@ class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
                             padding: EdgeInsets.all(3),
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
+                        : Icon(
+                            Icons.chevron_right_rounded,
+                            color: cs.onSurfaceVariant.withValues(alpha: 0.5),
+                          ),
                   ),
                   onTap: _pickVoice,
                 ),
@@ -227,23 +246,11 @@ class _ForkTtsSettingsScreenState extends State<ForkTtsSettingsScreen> {
                     },
                   ),
                 ),
-                _section('Follow'),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: forkReaderChoices<bool>(
-                    colors: cs,
-                    choices: const [(true, 'Word', null), (false, 'Sentence', null)],
-                    selected: _words,
-                    onSelected: (v) {
-                      setState(() => _words = v);
-                      ForkTtsSettings.setFollowWords(v);
-                    },
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
                   child: Text(
-                    'The sentence being read is always lit. Word also marks each word as it is heard.',
+                    'The text is highlighted as read along highlights it: its style, '
+                    'colour and word or sentence mode, set in the reader\'s settings.',
                     style: hint,
                   ),
                 ),

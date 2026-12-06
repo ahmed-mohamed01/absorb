@@ -99,6 +99,10 @@ class ForkTtsSession extends ChangeNotifier {
     if (_playing) unawaited(_run());
   }
 
+  /// Stops the sentence being read, still playing, until [jumpTo] says
+  /// where to go on: nothing more is heard or marked meanwhile.
+  Future<void> halt() => _cut();
+
   /// A new voice or speed: the sentence is read again from the word it was on.
   Future<void> swapEngine(ForkTtsEngine engine) async {
     await _cut();
@@ -111,6 +115,26 @@ class ForkTtsSession extends ChangeNotifier {
   }
 
   Future<void> restartSentence() => swapEngine(_engine);
+
+  /// [engine] reads from the next sentence on, the one being heard left to
+  /// finish: for a voice coming back that has the next one ready.
+  void handOver(ForkTtsEngine engine) {
+    final was = _next;
+    _next = engine;
+    if (was != null && !identical(was, engine)) unawaited(was.dispose());
+  }
+
+  ForkTtsEngine? _next;
+
+  void _takeNext() {
+    final n = _next;
+    if (n == null) return;
+    _next = null;
+    if (identical(n, _engine)) return;
+    final old = _engine;
+    _engine = n;
+    unawaited(old.dispose());
+  }
 
   Future<void> _cut() async {
     _gen++;
@@ -158,7 +182,10 @@ class ForkTtsSession extends ChangeNotifier {
         _reached = 0;
         continue;
       }
-      if (from == 0) onMark(i, -1, -1);
+      if (from == 0) {
+        _takeNext();
+        onMark(i, -1, -1);
+      }
       // Only a wait long enough to notice is shown: the phone's voice starts
       // at once, and a word flashing up each sentence would only distract.
       var heard = false;
@@ -221,6 +248,9 @@ class ForkTtsSession extends ChangeNotifier {
     _gen++;
     _playing = false;
     unawaited(_engine.dispose());
+    final n = _next;
+    _next = null;
+    if (n != null && !identical(n, _engine)) unawaited(n.dispose());
     super.dispose();
   }
 }
