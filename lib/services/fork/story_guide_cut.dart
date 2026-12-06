@@ -233,7 +233,11 @@ GuideView cutGuide(StoryGuide g, ReaderCut cut) {
   }
 
   final tiesByEntity = <String, List<GuideTieView>>{};
+  // Carried guides lose cutoff anchors. An unbounded tie may have ended.
   for (final tie in g.ties) {
+    if (tie.until == null && (!g.provenanceKnown || g.provenance != null)) {
+      continue;
+    }
     if (!visible(tie.at)) continue;
     final until = tie.until;
     if (until != null && visible(until)) continue;

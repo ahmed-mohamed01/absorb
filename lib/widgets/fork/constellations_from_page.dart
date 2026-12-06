@@ -45,69 +45,11 @@ Future<void> openConstellationsFromPage(
   if (_opening) return;
   _opening = true;
   StoryGuide? guide;
-  RecapPlace? recapAt;
-  var denied = false;
   var updated = false;
-  // Kept open while the sheet shows, so the refresh after the cached guide
-  // lands in the open sheet. The newest guide is kept while the recap still
-  // loads, so a refresh landing then is not lost.
-  ValueNotifier<GuideCut>? state;
-  final follow = followGuides(
-    StoryGuideStore.shared.watch(api, serverKey, fileId),
-    (fresh) {
-      guide = fresh;
-      updated = true;
-      final shown = state;
-      // A guide the server says is gone empties the open sheet, as the
-      // reader's does.
-      if (shown != null) {
-        shown.value = (guide: fresh ?? _noGuide, cut: shown.value.cut);
-      }
-    },
-  );
-  try {
-    final results = await Future.wait<Object?>([
-      follow.first.timeout(_cap, onTimeout: () => null),
-      if (!offline)
-        api
-            .storyRecap(fileId, stop: false)
-            .timeout(_cap, onTimeout: () => const RecapUnreachable()),
-    ]);
-    // A refresh (or removal) that already landed is newer than the first.
-    if (!updated) guide = results[0] as StoryGuide?;
-    final recap = results.length > 1 ? results[1] : null;
-    // 403 or 404: this user can no longer read the file.
-    denied = recap is RecapDenied;
-    recapAt = recap is RecapFresh ? recapPlace(recap.json) : null;
-    if (recapAt == null) {
-      debugPrint(
-        '[Constellations] book page: no placed recap '
-        '(${recap.runtimeType}), cutting at the saved chapter',
-      );
-    }
-  } catch (e) {
-    debugPrint('[Constellations] book page open failed: $e');
-  } finally {
-    _opening = false;
-  }
-  if (denied) guide = null;
-  if (!context.mounted || guide == null) {
-    unawaited(follow.subscription.cancel());
-  }
-  if (!context.mounted) return;
-  final cutGuide = guide;
-  if (cutGuide == null) {
-    debugPrint('[Constellations] book page: no guide (offline: $offline)');
-    showOverlayToast(
-      context,
-      offline ? _kNotSaved : _kLoadFailed,
-      icon: Icons.error_outline_rounded,
-    );
-    return;
-  }
-  final at =
+  var placeRequest = 0;
+  final fallback =
       openPlace(
-        recap: recapAt,
+        recap: null,
         savedCfi: savedCfi,
         savedProgress: savedProgress,
       ) ??
@@ -116,7 +58,78 @@ Future<void> openConstellationsFromPage(
         cfi: savedCfi ?? '',
         progress: savedProgress,
       );
+  var at = fallback;
+  ValueNotifier<GuideCut>? state;
 
+  Future<void> placeGuide() async {
+    if (offline) return;
+    final request = ++placeRequest;
+    final recap = await api
+        .storyRecap(fileId, stop: false)
+        .timeout(_cap, onTimeout: () => const RecapUnreachable());
+    if (!context.mounted || request != placeRequest) return;
+    if (recap is RecapDenied) {
+      guide = null;
+      state?.value = (guide: _noGuide, cut: fallback.cut);
+      return;
+    }
+    final current = guide;
+    if (current != null && recap is RecapFresh) {
+      at =
+          openPlace(
+            recap: recapPlace(recap.json),
+            savedCfi: savedCfi,
+            savedProgress: savedProgress,
+          ) ??
+          fallback;
+      state?.value = (guide: current, cut: at.cut);
+    }
+  }
+
+  final follow = followGuides(
+    StoryGuideStore.shared.watch(
+      api,
+      serverKey,
+      fileId,
+      bookId: int.tryParse(bookId),
+      live: true,
+      offline: offline,
+    ),
+    (fresh) {
+      final changed = !identical(guide?.sections, fresh?.sections);
+      guide = fresh;
+      updated = true;
+      if (changed) {
+        at = fallback;
+        placeRequest++;
+        if (fresh != null) unawaited(placeGuide());
+      }
+      state?.value = (guide: fresh ?? _noGuide, cut: at.cut);
+    },
+  );
+  try {
+    final first = await follow.first.timeout(_cap, onTimeout: () => null);
+    if (!updated) {
+      guide = first;
+      if (first != null) unawaited(placeGuide());
+    }
+  } finally {
+    _opening = false;
+  }
+  if (!context.mounted || guide == null) {
+    placeRequest++;
+    unawaited(follow.subscription.cancel());
+  }
+  if (!context.mounted) return;
+  final cutGuide = guide;
+  if (cutGuide == null) {
+    showOverlayToast(
+      context,
+      offline ? _kNotSaved : _kLoadFailed,
+      icon: Icons.error_outline_rounded,
+    );
+    return;
+  }
   final shown = state = ValueNotifier<GuideCut>((guide: cutGuide, cut: at.cut));
   GuideAnchor? picked;
   await showConstellationsSheet(
@@ -146,6 +159,7 @@ Future<void> openConstellationsFromPage(
     },
   );
   state = null;
+  placeRequest++;
   await follow.subscription.cancel();
   shown.dispose();
   final target = picked;

@@ -18,6 +18,8 @@ import '../api_service.dart';
 import '../bookorbit_notification_socket.dart';
 import '../server_notifications.dart';
 import 'reading_guide_status.dart';
+import 'story_guide_socket.dart';
+import 'story_guide_store.dart';
 
 typedef ReadingGuideCall = Future<StoryGuideReply> Function(int bookId);
 typedef ReadingGuideStatusCall =
@@ -55,7 +57,14 @@ class ReadingGuideController extends ChangeNotifier {
     ReadingGuideCall? rebuild,
     ReadingGuideDeleteCall? remove,
     ReadingGuideTimer? timer,
+    Stream<StoryGuideEvent> Function()? watch,
+    Future<bool> Function()? liveAvailable,
+    Future<void> Function()? refreshContent,
+    this.contentChanges,
   }) : _cacheKey = '$_cachePrefix$cacheKey',
+       _watch = watch,
+       _liveAvailable = liveAvailable,
+       _refreshContent = refreshContent,
        _update = update,
        _rebuild = rebuild,
        _remove = remove,
@@ -80,22 +89,42 @@ class ReadingGuideController extends ChangeNotifier {
     int bookId,
     int fileId,
     String serverKey,
-  ) => ReadingGuideController(
-    bookId: bookId,
-    fileId: fileId,
-    cacheKey: '$serverKey:$bookId:$fileId',
-    available: api.storyGuidesAvailable,
-    status: (id, {String? etag}) =>
-        api.storyGuideStatus(id, fileId, etag: etag),
-    start: (id) => api.startStoryGuide(id, fileId),
-    retry: (id) => api.retryStoryGuide(id, fileId),
-    cancel: (id) => api.cancelStoryGuide(id, fileId),
-    update: (id) => api.startStoryGuide(id, fileId, kind: 'update'),
-    rebuild: (id) => api.startStoryGuide(id, fileId, kind: 'rebuild'),
-    remove: (id, {required bool keepFixes}) =>
-        api.deleteStoryGuide(id, fileId, keepFixes: keepFixes),
-    notifications: BookOrbitNotificationSocket.instance.incoming,
-  );
+  ) {
+    late final ReadingGuideController controller;
+    controller = ReadingGuideController(
+      bookId: bookId,
+      fileId: fileId,
+      cacheKey: '$serverKey:$bookId:$fileId',
+      available: api.storyGuidesAvailable,
+      status: (id, {String? etag}) =>
+          api.storyGuideStatus(id, fileId, etag: etag),
+      start: (id) => api.startStoryGuide(id, fileId),
+      retry: (id) => api.retryStoryGuide(id, fileId),
+      cancel: (id) => api.cancelStoryGuide(id, fileId),
+      update: (id) => api.startStoryGuide(id, fileId, kind: 'update'),
+      rebuild: (id) => api.startStoryGuide(id, fileId, kind: 'rebuild'),
+      remove: (id, {required bool keepFixes}) => api.deleteStoryGuide(
+        id,
+        fileId,
+        keepFixes: keepFixes,
+        copiesSupported:
+            controller._liveSupported ||
+            controller.status?.copies != null ||
+            controller.status?.origin == GuideOrigin.copy,
+      ),
+      notifications: BookOrbitNotificationSocket.instance.incoming,
+      watch: () => watchStoryGuide(api, bookId),
+      liveAvailable: api.supportsStoryGuideCopies,
+      contentChanges: StoryGuideStore.shared.contentChanges(
+        serverKey,
+        '$fileId',
+      ),
+      refreshContent: () => StoryGuideStore.shared
+          .watch(api, serverKey, '$fileId', bookId: bookId, recheck: true)
+          .drain<void>(),
+    );
+    return controller;
+  }
 
   // The last status per book file this session, so a reopened page has its
   // card on the first frame instead of after a disk read.
@@ -105,6 +134,7 @@ class ReadingGuideController extends ChangeNotifier {
   static void forgetAll() => _memory.clear();
 
   final int bookId;
+  final Stream<void>? contentChanges;
 
   /// The ebook file; null matches notifications for any file of the book.
   final int? fileId;
@@ -118,6 +148,13 @@ class ReadingGuideController extends ChangeNotifier {
   final ReadingGuideCall? _rebuild;
   final ReadingGuideDeleteCall? _remove;
   final ReadingGuideTimer _timer;
+  final Stream<StoryGuideEvent> Function()? _watch;
+  final Future<bool> Function()? _liveAvailable;
+  bool _liveSupported = false;
+  final Future<void> Function()? _refreshContent;
+  StreamSubscription<StoryGuideEvent>? _live;
+  Timer? _liveDebounce;
+  bool _contentDirty = false;
   late final StreamSubscription<ServerNotification> _notes;
 
   ReadingGuideStatus? _status;
@@ -125,6 +162,8 @@ class ReadingGuideController extends ChangeNotifier {
   bool? _known;
   bool _loading = false;
   bool _busy = false;
+  bool _statusVerified = false;
+  bool _checkingAction = false;
   bool _visible = true;
   bool _online = true;
   bool _disposed = false;
@@ -141,8 +180,20 @@ class ReadingGuideController extends ChangeNotifier {
   ReadingGuideStatus? get status => _status;
   bool get busy => _busy;
 
-  /// Whether a tap on Build, Try again or Cancel build can reach the server.
-  bool get canAct => _enabled && _online && !_busy;
+  /// Cached status can paint the card before it can authorize any action.
+  bool get canAct =>
+      !_disposed && _enabled && _online && !_busy && _statusVerified;
+
+  /// A confirmation can only use a status that the server just validated.
+  Future<ReadingGuideStatus?> checkActionTarget() async {
+    if (!canAct || _checkingAction) return null;
+    _checkingAction = true;
+    try {
+      return await _fetch(actionCheck: true) && canAct ? _status : null;
+    } finally {
+      _checkingAction = false;
+    }
+  }
 
   /// The last action's failure, for a toast; reading it clears it.
   String? takeError() {
@@ -154,6 +205,7 @@ class ReadingGuideController extends ChangeNotifier {
   set visible(bool value) {
     if (value == _visible) return;
     _visible = value;
+    _syncLive();
     if (value) {
       _wake();
     } else {
@@ -165,6 +217,7 @@ class ReadingGuideController extends ChangeNotifier {
   set online(bool value) {
     if (value == _online) return;
     _online = value;
+    _syncLive();
     if (!value) {
       _stopPoll();
     } else if (_known == null) {
@@ -223,13 +276,40 @@ class ReadingGuideController extends ChangeNotifier {
       }
       return;
     }
-    // The buttons can act now; a 304 below would not say so.
-    notifyListeners();
+    _liveSupported = _watch != null && (await _liveAvailable?.call() ?? true);
+    if (_disposed) return;
     await _fetch();
   }
 
+  void _syncLive() {
+    if (_liveSupported && _online && _visible && !_disposed) {
+      _live ??= _watch?.call().listen(_onLiveEvent);
+      return;
+    }
+    _liveDebounce?.cancel();
+    _liveDebounce = null;
+    unawaited(_live?.cancel());
+    _live = null;
+  }
+
+  void _onLiveEvent(StoryGuideEvent event) {
+    if (!_visible || !_online || _disposed) return;
+    if (event == StoryGuideEvent.changed) {
+      _contentDirty = true;
+    } else if (_status?.job?.state != GuideJobState.queued) {
+      return;
+    }
+    if (_busy || _liveDebounce != null) return;
+    _liveDebounce = Timer(const Duration(milliseconds: 150), () {
+      _liveDebounce = null;
+      if (!_busy) unawaited(_fetch());
+    });
+  }
+
   Future<void> build() => _act(_start, _kStartFailed, building: true);
-  Future<void> retry() => _act(_retry, _kRetryFailed);
+  Future<void> retry() => _status?.job?.waitingForQuota == true
+      ? Future<void>.value()
+      : _act(_retry, _kRetryFailed);
   Future<void> cancel() => _act(_cancel, _kCancelFailed);
 
   Future<void> update() async {
@@ -254,6 +334,7 @@ class ReadingGuideController extends ChangeNotifier {
     bool building = false,
   }) async {
     if (!canAct) return;
+    final hadGuide = _status?.hasGuide == true;
     _busy = true;
     _seq++;
     notifyListeners();
@@ -275,33 +356,76 @@ class ReadingGuideController extends ChangeNotifier {
     final parsed = ok && json is Map ? ReadingGuideStatus.fromJson(json) : null;
     if (parsed != null) {
       _adopt(json as Map, null);
+      if (hadGuide && !parsed.hasGuide) _contentDirty = true;
       if (building && parsed.job == null) _error = _kRefused;
     } else if (!ok) {
       _error = failed;
     }
     notifyListeners();
     // The POST may have landed though its answer didn't: ask.
-    if (parsed == null) {
+    if (parsed == null || _contentDirty) {
       await _fetch();
     } else {
       _schedule();
     }
   }
 
-  Future<void> _fetch({bool fresh = false}) async {
+  Future<bool> _fetch({
+    bool fresh = false,
+    bool actionCheck = false,
+    bool pollContent = false,
+  }) async {
+    if (_checkingAction && !actionCheck) return false;
     _stopPoll();
-    if (!_online || _disposed) return;
+    if (!_online || _disposed) return false;
+    final previous = _status;
+    final previousTag = _etag;
+    final refreshRequested =
+        _contentDirty || (pollContent && previous?.hasGuide == true);
+    _contentDirty = false;
+    if (refreshRequested) _refreshGuide();
     final seq = ++_seq;
-    final reply = await _statusCall(bookId, etag: fresh ? null : _etag);
-    if (_disposed || seq != _seq) return;
+    final reply = await _statusCall(bookId, etag: fresh ? null : previousTag);
+    if (_disposed || seq != _seq) return false;
     final json = reply.json;
-    if (reply.code == 200 &&
-        json is Map &&
-        ReadingGuideStatus.fromJson(json) != null) {
-      _adopt(json, reply.etag);
-      notifyListeners();
+    final matchesFile =
+        fileId == null ||
+        json is! Map ||
+        !json.containsKey('fileId') ||
+        json['fileId'] == fileId;
+    final parsed = reply.code == 200 && matchesFile
+        ? ReadingGuideStatus.fromJson(json)
+        : null;
+    final reached =
+        parsed != null ||
+        (reply.code == 304 &&
+            previous != null &&
+            previousTag != null &&
+            !fresh);
+    final wasVerified = _statusVerified;
+    _statusVerified = reached;
+    if (parsed != null) _adopt(json as Map, reply.etag);
+    if (parsed != null || wasVerified != reached) notifyListeners();
+
+    final changed =
+        parsed != null &&
+        (reply.etag != previousTag ||
+            (reply.etag == null &&
+                (parsed.hasGuide, parsed.builtAt, parsed.origin) !=
+                    (previous?.hasGuide, previous?.builtAt, previous?.origin)));
+    if (!refreshRequested &&
+        changed &&
+        (previous?.hasGuide == true || _status?.hasGuide == true)) {
+      _refreshGuide();
     }
+    _syncLive();
     _schedule();
+    return reached;
+  }
+
+  void _refreshGuide() {
+    final refresh = _refreshContent;
+    if (refresh != null) unawaited(refresh().catchError((Object _) {}));
   }
 
   void _adopt(Map json, String? etag) {
@@ -332,7 +456,7 @@ class ReadingGuideController extends ChangeNotifier {
         s == null ||
         s.buildReason == 'checking' ||
         (s.job != null && s.job!.state != GuideJobState.failed);
-    if (moving) {
+    if (moving || _liveSupported || !_statusVerified || _contentDirty) {
       unawaited(_fetch());
     } else {
       _schedule();
@@ -345,7 +469,8 @@ class ReadingGuideController extends ChangeNotifier {
     final s = _status;
     final job = s?.job;
     final Duration wait;
-    if (s == null ||
+    if (!_statusVerified ||
+        s == null ||
         (job != null &&
             job.state != GuideJobState.paused &&
             job.state != GuideJobState.failed)) {
@@ -360,11 +485,12 @@ class ReadingGuideController extends ChangeNotifier {
     } else {
       _delay = _firstDelay;
       _checkDelay = _checkingDelay;
-      return;
+      if (!_liveSupported) return;
+      wait = _maxDelay;
     }
     _poll = _timer(wait, () {
       _poll = null;
-      unawaited(_fetch());
+      unawaited(_fetch(pollContent: _liveSupported));
     });
   }
 
@@ -375,6 +501,7 @@ class ReadingGuideController extends ChangeNotifier {
     // Another edition's guide of the same book is not this card's.
     final noteFile = n.meta['fileId'];
     if (fileId != null && noteFile != null && '$noteFile' != '$fileId') return;
+    if (n.type == 'story_guide_ready') _contentDirty = true;
     _delay = _firstDelay;
     unawaited(_fetch());
   }
@@ -382,6 +509,7 @@ class ReadingGuideController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _syncLive();
     _stopPoll();
     unawaited(_notes.cancel());
     super.dispose();

@@ -128,7 +128,11 @@ extension ForkStoryRecapApi on BookOrbitApiService {
 /// reached), the decoded body when it was JSON, and the ETag.
 typedef StoryGuideReply = ({int code, Object? json, String? etag});
 
-const StoryGuideReply _storyGuideUnreachable = (code: 0, json: null, etag: null);
+const StoryGuideReply _storyGuideUnreachable = (
+  code: 0,
+  json: null,
+  etag: null,
+);
 
 /// Building a guide from Absorb's book page, for the ebook file the page
 /// opens (`fileId` is its `ino`). The server would otherwise pick its own
@@ -178,21 +182,40 @@ extension ForkStoryGuideBuildApi on BookOrbitApiService {
     'fileId': fileId,
   });
 
-  /// Removes the guide for everyone, stopping any build. Fixes made for
-  /// everyone stay unless [keepFixes] is false. Answers the new status.
+  Future<bool> supportsStoryGuideCopies() async =>
+      (await _features()).contains('story-guide-copies');
+
+  /// Fixes made for everyone stay unless [keepFixes] is false.
   Future<StoryGuideReply> deleteStoryGuide(
     int bookId,
     int fileId, {
     required bool keepFixes,
+    bool? copiesSupported,
   }) async {
     try {
-      return _storyGuideReply(await _authDelete(
-        _boUri('/books/$bookId/story-guide', {
-          'fileId': '$fileId',
-          'fixes': keepFixes ? 'keep' : 'delete',
-        }),
-        timeout: BookOrbitApiService._timeout,
-      ));
+      if (copiesSupported == null) {
+        final info = await _authGet(
+          _boUri('/app-info'),
+          timeout: BookOrbitApiService._timeout,
+        );
+        final app = info.statusCode == 200
+            ? _storyGuideJson(info.bodyBytes)
+            : null;
+        if (app == null) return _storyGuideUnreachable;
+        final features = app['features'];
+        copiesSupported =
+            features is List && features.contains('story-guide-copies');
+      }
+      return _storyGuideReply(
+        await _authDelete(
+          _boUri('/books/$bookId/story-guide', {
+            'fileId': '$fileId',
+            'fixes': keepFixes ? 'keep' : 'delete',
+            if (copiesSupported) 'copies': 'this',
+          }),
+          timeout: BookOrbitApiService._timeout,
+        ),
+      );
     } catch (_) {
       return _storyGuideUnreachable;
     }
@@ -206,11 +229,13 @@ extension ForkStoryGuideBuildApi on BookOrbitApiService {
 
   Future<StoryGuideReply> _storyGuidePost(String path, Object body) async {
     try {
-      return _storyGuideReply(await _authPost(
-        _boUri(path),
-        body: jsonEncode(body),
-        timeout: BookOrbitApiService._timeout,
-      ));
+      return _storyGuideReply(
+        await _authPost(
+          _boUri(path),
+          body: jsonEncode(body),
+          timeout: BookOrbitApiService._timeout,
+        ),
+      );
     } catch (_) {
       return _storyGuideUnreachable;
     }
@@ -224,5 +249,9 @@ StoryGuideReply _storyGuideReply(http.Response response) {
   } on FormatException {
     json = null;
   }
-  return (code: response.statusCode, json: json, etag: response.headers['etag']);
+  return (
+    code: response.statusCode,
+    json: json,
+    etag: response.headers['etag'],
+  );
 }

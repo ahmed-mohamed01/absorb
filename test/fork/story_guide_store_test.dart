@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:absorb/services/api_service.dart';
 import 'package:absorb/services/fork/story_guide_store.dart';
+import 'package:absorb/services/fork/story_recap.dart';
+import 'package:absorb/services/fork/story_guide_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -19,6 +22,7 @@ void main() {
   late List<String?> sentEtags;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     directory = await Directory.systemTemp.createTemp('story-guide-store-');
     replies = [];
     sentEtags = [];
@@ -44,6 +48,166 @@ void main() {
 
   final first = GuideFresh(utf8.encode('{"builtAt":"b1"}'), '"first"');
   final second = GuideFresh(utf8.encode('{"builtAt":"b2"}'), '"second"');
+
+  BookOrbitApiService statusApi(Future<http.Response> Function() status) =>
+      BookOrbitApiService(
+        baseUrl: 'https://bookorbit.test',
+        token: '',
+        isLegacyToken: true,
+        httpClient: MockClient((request) {
+          expect(request.url.path, endsWith('/books/7/story-guide'));
+          expect(request.url.queryParameters['fileId'], '42');
+          return status();
+        }),
+      );
+
+  http.Response nativeStatus() => http.Response(
+    '{"canManage":true,"build":{"allowed":true},"guide":{}}',
+    200,
+  );
+
+  test(
+    'the cached guide arrives while provenance status is still pending',
+    () async {
+      replies.add(first);
+      await watch();
+      final pending = Completer<http.Response>();
+      final service = statusApi(() => pending.future);
+      replies.addAll([const GuideNotModified(), const GuideNotModified()]);
+      final guides = StreamIterator(
+        store.watch(service, 'server-a', '42', bookId: 7),
+      );
+      addTearDown(guides.cancel);
+
+      expect(await guides.moveNext(), isTrue);
+      expect(guides.current?.builtAt, 'b1');
+      expect(guides.current?.provenanceKnown, isFalse);
+      pending.complete(nativeStatus());
+      expect(await guides.moveNext(), isTrue);
+      expect(guides.current?.provenanceKnown, isTrue);
+      expect(guides.current?.provenance, isNull);
+      expect(await guides.moveNext(), isFalse);
+    },
+  );
+
+  test(
+    'a different content ETag never inherits cached native provenance',
+    () async {
+      var response = nativeStatus();
+      final service = statusApi(() async => response);
+      replies.addAll([first, const GuideNotModified()]);
+      final initial = await store
+          .watch(service, 'server-a', '42', bookId: 7)
+          .toList();
+      expect(initial.last?.provenanceKnown, isTrue);
+      response = http.Response('', 503);
+      final replaced = GuideFresh(
+        utf8.encode('{"builtAt":"b1","entities":[]}'),
+        '"replacement"',
+      );
+      replies.add(replaced);
+      final next = await store
+          .watch(service, 'server-a', '42', bookId: 7)
+          .toList();
+      expect(next.first?.provenanceKnown, isTrue);
+      expect(next.last?.provenanceKnown, isFalse);
+      final offline = await store
+          .watch(service, 'server-a', '42', bookId: 7, offline: true)
+          .single;
+      expect(offline?.provenanceKnown, isFalse);
+    },
+  );
+
+  test(
+    'a replacement during verification waits for its own provenance',
+    () async {
+      var statuses = 0;
+      final service = statusApi(
+        () async => ++statuses == 1
+            ? nativeStatus()
+            : http.Response(
+                '{"canManage":true,"build":{"allowed":true},"guide":{"origin":"import"}}',
+                200,
+              ),
+      );
+      replies.addAll([first, second, const GuideNotModified()]);
+      final seen = await store
+          .watch(service, 'server-a', '42', bookId: 7)
+          .toList();
+      expect(seen.map((g) => g?.builtAt), ['b1', 'b2', 'b2']);
+      expect(seen.map((g) => g?.provenanceKnown), [false, false, true]);
+      expect(seen.last?.provenance, 'Imported guide');
+    },
+  );
+
+  test(
+    'open watchers receive updated and removed content without reopening',
+    () async {
+      final liveReady = Completer<void>();
+      var calls = 0;
+      final liveStore = StoryGuideStore(
+        directory: directory,
+        fetcher: (_, fileId, {etag}) async {
+          final result = replies.removeAt(0);
+          if (++calls == 2) liveReady.complete();
+          return result;
+        },
+      );
+      var reloads = 0;
+      final changes = liveStore
+          .contentChanges('server-a', '42')
+          .listen((_) => reloads++);
+      addTearDown(changes.cancel);
+      replies.add(first);
+      await liveStore.watch(api, 'server-a', '42').drain<void>();
+      replies.add(const GuideNotModified());
+      final seen = <StoryGuide?>[];
+      final subscription = liveStore
+          .watch(api, 'server-a', '42', live: true)
+          .listen(seen.add);
+      addTearDown(subscription.cancel);
+      await liveReady.future;
+      await Future<void>.delayed(Duration.zero);
+      replies.add(second);
+      await liveStore.watch(api, 'server-a', '42').drain<void>();
+      replies.add(const GuideMissing('none'));
+      await liveStore.watch(api, 'server-a', '42').drain<void>();
+      expect(seen.map((g) => g?.builtAt), ['b1', 'b2', null]);
+      expect(reloads, 2);
+    },
+  );
+
+  test(
+    'replacement clears the recap cache without a mounted recap card',
+    () async {
+      const cfi = 'same position';
+      final recapStore = StoryRecapStore(
+        directory: directory,
+        fetcher: (_, _, {required stop}) async => RecapFresh({
+          'previously': [
+            {'text': 'Old recap'},
+          ],
+          'stop': {'state': 'ok', 'text': 'Old answer'},
+        }),
+      );
+      final guideStore = StoryGuideStore(
+        directory: directory,
+        recapStore: recapStore,
+        fetcher: (_, _, {etag}) async => replies.removeAt(0),
+      );
+      final recap = recapStore.watch(api, 'server-a', '42', cfi);
+      await recap.drain<void>();
+
+      replies.addAll([first, second]);
+      await guideStore.watch(api, 'server-a', '42').drain<void>();
+      Stream<StoryRecap> offline() =>
+          recapStore.watch(api, 'server-a', '42', cfi, offline: true);
+      expect((await offline().single).previously.single.text, 'Old recap');
+
+      await guideStore.watch(api, 'server-a', '42').drain<void>();
+      expect(await offline().toList(), isEmpty);
+    },
+  );
 
   test('200 is cached and 304 emits the cached copy once', () async {
     replies.addAll([first, const GuideNotModified()]);

@@ -31,11 +31,6 @@ const _kPlaces = 'Places';
 const _kTerms = 'Terms';
 const _kStory = 'Story';
 
-// Story opens first: where the reader is matters most on opening.
-const _kStoryTab = 0;
-const _kTiesTab = 4;
-int _tabOf(GuideTab tab) => tab.index + 1;
-
 String constellationsOfflineLabel(DateTime savedAt) =>
     'Offline. Showing the guide saved on ${DateFormat.yMMMd().format(savedAt)}.';
 
@@ -263,9 +258,41 @@ class _ConstellationsHome extends StatefulWidget {
 }
 
 class _ConstellationsHomeState extends State<_ConstellationsHome>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _search = TextEditingController();
-  late final _tabs = TabController(length: 5, vsync: this);
+  TabController? _tabController;
+  TabController get _tabs => _tabController!;
+  bool _showStory = false;
+  bool _showTies = false;
+  int get _storyTab => _showStory ? 0 : -1;
+  int get _tiesTab => _showTies ? _tabOf(GuideTab.terms) + 1 : -1;
+  int _tabOf(GuideTab tab) => tab.index + (_showStory ? 1 : 0);
+
+  void _setGuideTabs(StoryGuide guide) {
+    final full = guide.provenance == null;
+    final story = full || guide.summaries.isNotEmpty;
+    final ties = full || guide.ties.any((tie) => tie.until != null);
+    if (_tabController != null && story == _showStory && ties == _showTies)
+      return;
+    final wasStory = _tab == _storyTab;
+    final wasTies = _tab == _tiesTab;
+    final previous = _tab - (_showStory ? 1 : 0);
+    _showStory = story;
+    _showTies = ties;
+    if (_tabController == null || (wasStory && story)) {
+      _tab = 0;
+    } else if (wasTies && ties) {
+      _tab = _tiesTab;
+    } else {
+      _tab = previous.clamp(0, GuideTab.values.length - 1) + (story ? 1 : 0);
+    }
+    _tabController?.dispose();
+    _tabController = TabController(
+      length: GuideTab.values.length + (story ? 1 : 0) + (ties ? 1 : 0),
+      initialIndex: _tab,
+      vsync: this,
+    )..addListener(_tabChanged);
+  }
 
   // How many pages are open above this one in the sheet's navigator. The
   // sheet's scroll controller goes to the top page's list only: one
@@ -302,7 +329,6 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
     _sheet.state.addListener(_cutChanged);
     _sheet.page?.addListener(_pageChanged);
     _search.addListener(_queryChanged);
-    _tabs.addListener(_tabChanged);
     _top.addListener(_topChanged);
     _recut();
     final open = _sheet.openEntity;
@@ -392,6 +418,7 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
   void _recut() {
     final (:guide, :cut) = _sheet.state.value;
     _guide = guide;
+    _setGuideTabs(guide);
     _cut = cut;
     final cutViews = cutAll((guide: guide, cut: cut));
     _view = cutViews.view;
@@ -423,7 +450,7 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
     });
     // Names are found in the lists, not in the Story.
     if (query.isNotEmpty &&
-        (_tabs.index == _kStoryTab || _tabs.index == _kTiesTab)) {
+        (_tabs.index == _storyTab || _tabs.index == _tiesTab)) {
       _tabs.animateTo(_tabOf(GuideTab.people));
     }
   }
@@ -560,7 +587,7 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
               visualDensity: VisualDensity.compact,
               backgroundColor: filled ? cs.secondaryContainer : null,
               side: filled ? BorderSide.none : null,
-              onPressed: () => _tab == _kTiesTab
+              onPressed: () => _tab == _tiesTab
                   ? _tiesFocus.value = (key: entry.key, at: DateTime.now())
                   : _openEntity(entry.key),
             );
@@ -661,7 +688,7 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
                       ),
                     ),
                     // The map needs the room on Ties, and search lists rows elsewhere.
-                    if (_tab != _kTiesTab)
+                    if (_tab != _tiesTab)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                         child: TextField(
@@ -680,6 +707,11 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
                           ),
                         ),
                       ),
+                    if (_guide.provenance case final provenance?)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(provenance, style: tt.bodySmall),
+                      ),
                     if (_view.soFar case final soFar?) _soFarBox(cs, tt, soFar),
                     ..._nameRows(cs, tt),
                   ],
@@ -694,11 +726,11 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
               unselectedLabelColor: cs.onSurfaceVariant,
               indicatorColor: cs.primary,
               tabs: [
-                const Tab(text: _kStory),
+                if (_showStory) const Tab(text: _kStory),
                 Tab(text: count(_kPeople, GuideTab.people)),
                 Tab(text: count(_kPlaces, GuideTab.places)),
                 Tab(text: count(_kTerms, GuideTab.terms)),
-                const Tab(text: _kTies),
+                if (_showTies) const Tab(text: _kTies),
               ],
             ),
             Expanded(
@@ -706,11 +738,12 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
                 controller: _tabs,
                 // The Ties map pans with a drag; a swipe there must not turn
                 // the tab. The tab bar still moves between tabs.
-                physics: _tab == _kTiesTab
+                physics: _tab == _tiesTab
                     ? const NeverScrollableScrollPhysics()
                     : null,
                 children: [
-                  ConstellationsStory(guide: _guide, view: _view, cut: _cut),
+                  if (_showStory)
+                    ConstellationsStory(guide: _guide, view: _view, cut: _cut),
                   for (final tab in GuideTab.values)
                     ConstellationsList(
                       entries: _rows[tab] ?? const [],
@@ -722,17 +755,18 @@ class _ConstellationsHomeState extends State<_ConstellationsHome>
                       onOpen: _openEntity,
                       controller: _controllerFor(_tabOf(tab)),
                     ),
-                  ConstellationsTiesTab(
-                    focus: _tiesFocus,
-                    guide: _guide,
-                    view: _view,
-                    centres: _tieCentres,
-                    chronicle: _chronicle,
-                    units: _units,
-                    onAskJump: _askJump,
-                    onOpenEntity: _openEntity,
-                    controller: _controllerFor(_kTiesTab),
-                  ),
+                  if (_showTies)
+                    ConstellationsTiesTab(
+                      focus: _tiesFocus,
+                      guide: _guide,
+                      view: _view,
+                      centres: _tieCentres,
+                      chronicle: _chronicle,
+                      units: _units,
+                      onAskJump: _askJump,
+                      onOpenEntity: _openEntity,
+                      controller: _controllerFor(_tiesTab),
+                    ),
                 ],
               ),
             ),

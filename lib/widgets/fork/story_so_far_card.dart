@@ -30,10 +30,12 @@ class StorySoFarCard extends StatefulWidget {
     required this.watch,
     required this.offline,
     this.framed = true,
+    this.guideChanges,
   });
 
   final String cfi;
   final Stream<StoryRecap> Function(String cfi, {bool full}) watch;
+  final Stream<void>? guideChanges;
   final bool offline;
 
   /// False inside another card (the Reading Guide card): no frame of its own,
@@ -46,9 +48,24 @@ class StorySoFarCard extends StatefulWidget {
 
 class _StorySoFarCardState extends State<StorySoFarCard> {
   StreamSubscription<StoryRecap>? _subscription;
+  StreamSubscription<void>? _guideChanges;
   StoryRecap? _recap;
   bool _showEarlier = false;
   (String, bool)? _watching;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchGuide();
+  }
+
+  void _watchGuide() {
+    unawaited(_guideChanges?.cancel());
+    _guideChanges = widget.guideChanges?.listen((_) {
+      if (!mounted) return;
+      setState(() => _watchPosition(reload: true));
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -59,13 +76,14 @@ class _StorySoFarCardState extends State<StorySoFarCard> {
   @override
   void didUpdateWidget(StorySoFarCard old) {
     super.didUpdateWidget(old);
+    if (old.guideChanges != widget.guideChanges) _watchGuide();
     _watchPosition();
   }
 
-  void _watchPosition() {
+  void _watchPosition({bool reload = false}) {
     final visible = TickerMode.of(context);
     final position = (widget.cfi, widget.offline);
-    if (_watching == position) return;
+    if (_watching == position && !reload) return;
     _subscription?.cancel();
     _subscription = null;
     _watching = null;
@@ -78,6 +96,7 @@ class _StorySoFarCardState extends State<StorySoFarCard> {
   @override
   void dispose() {
     _subscription?.cancel();
+    unawaited(_guideChanges?.cancel());
     super.dispose();
   }
 

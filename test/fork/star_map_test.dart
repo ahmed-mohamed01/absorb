@@ -54,7 +54,7 @@ void main() {
       // Still ahead of the reader at the cut used below.
       _tie('p0', 'p2', [4000]),
     ],
-  });
+  }).withProvenance(null);
 
   test('at most 80 stars, all already met', () {
     final map = buildStarMap(_at(guide, 1000));
@@ -128,7 +128,7 @@ void main() {
         _tie('f', 'g', [18]),
         _tie('f', 'b', [19]),
       ],
-    });
+    }).withProvenance(null);
     final map = buildStarMap(_at(web, 1000));
     String pair(MapEdge e) => '${e.a.entity.key}-${e.b.entity.key}';
 
