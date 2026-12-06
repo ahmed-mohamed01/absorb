@@ -3,6 +3,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import '../../services/fork/haptics.dart';
 import '../../services/native_tab_bar.dart';
 import '../expressive_floating_nav.dart';
 import 'frosted_pill.dart';
@@ -97,7 +98,11 @@ Widget _tab(
     label: d.label,
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => nav.onSelected(i),
+      // Upstream's pill taps silently; the fork's switchers tap back.
+      onTap: () {
+        ForkHaptics.tap();
+        nav.onSelected(i);
+      },
       onLongPress: () => nav.onLongPress(i),
       child: Column(
         children: [
