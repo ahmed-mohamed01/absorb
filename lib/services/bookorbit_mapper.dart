@@ -1,4 +1,5 @@
 import 'bookorbit_match.dart' show bookOrbitProviderIdFields;
+import 'fork/read_along_duration.dart'; // Fork
 import 'fork/timing_index_format.dart';
 
 /// Turns BookOrbit API payloads into the Audiobookshelf JSON shapes the rest
@@ -708,6 +709,7 @@ class BookOrbitMapper {
     final narration = (sync['overlayDurationSeconds'] as num?)?.toDouble() ?? 0;
     final audio = (sync['audioDurationSeconds'] as num?)?.toDouble() ?? 0;
     if (narration <= 0 || audio <= 0) return null;
+    if (!forkReadAlongDurationsMatch(audio, narration)) return null; // Fork
     for (final f in contentFiles) {
       if (_str(f['id']) != _str(sync['overlayFileId']) || _format(f) != 'epub') continue;
       if ((f['mediaOverlay'] as Map?)?['available'] != true) return null;
