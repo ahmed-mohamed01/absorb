@@ -28,6 +28,9 @@ class _ForkTtsReader {
   // One engine asks each time, so its player and the clip it fetched carry
   // over to the next ask and to the hand back.
   ForkServerTts? probe;
+  // The voice sheet is open: BookOrbit isn't handed back meanwhile, so the
+  // voice the sheet changes is the one that ends up reading.
+  bool sheetOpen = false;
   // The section that is being read, so the page script can be put back
   // after the page was remounted.
   String? href;
@@ -457,6 +460,7 @@ extension _ForkTts on EbookReaderViewState {
       return;
     }
     if (t.probing ||
+        t.sheetOpen ||
         !s.playing ||
         s.engine is ForkServerTts ||
         s.sentences.isEmpty)
@@ -475,6 +479,9 @@ extension _ForkTts on EbookReaderViewState {
       if (!ok ||
           !mounted ||
           !identical(t.session, s) ||
+          // A voice picked while it was asked: the next ask uses it.
+          !identical(t.serverChoice, c) ||
+          t.sheetOpen ||
           s.engine is ForkServerTts)
         return;
       t.backToServer?.cancel();
@@ -687,33 +694,80 @@ extension _ForkTts on EbookReaderViewState {
   Future<void> _forkTtsVoiceSheet() async {
     final t = _ftts;
     final s = t.session;
-    final c = t.choice;
-    if (s == null || c == null) return;
+    final current = t.choice;
+    if (s == null || current == null) return;
     final sample = s.index < s.sentences.length
         ? s.sentences[s.index]
         : kForkTtsSample;
-    var changed = false;
-    await showForkTtsVoiceSheet(
-      context,
-      engine: s.engine,
-      choice: c,
-      itemId: widget.itemId,
+    // While the phone stands in, the sheet is BookOrbit's: its voices, and a
+    // change saved as the BookOrbit voice to go back to.
+    final api = t.api;
+    final standIn = t.fellBack && api != null ? t.serverChoice : null;
+    final (c, sheetForBook) = forkTtsSheetChoice(
+      current: current,
       forBook: t.forBook,
-      sample: sample.length > 160 ? kForkTtsSample : sample,
-      beforePreview: s.pause,
-      onChanged: (choice, forBook) async {
-        changed = true;
-        t.choice = choice;
-        t.forBook = forBook;
-        if (forBook) {
-          await ForkTtsSettings.setForBook(widget.itemId, choice);
-        } else {
-          await ForkTtsSettings.setForAll(widget.itemId, choice);
-        }
-      },
+      standingInFor: standIn,
+      serverForBook: t.serverForBook,
     );
-    if (!changed || !identical(t.session, s)) return;
-    final now = t.choice!;
+    final ForkTtsEngine engine;
+    if (standIn != null) {
+      final probe = engine = t.probe ??= ForkServerTts(api!);
+      // Samples in the voice and at the speed the sheet shows.
+      await probe.setVoice(standIn.voice);
+      await probe.setSpeed(standIn.speed);
+    } else {
+      engine = s.engine;
+    }
+    ForkTtsChoice? picked;
+    var pickedForBook = sheetForBook;
+    t.sheetOpen = true;
+    try {
+      await showForkTtsVoiceSheet(
+        context,
+        engine: engine,
+        choice: c,
+        itemId: widget.itemId,
+        forBook: sheetForBook,
+        sample: sample.length > 160 ? kForkTtsSample : sample,
+        beforePreview: s.pause,
+        onChanged: (choice, forBook) async {
+          picked = choice;
+          pickedForBook = forBook;
+          if (forBook) {
+            await ForkTtsSettings.setForBook(widget.itemId, choice);
+          } else {
+            await ForkTtsSettings.setForAll(widget.itemId, choice);
+          }
+        },
+      );
+    } finally {
+      t.sheetOpen = false;
+    }
+    final now = picked;
+    if (now == null || !identical(t.session, s)) return;
+    // A sample on BookOrbit's engine would talk over the phone.
+    if (!identical(engine, s.engine)) await engine.stop();
+    final out = forkTtsSheetOutcome(
+      fellBack: t.fellBack,
+      opened: c,
+      picked: now,
+    );
+    if (out.toServer) {
+      t.serverChoice = now;
+      t.serverForBook = pickedForBook;
+      final phone = t.choice!;
+      t.choice = phone.copyWith(speed: now.speed);
+      if (out.restart) {
+        await s.engine.setSpeed(now.speed);
+        await s.restartSentence();
+      }
+      // Asked now if reading, else at the next tick after play.
+      unawaited(_forkTtsTryServer());
+      return;
+    }
+    t.choice = now;
+    t.forBook = pickedForBook;
+    if (!out.restart) return;
     await s.engine.setVoice(now.voice);
     await s.engine.setSpeed(now.speed);
     await s.restartSentence();

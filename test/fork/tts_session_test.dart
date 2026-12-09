@@ -310,6 +310,77 @@ void main() {
     },
   );
 
+  group('the voice sheet while the phone stands in', () {
+    const phone = ForkTtsChoice(engine: ForkTtsEngineKind.device, speed: 1.2);
+    const server = ForkTtsChoice(
+      engine: ForkTtsEngineKind.server,
+      voice: ForkTtsVoice(id: 'af_heart', label: 'Heart', providerId: 'kokoro'),
+      speed: 1.2,
+    );
+
+    test("shows and saves BookOrbit's voice, not the phone's", () {
+      final (c, forBook) = forkTtsSheetChoice(
+        current: phone,
+        forBook: false,
+        standingInFor: server,
+        serverForBook: true,
+      );
+      expect(c.engine, ForkTtsEngineKind.server);
+      expect(c.voice?.id, 'af_heart');
+      expect(forBook, isTrue);
+    });
+
+    const other = ForkTtsVoice(
+      id: 'bf_emma',
+      label: 'Emma',
+      providerId: 'kokoro',
+    );
+
+    test('a voice picked as the phone stepped in goes to BookOrbit', () {
+      // Opened on BookOrbit's working voice; it failed while open.
+      final out = forkTtsSheetOutcome(
+        fellBack: true,
+        opened: server,
+        picked: server.copyWith(voice: other),
+      );
+      expect(out.toServer, isTrue);
+      expect(out.restart, isFalse);
+    });
+
+    test('a new speed while the phone stands in is heard at once', () {
+      final out = forkTtsSheetOutcome(
+        fellBack: true,
+        opened: server,
+        picked: server.copyWith(speed: 1.5),
+      );
+      expect(out, (toServer: true, restart: true));
+    });
+
+    test('only where it applies changed: nothing is read again', () {
+      final out = forkTtsSheetOutcome(
+        fellBack: false,
+        opened: server,
+        picked: server,
+      );
+      expect(out, (toServer: false, restart: false));
+    });
+
+    test('a new voice while BookOrbit reads is heard at once', () {
+      final out = forkTtsSheetOutcome(
+        fellBack: false,
+        opened: server,
+        picked: server.copyWith(voice: other),
+      );
+      expect(out, (toServer: false, restart: true));
+    });
+
+    test('is the voice reading when nothing stands in', () {
+      final (c, forBook) = forkTtsSheetChoice(current: phone, forBook: false);
+      expect(identical(c, phone), isTrue);
+      expect(forBook, isFalse);
+    });
+  });
+
   group('reading ahead', () {
     test('backs off a failing sentence up to 16 s', () {
       expect(
