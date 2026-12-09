@@ -292,6 +292,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
 
   @override
   Future<http.Response> _sendRefresh(String refreshToken) async {
+    if (!_forkInRefreshGuard) return _forkSendRefresh(refreshToken, () => _forkGuarded(() => _sendRefresh(refreshToken))); // Fork: lost answers, foreign 401s
     final r = await _post(
       Uri.parse('$_v1/auth/refresh'),
       headers: _refreshHeaders(refreshToken),
@@ -404,11 +405,11 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     if (refresh == null) return null;
     final scope = UserAccountService().activeScopeKey; // Fork: the account this renewal is for
     try {
-      final r = await _post(
+      final r = await _forkSendRefresh(refresh, () => _post( // Fork: lost answers, foreign 401s
         Uri.parse('$_v1/auth/refresh'),
         headers: _refreshHeaders(refresh),
         body: _refreshBody(refresh),
-      ).timeout(_timeout);
+      )).timeout(_timeout);
       final moved = scope != UserAccountService().activeScopeKey; // Fork: switched account meanwhile
       if (r.statusCode != 200 && r.statusCode != 201) {
         debugPrint('[BookOrbit] kept password sign-in could not be renewed: ${r.statusCode}');
