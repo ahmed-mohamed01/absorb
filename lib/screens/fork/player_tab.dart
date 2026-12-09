@@ -29,8 +29,10 @@ extension _ForkPlayerTab on _AppShellState {
   Widget _forkWithMiniPlayer(Widget nav) {
     if (!_forkPlayerTab) return nav;
     return ForkBottomLayers(
-      // Expressive's floating pill shrinks in place instead of sliding away.
+      // Expressive's floating pill shrinks in place instead of sliding away;
+      // the card still slides away, under it.
       shown: _floatingNav ? kAlwaysCompleteAnimation : _navBarAnimController,
+      cardShown: _floatingNav ? _navBarAnimController : null,
       // Settings and Customize home are no place for the player: it folds
       // away there, as hidden, without counting as dismissed.
       card: ListenableBuilder(
@@ -45,7 +47,7 @@ extension _ForkPlayerTab on _AppShellState {
           onPlayPause: () => _runNavHoldAction('playPause'),
           canOpen: () =>
               !_expandedIsOpen &&
-              (_floatingNav || _navBarAnimController.value >= 0.99) &&
+              _navBarAnimController.value >= 0.99 &&
               !PlayerSettings.einkMode,
           onOpenAt: (at, velocity) {
             _forkOpenAt = (at, velocity);
@@ -61,7 +63,7 @@ extension _ForkPlayerTab on _AppShellState {
 
   /// The card the player morphs from, while it is on screen.
   ForkPlayerAnchor? _forkMiniPlayerAnchor() {
-    if (!_forkPlayerTab || (!_floatingNav && _navBarAnimController.value < 0.99)) return null;
+    if (!_forkPlayerTab || _navBarAnimController.value < 0.99) return null;
     return forkMiniPlayerAnchor(_forkMiniPlayerKey);
   }
 
@@ -70,6 +72,8 @@ extension _ForkPlayerTab on _AppShellState {
     // Opening the player brings back a swiped-away mini player, for it to
     // close into.
     ForkMiniPlayer.show();
+    // And one scrolled away, under the floating pill.
+    if (_floatingNav) _navBarAnimController.value = 1;
     return ForkExpandedCardRoute(
       collapseFrom: _forkPlayerTab ? _forkMiniPlayerAnchor : null,
       openAt: _forkOpenAt?.$1,

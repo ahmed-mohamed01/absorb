@@ -49,6 +49,57 @@ extension _ForkLibraryWatchlist on LibraryScreenState {
     });
   }
 
+  /// The podcast Shows / Episodes switcher beside Expressive's floating
+  /// tab pill: frosted and marked like the book tabs' switcher, in place of
+  /// upstream's `_buildPodcastViewPill` look. Taps as upstream's do.
+  Widget _forkPodcastViewPill(List<String> labels) {
+    final cs = Theme.of(context).colorScheme;
+    return ForkFrostedPill(
+      padding: const EdgeInsets.all(5),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(labels.length, (i) {
+          final active = _podcastView == i;
+          final ink = ForkSwitcherTab.inkOf(cs, active);
+          return GestureDetector(
+            onTap: () {
+              ForkHaptics.tap();
+              if (!active) {
+                // ignore: invalid_use_of_protected_member
+                setState(() => _podcastView = i);
+                PlayerSettings.setPodcastView(i);
+              } else if (i == 0) {
+                _showSortFilterSheet(context, cs, Theme.of(context).textTheme);
+              }
+            },
+            child: ForkSwitcherTab(
+              active: active,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    labels[i],
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      color: ink,
+                    ),
+                  ),
+                  if (active && i == 0) ...[
+                    const SizedBox(width: 4),
+                    Icon(Icons.sort_rounded, size: 14, color: ink),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
   Widget _forkTabPillRow(ColorScheme cs, List<String> labels) {
     if (_forkRequestsOn) return _forkRequestPillRow(cs);
     final watchPills = WatchlistInfo.pills(context.read<LibraryProvider>().selectedLibraryId);

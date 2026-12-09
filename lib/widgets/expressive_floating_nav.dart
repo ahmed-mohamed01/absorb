@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../services/native_tab_bar.dart';
 import 'expressive.dart';
+import 'fork/floating_nav_fork.dart'; // Fork
 
 /// The bottom tabs as a pill floating over the page, for the Material 3
 /// Expressive look. Scrolling a list down shrinks it to a short row of icons
@@ -42,6 +43,8 @@ class ExpressiveFloatingNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return forkFloatingNav(context, this); // Fork: frosted, switcher highlight
+    // ignore: dead_code
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final barTheme = theme.navigationBarTheme;

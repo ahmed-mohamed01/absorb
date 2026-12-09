@@ -19,6 +19,7 @@ import '../widgets/tints.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/library_picker_sheet.dart';
 import '../widgets/fork/library_icon.dart'; // Fork
+import '../widgets/fork/frosted_pill.dart'; // Fork
 import '../widgets/library_search_results.dart';
 import '../widgets/podcast_episode_feed.dart';
 import '../main.dart' show flatNotifier;
@@ -3633,6 +3634,7 @@ class LibraryScreenState extends State<LibraryScreen>
         child: _podcastViewPillRow(cs, labels),
       );
     }
+    if (_kForkLibraryLayout && NativeTabBar.floatingPill) return _forkPodcastViewPill(labels); // Fork: as the tab switcher
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
       child: BackdropFilter(
@@ -3742,7 +3744,7 @@ class LibraryScreenState extends State<LibraryScreen>
         padding: const EdgeInsets.symmetric(horizontal: 16),
         // Beside the floating tab pill it is drawn as the same kind of pill.
         child: NativeTabBar.floatingPill
-            ? Material(
+            ? _kForkLibraryLayout ? ForkFrostedPill(padding: const EdgeInsets.all(5), child: _tabPillRow(cs, labels)) : Material( // Fork: frosted
                 color: cs.surfaceContainerHigh.withValues(alpha: 0.94),
                 elevation: 6,
                 shadowColor: Colors.black,

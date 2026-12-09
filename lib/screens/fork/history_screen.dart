@@ -186,8 +186,6 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
   /// The day being loaded.
   String? _goingDay;
 
-  /// Whether the shown day lists all its sessions.
-  bool _allSessions = false;
   bool _failed = false;
   bool _started = false;
 
@@ -356,7 +354,6 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
       final week = await weekLoad;
       if (!mounted || at != _load) return;
       setState(() {
-        if (day != _day) _allSessions = false;
         _day = day;
         _mode = mode;
         if (shown != null) _shownDay = shown;
@@ -539,6 +536,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
                 value: _mode == ForkActivityMode.day && _day != _today ? '' : _mode.name,
                 options: [for (final m in ForkActivityMode.values) (value: m.name, label: m.label)],
                 onChanged: (name) => _pick(ForkActivityMode.values.byName(name)),
+                hideOnScroll: !widget.pushed,
               ),
             ),
           ),
@@ -599,7 +597,6 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
       ForkHistoryDayTimeline(
         day: shown.day,
         embedded: true,
-        onShowAll: _allSessions ? null : () => setState(() => _allSessions = true),
         finished: [
           for (final read in shown.finished)
             _FinishedRow(
@@ -2400,7 +2397,6 @@ class ForkHistoryDayTimeline extends StatefulWidget {
     this.finished = const [],
     this.controller,
     this.embedded = false,
-    this.onShowAll,
     this.rowsOnly = false,
   });
 
@@ -2411,9 +2407,6 @@ class ForkHistoryDayTimeline extends StatefulWidget {
 
   /// Laid out inside another list instead of scrolling on its own.
   final bool embedded;
-
-  /// With this, a long day shows its first rows and a button that calls it.
-  final VoidCallback? onShowAll;
 
   /// The books finished that day, listed above the timeline.
   final List<Widget> finished;
@@ -2426,8 +2419,6 @@ class ForkHistoryDayTimeline extends StatefulWidget {
 }
 
 class _ForkHistoryDayTimelineState extends State<ForkHistoryDayTimeline> {
-  static const _shortDay = 5;
-
   /// Open rows, by their first session.
   final _open = <int>{};
 
@@ -2464,9 +2455,6 @@ class _ForkHistoryDayTimelineState extends State<ForkHistoryDayTimeline> {
     final use24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     // Newest first, as is each opened row's own list.
     final entries = forkHistoryEntries(sessions, day.day).reversed.toList();
-    final showAll = widget.onShowAll;
-    final cut = showAll != null && entries.length > _shortDay + 1;
-    final shown = cut ? entries.take(_shortDay).toList() : entries;
 
     String clockOf(ForkHistorySession s) {
       final clock = forkHistoryClock(s.startedAt, use24Hour: use24Hour);
@@ -2476,10 +2464,10 @@ class _ForkHistoryDayTimelineState extends State<ForkHistoryDayTimeline> {
 
     // Each row as it goes down the rail, so the rail knows its ends.
     final rows = <Widget Function(bool first, bool last)>[];
-    for (var i = 0; i < shown.length; i++) {
-      final entry = shown[i];
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i];
       final at = forkHistoryShownAt(entry.first, day.day);
-      final newHour = i == 0 || forkHistoryShownAt(shown[i - 1].first, day.day).hour != at.hour;
+      final newHour = i == 0 || forkHistoryShownAt(entries[i - 1].first, day.day).hour != at.hour;
       final several = entry.sessions.length > 1;
       final open = _open.contains(entry.first.id);
       rows.add(
@@ -2552,16 +2540,6 @@ class _ForkHistoryDayTimelineState extends State<ForkHistoryDayTimeline> {
             ],
           ),
         for (var i = 0; i < rows.length; i++) rows[i](i == 0, i == rows.length - 1),
-        if (cut)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: showAll,
-              style: TextButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-              icon: const Icon(Icons.expand_more_rounded, size: 20),
-              label: const Text('Show the whole day'),
-            ),
-          ),
       ],
     );
   }

@@ -326,6 +326,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
                         result.notImplemented();
                     }
                 });
+        ForkTtsForeground.register(binding.getBinaryMessenger()); // Fork
     }
 
     @Override

@@ -243,6 +243,30 @@ void main() {
       expect(issue.status.detail, contains('Durations do not match'));
     });
 
+    const rebuildDetail = 'The read-aloud no longer matches this audiobook. Rebuild it to sync again.';
+
+    for (final (name, ebook, reason, label, detail) in [
+      ('no reason', null, null, 'Unavailable', rebuildDetail),
+      ('missing duration', null, ReadAloudSyncReason.missingDuration, 'No duration', 'Audio duration metadata is incomplete.'),
+      ('no reason with an EPUB copy', _ebook, null, 'EPUB only', rebuildDetail),
+    ]) {
+      test('unavailable read-aloud sync with $name', () {
+        final s = snap(
+          ebook: ebook,
+          audiobook: _audio,
+          readAlong: _readAlong,
+          readAloud: ReadAloudSync(state: ReadAloudSyncState.unavailable, unavailableReason: reason),
+        );
+        final status = editionSyncCard(s)!.status;
+        expect((status.label, status.detail), (label, detail));
+        final chain = buildSyncChain(s);
+        expect(connector(chain, ConnectorKey.readAlongAudiobook).note, detail);
+        if (ebook != null) {
+          expect(connector(chain, ConnectorKey.ebookReadAlong).state, ConnectorState.epubCopiesSynced);
+        }
+      });
+    }
+
     test('EPUB copies only: normal without audio, a warning with it', () {
       const unavailable = ReadAloudSync(
         state: ReadAloudSyncState.unavailable,

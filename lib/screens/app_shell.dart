@@ -505,6 +505,7 @@ class _AppShellState extends State<AppShell>
     // aren't a list to scroll back up, so the pill is always full size there.
     if (_floatingNav) {
       if (index == 2) _navBarAnimController.forward();
+      if (_forkPlayerTab) _navBarAnimController.forward(); // Fork: the mini player and switchers it hid return on a new tab
       return;
     }
     // Snap visible immediately on every tab change so a partial-hide state

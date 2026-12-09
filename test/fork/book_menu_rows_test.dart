@@ -96,10 +96,20 @@ void main() {
   test('groups are in order and Delete is alone at the end', () {
     final groups = bookMenuRows(phoneBook).where((g) => g.isNotEmpty).toList();
     expect(groups.last, [BookMenuRow.delete]);
-    expect(groups[1], [BookMenuRow.saveToDevice]);
+    expect(groups[1], [BookMenuRow.saveToDevice, BookMenuRow.share]);
   });
 
   test('Mark finished is always offered', () {
     expect(flat(const BookMenuFacts()), [BookMenuRow.nowPlaying, BookMenuRow.playlist, BookMenuRow.finished, BookMenuRow.history]);
+  });
+
+  test('Share is offered for BookOrbit books online, on a phone, in both menus', () {
+    expect(flat(phoneBook), contains(BookMenuRow.share));
+    expect(flat(quick(phoneBook)), contains(BookMenuRow.share));
+    expect(flat(const BookMenuFacts(bookOrbit: true)), contains(BookMenuRow.share));
+    expect(flat(const BookMenuFacts()), isNot(contains(BookMenuRow.share)));
+    expect(flat(const BookMenuFacts(bookOrbit: true, offline: true)), isNot(contains(BookMenuRow.share)));
+    expect(flat(const BookMenuFacts(bookOrbit: true, web: true)), isNot(contains(BookMenuRow.share)));
+    expect(flat(const BookMenuFacts(bookOrbit: true, lacksPhonePlugins: true)), isNot(contains(BookMenuRow.share)));
   });
 }

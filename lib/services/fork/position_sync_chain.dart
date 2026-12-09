@@ -186,6 +186,7 @@ abstract final class PositionSyncCopy {
   static const allEditionsKeepProgress = 'All editions keep the same progress'; // local
   static const indexOff = 'Off';
   static const headerEpubOnly = 'EPUB only';
+  static const headerUnavailable = 'Unavailable';
   static const headerReasons = <ReadAloudSyncReason, String>{
     ReadAloudSyncReason.durationMismatch: 'Durations differ',
     ReadAloudSyncReason.missingDuration: 'No duration',
@@ -238,6 +239,8 @@ abstract final class PositionSyncCopy {
       "This book's files changed. Sync pauses until it is indexed again, which starts soon.";
   static const indexDetailFailed = 'The ebook and audiobook keep their own positions until it is indexed.';
 
+  static const readAloudUnavailableDetail =
+      'The read-aloud no longer matches this audiobook. Rebuild it to sync again.';
   static const syncReasons = <ReadAloudSyncReason, String>{
     ReadAloudSyncReason.noMediaOverlayEpub: 'A read-aloud EPUB with media overlays is required.',
     ReadAloudSyncReason.noAudioFiles: 'Matching standalone audiobook files are required.',
@@ -1224,13 +1227,13 @@ EditionSyncStatus readAlongSyncStatus(SyncChainSnapshot s) {
       ConnectorState.readAloudPartial,
       ChainTone.warning,
       PositionSyncCopy.headerEpubOnly,
-      detail: '${PositionSyncCopy.epubCopiesDescription} $reason',
+      detail: sync.unavailableReason == null ? reason : '${PositionSyncCopy.epubCopiesDescription} $reason',
     );
   }
   return EditionSyncStatus(
     ConnectorState.readAloudIssue,
     ChainTone.warning,
-    PositionSyncCopy.headerReasons[sync.unavailableReason ?? ReadAloudSyncReason.missingDuration]!,
+    PositionSyncCopy.headerReasons[sync.unavailableReason] ?? PositionSyncCopy.headerUnavailable,
     detail: reason,
   );
 }
@@ -1329,7 +1332,8 @@ ChainConnectorRow _indexConnector(SyncChainIndex i) {
 }
 
 String _readAloudReason(ReadAloudSync sync) {
-  final reason = sync.unavailableReason ?? ReadAloudSyncReason.missingDuration;
+  final reason = sync.unavailableReason;
+  if (reason == null) return PositionSyncCopy.readAloudUnavailableDetail;
   if (reason == ReadAloudSyncReason.durationMismatch) {
     return PositionSyncCopy.durationMismatch(
         syncDuration(sync.audioDurationSeconds), syncDuration(sync.overlayDurationSeconds),
