@@ -30,6 +30,10 @@ class _ForkTtsReader {
   String? href;
   // Waiting at a section's end while the reader browses elsewhere.
   Completer<void>? endHold;
+  // The next section being loaded. A pause and play meanwhile asks for it
+  // again; a second load found the first one's section already in and
+  // stopped the reading.
+  Future<bool>? nextSection;
   AppLifecycleListener? lifecycle;
   VoidCallback? playerListener;
   bool starting = false;
@@ -314,6 +318,11 @@ extension _ForkTts on EbookReaderViewState {
         '[TTS] reading ${widget.itemId} with the ${choice.engine.name} voice '
         '${choice.voice?.label ?? '(default)'} from sentence ${at.$2} of ${at.$1.length}',
       );
+      ForkTtsMediaBridge.attach(
+        session,
+        itemId: widget.itemId,
+        title: widget.title,
+      );
       session.play();
     } catch (e) {
       debugPrint('[TTS] start failed: $e');
@@ -343,6 +352,7 @@ extension _ForkTts on EbookReaderViewState {
     }
     t.session = null;
     t.pending = null;
+    t.nextSection = null;
     t.background = false;
     t.backToServer?.cancel();
     t.backToServer = null;
@@ -355,6 +365,7 @@ extension _ForkTts on EbookReaderViewState {
     final hold = t.endHold;
     t.endHold = null;
     if (hold != null && !hold.isCompleted) hold.complete();
+    ForkTtsMediaBridge.detach(s);
     s.dispose();
     try {
       _epubController?.webViewController
@@ -586,7 +597,18 @@ extension _ForkTts on EbookReaderViewState {
   /// The section ran out: on to the next one, once it is on screen. While
   /// the reader is browsing, the page stays theirs: the voice waits at the
   /// section's end until "Back to narration".
-  Future<bool> _forkTtsNextSection() async {
+  Future<bool> _forkTtsNextSection() {
+    final t = _ftts;
+    final had = t.nextSection;
+    if (had != null) return had;
+    late final Future<bool> f;
+    f = t.nextSection = _forkTtsLoadNextSection().whenComplete(() {
+      if (identical(t.nextSection, f)) t.nextSection = null;
+    });
+    return f;
+  }
+
+  Future<bool> _forkTtsLoadNextSection() async {
     final t = _ftts;
     final wc = _epubController?.webViewController;
     final s = t.session;
