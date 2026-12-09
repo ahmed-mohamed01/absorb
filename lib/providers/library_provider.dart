@@ -36,6 +36,7 @@ import '../services/up_next_narration.dart';
 import '../services/narrated_books.dart';
 import '../services/fork/library_flow.dart';
 import '../services/fork/theme/theme_store.dart'; // Fork
+import '../services/fork/settings_sync_bookorbit.dart'; // Fork
 
 part '_lp_state.dart';
 part '_lp_core.dart';
@@ -136,6 +137,7 @@ class LibraryProvider extends ChangeNotifier
     final wasAuthenticated = _auth?.isAuthenticated ?? false;
     _auth = auth;
     ForkThemeSync.attach(auth.isAuthenticated ? auth.apiService : null); // Fork
+    ForkBoSettingsSync.attach(auth.isAuthenticated ? auth.apiService : null); // Fork
 
     if (auth.isAuthenticated) {
       ForkLibraryFlow.unifiedAbsorbing = auth.apiService?.isBookOrbit == true;
