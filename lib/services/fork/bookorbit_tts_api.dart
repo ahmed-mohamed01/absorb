@@ -81,6 +81,11 @@ extension ForkBookOrbitTtsApi on BookOrbitApiService {
       }),
       timeout: const Duration(seconds: 60),
     );
+    // Text the server will never read; a sign-in or busy answer is a blip.
+    if (r.statusCode == 400 || r.statusCode == 413 || r.statusCode == 422) {
+      debugPrint('[TTS] synthesize refused for good: ${r.statusCode}');
+      throw const ForkTtsRefused();
+    }
     if (r.statusCode < 200 || r.statusCode >= 300 || r.bodyBytes.isEmpty) {
       debugPrint('[TTS] synthesize refused: ${r.statusCode}');
       return null;

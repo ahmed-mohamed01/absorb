@@ -25,6 +25,9 @@ class _ForkTtsReader {
   BookOrbitApiService? api;
   Timer? backToServer;
   bool probing = false;
+  // One engine asks each time, so its player and the clip it fetched carry
+  // over to the next ask and to the hand back.
+  ForkServerTts? probe;
   // The section that is being read, so the page script can be put back
   // after the page was remounted.
   String? href;
@@ -347,6 +350,8 @@ extension _ForkTts on EbookReaderViewState {
     t.backToServer?.cancel();
     t.backToServer = null;
     t.serverChoice = null;
+    unawaited(t.probe?.dispose());
+    t.probe = null;
     t.lifecycle?.dispose();
     t.lifecycle = null;
     final l = t.playerListener;
@@ -389,6 +394,9 @@ extension _ForkTts on EbookReaderViewState {
     final t = _ftts;
     final s = t.session;
     if (!mounted || s == null) return;
+    // Paused while BookOrbit was waited for: the phone takes over, silent
+    // until play.
+    final wanted = !s.held;
     if (s.engine is ForkServerTts && !t.fellBack) {
       t.fellBack = true;
       t.serverChoice = t.choice;
@@ -404,7 +412,7 @@ extension _ForkTts on EbookReaderViewState {
       t.choice = c;
       t.forBook = false;
       await s.swapEngine(dev);
-      s.play();
+      if (wanted) s.play();
       t.backToServer?.cancel();
       t.backToServer = Timer.periodic(
         kForkTtsServerRecheck,
@@ -433,6 +441,8 @@ extension _ForkTts on EbookReaderViewState {
     if (s == null || c == null || api == null) {
       t.backToServer?.cancel();
       t.backToServer = null;
+      unawaited(t.probe?.dispose());
+      t.probe = null;
       return;
     }
     if (t.probing ||
@@ -443,15 +453,14 @@ extension _ForkTts on EbookReaderViewState {
     // At a section's last sentence there is no next one in hand to ask for.
     if (s.index + 1 >= s.sentences.length) return;
     t.probing = true;
-    final server = ForkServerTts(api);
-    var kept = false;
+    final server = t.probe ??= ForkServerTts(api);
     try {
       await server.setVoice(c.voice);
       await server.setSpeed(c.speed);
       final next = s.sentences[s.index + 1];
       final ok = await server
           .ready(next)
-          .timeout(const Duration(seconds: 20), onTimeout: () => false);
+          .timeout(const Duration(seconds: 12), onTimeout: () => false);
       if (!ok ||
           !mounted ||
           !identical(t.session, s) ||
@@ -463,7 +472,7 @@ extension _ForkTts on EbookReaderViewState {
       t.forBook = t.serverForBook;
       t.serverChoice = null;
       t.fellBack = false;
-      kept = true;
+      t.probe = null;
       s.handOver(server);
       debugPrint('[TTS] BookOrbit answers again - back to its voice');
       if (mounted) {
@@ -477,7 +486,6 @@ extension _ForkTts on EbookReaderViewState {
       debugPrint('[TTS] BookOrbit still not answering: $e');
     } finally {
       t.probing = false;
-      if (!kept) unawaited(server.dispose());
     }
   }
 
