@@ -601,6 +601,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
       });
     }
 
+    forkStampOfflineFrames(downloadedEntities, {for (final d in [...downloads, ...keptEbooks]) d.itemId: d.sessionData}); // Fork
     _personalizedSections = [
       if (continueEntities.isNotEmpty)
         {
@@ -705,6 +706,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
       }
     }
 
+    forkStampOfflineFrames(entities, {for (final d in downloads) d.itemId: d.sessionData}); // Fork
     _personalizedSections.add({
       'id': 'downloaded-books',
       'label': isPodcast ? 'Downloaded Episodes' : 'Downloaded Books',

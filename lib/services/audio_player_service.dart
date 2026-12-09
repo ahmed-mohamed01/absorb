@@ -13,6 +13,7 @@ import 'api_service.dart';
 import 'download_service.dart';
 import 'fork/timing_index_narration.dart';
 import 'fork/unattended_listening.dart';
+import 'fork/tts_media_bridge.dart'; // Fork
 import 'narrated_books.dart';
 import 'narration_stream.dart';
 import 'offline_source.dart';
@@ -510,6 +511,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    if (ForkMediaGuests.current case final g?) return g.play(); // Fork
     ForkAttention.instance.touch(); // Fork
     debugPrint(
       '[Handler] play() called - routing to service (state=${_player.processingState.name})',
@@ -545,6 +547,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> pause() async {
+    if (ForkMediaGuests.current case final g?) return g.pause(); // Fork
     ForkAttention.instance.touch(); // Fork
     _service?._markPauseRequested();
     debugPrint('[Handler] pause() called - routing to service');
@@ -651,6 +654,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> fastForward() async {
+    if (ForkMediaGuests.current case final g?) return g.next(); // Fork
     ForkAttention.instance.touch(); // Fork
     debugPrint('[Handler] fastForward() - seeking forward');
     final skipAmount = await PlayerSettings.getEffectiveForwardSkip(
@@ -669,6 +673,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> rewind() async {
+    if (ForkMediaGuests.current case final g?) return g.previous(); // Fork
     ForkAttention.instance.touch(); // Fork
     debugPrint('[Handler] rewind() - seeking back');
     final skipAmount = await PlayerSettings.getEffectiveBackSkip(
@@ -794,6 +799,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> click([MediaButton button = MediaButton.media]) async {
+    if (ForkMediaGuests.current case final g?) return g.click(button); // Fork
     final arrivedAt = DateTime.now();
     debugPrint(
       '[Handler] click(button=$button) count=${_clickCount + 1} playing=${_player.playing}',

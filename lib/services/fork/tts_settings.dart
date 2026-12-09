@@ -9,6 +9,13 @@ import 'package:flutter/foundation.dart';
 
 import '../scoped_prefs.dart';
 
+/// BookOrbit answered that it will never read a sentence (a bad request, not
+/// a blip): asking again would not help. Here, beside [ForkTtsVoice], so the
+/// API part of `api_service.dart` can throw it.
+class ForkTtsRefused implements Exception {
+  const ForkTtsRefused();
+}
+
 /// Which voices read the book: the phone's own, or BookOrbit's server.
 enum ForkTtsEngineKind { device, server }
 
@@ -75,6 +82,35 @@ class ForkTtsChoice {
     engine: engine,
     voice: voice ?? this.voice,
     speed: speed ?? this.speed,
+  );
+}
+
+/// The voice the voice sheet shows and saves, and whether for this book:
+/// BookOrbit's ([standingInFor], [serverForBook]) while the phone's voice
+/// only stands in for it, so a change there isn't saved over it.
+(ForkTtsChoice, bool) forkTtsSheetChoice({
+  required ForkTtsChoice current,
+  required bool forBook,
+  ForkTtsChoice? standingInFor,
+  bool serverForBook = false,
+}) =>
+    standingInFor != null ? (standingInFor, serverForBook) : (current, forBook);
+
+/// What a choice made in the voice sheet does once it closes, judged by
+/// what is true then, not when it opened (the phone may have stepped in
+/// meanwhile). [toServer]: the phone stands in, so the choice is the
+/// BookOrbit voice to go back to, and only its speed reaches the phone.
+/// [restart]: the sentence is read again because what is heard changed.
+({bool toServer, bool restart}) forkTtsSheetOutcome({
+  required bool fellBack,
+  required ForkTtsChoice opened,
+  required ForkTtsChoice picked,
+}) {
+  final speed = picked.speed != opened.speed;
+  if (fellBack) return (toServer: true, restart: speed);
+  return (
+    toServer: false,
+    restart: speed || picked.voice?.id != opened.voice?.id,
   );
 }
 
