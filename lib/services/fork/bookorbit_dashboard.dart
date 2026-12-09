@@ -189,6 +189,13 @@ class ForkScrollerConfig {
     _ => c.type,
   };
 
+  /// Whether a batch answer lost a scroller to an error (`failed`), which
+  /// [sections] drops: such a Dashboard is shown but not saved as whole.
+  static bool batchLostAShelf(Map<String, dynamic> response) {
+    final raw = response['items'];
+    return raw is List && raw.any((i) => i is Map && i['failed'] == true);
+  }
+
   /// Maps batch cards to Home sections without making requests.
   static List<Map<String, dynamic>> sections({
     required List<({ForkScrollerConfig config, Map<String, dynamic> item})>
@@ -305,6 +312,8 @@ final _forkLastSettings = <String, Map<String, dynamic>>{};
 void _forkDashboardClearCaches() {
   _forkDashboardConfigured.clear();
   _forkLastSettings.clear();
+  // The Dashboard's id is the same for every account.
+  forkConfirmedHomes.clearAll();
 }
 
 /// Loads the server's shared Dashboard settings and configured shelves.
@@ -331,7 +340,11 @@ extension ForkDashboardConfigurationApi on BookOrbitApiService {
       // route turns an error into no shelves at all.
       debugPrint('[BookOrbit] Dashboard settings read failed: $e');
       final last = _forkLastSettings[_cleanBaseUrl];
-      if (last == null) return null;
+      if (last == null) {
+        // Upstream's fixed shelves answer instead, unconfirmed.
+        forkConfirmedHomes.clear(BookOrbitApiService.dashboardLibraryId);
+        return null;
+      }
       settings = last;
     }
     final config = ForkScrollerConfig.fromSettings(settings);
@@ -360,7 +373,20 @@ extension ForkDashboardConfigurationApi on BookOrbitApiService {
     }
 
     final items = ForkScrollerConfig.batchItems(config).where(asked).toList();
-    if (items.isEmpty) return [];
+    // An answer from before a cache clear (an account change) confirms
+    // nothing for the account now signed in.
+    final generation = _forkCacheGeneration;
+    void confirm() {
+      if (generation == _forkCacheGeneration) {
+        forkConfirmedHomes.mark(BookOrbitApiService.dashboardLibraryId, q);
+      }
+    }
+
+    if (items.isEmpty) {
+      // No configured shelf applies: a real empty Dashboard.
+      confirm();
+      return [];
+    }
     Map<String, dynamic> response;
     try {
       response =
@@ -370,7 +396,18 @@ extension ForkDashboardConfigurationApi on BookOrbitApiService {
               as Map<String, dynamic>;
     } catch (e) {
       debugPrint('[BookOrbit] Dashboard batch failed: $e');
+      if ((q['shelves'] ?? '').isEmpty) {
+        forkConfirmedHomes.clear(BookOrbitApiService.dashboardLibraryId);
+      }
       return null;
+    }
+    if (ForkScrollerConfig.batchLostAShelf(response)) {
+      forkPartialHomes.mark(BookOrbitApiService.dashboardLibraryId, q);
+      if ((q['shelves'] ?? '').isEmpty) {
+        forkConfirmedHomes.clear(BookOrbitApiService.dashboardLibraryId);
+      }
+    } else {
+      confirm();
     }
     // Continue shelves honour what was removed from them, as upstream's do.
     final hiddenBooks = (await ScopedPrefs.getStringList(BookOrbitApiService._hiddenBooksKey)).toSet();

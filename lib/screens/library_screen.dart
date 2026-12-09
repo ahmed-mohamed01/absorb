@@ -1681,6 +1681,7 @@ class LibraryScreenState extends State<LibraryScreen>
 
   /// Offline fallback: populate the grid from downloaded items.
   void _loadOfflinePage(LibraryProvider lib) {
+    if (_forkOfflineFromSnapshot(lib)) return; // Fork: the saved library, not just the downloads
     final l = AppLocalizations.of(context)!;
     final isPodcast = lib.isPodcastLibrary;
     final selectedId = lib.selectedLibraryId;
@@ -1793,6 +1794,7 @@ class LibraryScreenState extends State<LibraryScreen>
       setState(() => _isLoadingSeriesPage = false);
       return;
     }
+    if (lib.isOffline && lib.forkSnapshotOn) return _forkOfflineSeries(lib); // Fork
 
     String sort;
     switch (_seriesSort) {

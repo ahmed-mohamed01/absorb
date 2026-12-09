@@ -2077,6 +2077,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
         final s = await build();
         if ((s['entities'] as List).isNotEmpty) shelves.add(s);
       } catch (e) {
+        forkPartialHomes.mark(libId, q); // Fork: a partial Home isn't saved as the library snapshot
         debugPrint('[BookOrbit] Shelf $id failed: $e');
       }
     }

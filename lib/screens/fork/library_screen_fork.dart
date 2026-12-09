@@ -439,6 +439,9 @@ extension _ForkLibraryBookCount on LibraryScreenState {
   /// loads: one item of the same listing with series not collapsed, whose
   /// total is the books. A failed ask leaves the count as it was.
   void _forkAskBookTotal(LibraryProvider lib, ApiService api, String? filter) {
+    _forkRestartSeries(offline: false);
+    // Once per listing, not per page scrolled.
+    if (_items.isEmpty) lib.forkRefreshSnapshot();
     final listing = _forkBookCountListing(lib);
     final id = lib.selectedLibraryId;
     if (listing == null || id == null || _items.isNotEmpty) return;
@@ -476,3 +479,246 @@ extension _ForkBatchDelete on LibraryScreenState {
       if (_selectedItemIds.contains(book['id'])) book['libraryId'],
   ]);
 }
+
+// Offline, the Library tab shows the library as last saved
+// (`LibraryProvider.forkCachedItems`), books not on the phone dimmed by the
+// tiles, rather than the downloads alone. Read from disk on each offline load
+// and dropped with the grid, so nothing extra stays in memory.
+final Expando<bool> _forkSnapshotMissed = Expando<bool>();
+
+/// True while the Series tab holds the saved series (offline), so a flip back
+/// online, or into offline from a paged online list, starts it over.
+final Expando<bool> _forkSeriesFromSnapshot = Expando<bool>();
+
+/// Counts offline series reads; a newer one, or a flip back online, makes
+/// an older answer moot.
+final Expando<int> _forkSeriesRead = Expando<int>();
+
+/// True while an offline series read is under way.
+final Expando<bool> _forkSeriesReading = Expando<bool>();
+
+extension _ForkOfflineSnapshot on LibraryScreenState {
+  /// True when it took the load over. With no saved list (or a filter it
+  /// can't apply offline) upstream's downloads view runs.
+  bool _forkOfflineFromSnapshot(LibraryProvider lib) {
+    // Audiobookshelf, desktop and web: upstream's offline view, untouched.
+    if (!lib.forkSnapshotOn) return false;
+    if (_forkSnapshotMissed[this] == true) {
+      _forkSnapshotMissed[this] = null;
+      return false;
+    }
+    _forkRestartSeries(offline: true);
+    if (lib.isPodcastLibrary ||
+        (_filter != LibraryFilter.none &&
+            _filter != LibraryFilter.downloaded)) {
+      return false;
+    }
+    final gen = _loadGeneration;
+    // With no saved list, or one that can't be read, upstream's downloads
+    // view takes over rather than leaving the grid loading.
+    void fallBack() {
+      if (!mounted || gen != _loadGeneration) return;
+      _forkSnapshotMissed[this] = true;
+      _loadOfflinePage(lib);
+    }
+
+    lib
+        .forkCachedItems()
+        .then((saved) async {
+      if (!mounted || gen != _loadGeneration) return;
+      if (saved == null || saved.isEmpty) return fallBack();
+      final onPhone = _forkOnPhone(lib);
+      final extras = onPhone.isEmpty
+          ? const <Map<String, dynamic>>[]
+          : await compute(_forkParseOnPhone, onPhone);
+      if (!mounted || gen != _loadGeneration) return;
+      final dl = DownloadService();
+      final all = forkWithMissing(saved, extras);
+      final items = all.where((r) {
+        final id = r['id'] as String? ?? '';
+        if (id.isEmpty) return false;
+        if (_filter == LibraryFilter.downloaded &&
+            !dl.isDownloaded(id) &&
+            dl.keptEbook(id) == null) {
+          return false;
+        }
+        if (_hideEbookOnly && PlayerSettings.isEbookOnly(r)) return false;
+        return true;
+      }).toList();
+      _forkSortOffline(items, lib);
+      // ignore: invalid_use_of_protected_member
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(items);
+        _totalItems = items.length;
+        _hasMore = false;
+        _isLoadingPage = false;
+      });
+    })
+        .catchError((Object e) {
+          debugPrint('[Snapshot] offline library failed: $e');
+          fallBack();
+        });
+    return true;
+  }
+
+  /// This library's downloads and kept ebooks, for books the saved list
+  /// doesn't hold yet (added and downloaded since), as
+  /// [forkOnPhoneEntries] takes them.
+  List<Map<String, String?>> _forkOnPhone(LibraryProvider lib) {
+    final selectedId = lib.selectedLibraryId;
+    final dl = DownloadService();
+    return [
+      for (final d in [...dl.downloadedItems, ...dl.keptEbooks])
+        // Older downloads have no library: a book's id is the short kind,
+        // as upstream's offline list tells them apart.
+        if (d.libraryId == selectedId ||
+            ((d.libraryId ?? '').isEmpty && d.itemId.length <= 36))
+          {
+            'id': d.itemId,
+            'session': d.sessionData,
+            'title': d.title,
+            'author': d.author,
+          },
+    ];
+  }
+
+  /// Clears the Series tab when what it holds came from the other side of
+  /// an offline flip (the saved list while [offline] is false, a paged
+  /// online list while it is true), so it loads again from the right source.
+  /// Called on every grid reload: offline from `_forkOfflineFromSnapshot`,
+  /// online from `_forkAskBookTotal`.
+  void _forkRestartSeries({required bool offline}) {
+    // An offline read still under way counts as held: back online it must
+    // not leave the tab loading.
+    final held =
+        _forkSeriesFromSnapshot[this] == true ||
+        _forkSeriesReading[this] == true;
+    if (held == offline) return;
+    if (offline) {
+      if (_seriesItems.isEmpty) return;
+      // Swapped for the saved list once it is read; with none saved, the
+      // series loaded online stay, as upstream keeps them.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final lib = context.read<LibraryProvider>();
+        if (lib.isOffline && !_isLoadingSeriesPage) {
+          // ignore: invalid_use_of_protected_member
+          setState(() => _isLoadingSeriesPage = true);
+          _forkOfflineSeries(lib);
+        }
+      });
+      return;
+    }
+    _forkSeriesFromSnapshot[this] = null;
+    _forkSeriesReading[this] = null;
+    _forkSeriesRead[this] = (_forkSeriesRead[this] ?? 0) + 1;
+    // ignore: invalid_use_of_protected_member
+    setState(() {
+      _seriesItems.clear();
+      _seriesPage = 0;
+      _hasMoreSeries = true;
+      _totalSeries = 0;
+      _isLoadingSeriesPage = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _seriesItems.isEmpty) _loadSeriesPage();
+    });
+  }
+
+  /// The offline order for the current sort, as the server's online.
+  void _forkSortOffline(List<Map<String, dynamic>> items, LibraryProvider lib) {
+    num progress(Map<String, dynamic> r) =>
+        lib.getProgress(r['id'] as String? ?? '');
+    num progressAt(Map<String, dynamic> r, String key) {
+      final v = lib.getProgressData(r['id'] as String? ?? '')?[key];
+      return v is num ? v : 0;
+    }
+
+    final (key, ForkItemNumber? number) = switch (_sort) {
+      LibrarySort.alphabetical => ('title', null),
+      LibrarySort.authorName => ('authorNameLF', null),
+      LibrarySort.authorFirstLast => ('authorName', null),
+      LibrarySort.publishedYear => ('publishedYear', null),
+      LibrarySort.duration ||
+      LibrarySort.totalDuration ||
+      LibrarySort.seriesTotalDuration => ('duration', null),
+      LibrarySort.lastUpdated ||
+      LibrarySort.lastBookUpdated => ('updatedAt', null),
+      LibrarySort.fileSize => ('size', null),
+      LibrarySort.fileCreated => ('birthtimeMs', null),
+      LibrarySort.lastModified => ('mtimeMs', null),
+      LibrarySort.progress => ('progress', progress),
+      LibrarySort.dateStarted => (
+        'startedAt',
+        (r) => progressAt(r, 'startedAt'),
+      ),
+      LibrarySort.dateFinished => (
+        'finishedAt',
+        (r) => progressAt(r, 'finishedAt'),
+      ),
+      _ => ('addedAt', null),
+    };
+    if (_sort == LibrarySort.random) {
+      items.shuffle(Random(_randomSeed));
+      return;
+    }
+    forkSortItems(items, key: key, ascending: _sortAsc, number: number);
+  }
+
+  /// Offline series from the saved list, filtered as online.
+  Future<void> _forkOfflineSeries(LibraryProvider lib) async {
+    // Already the whole saved list: a scroll at its end asks again, which
+    // would read and decode the file each time. A refresh or a new sort or
+    // filter sets `_hasMoreSeries` and so reloads.
+    if (_forkSeriesFromSnapshot[this] == true && !_hasMoreSeries) {
+      // ignore: invalid_use_of_protected_member
+      setState(() => _isLoadingSeriesPage = false);
+      return;
+    }
+    final libraryId = lib.selectedLibraryId;
+    final read = (_forkSeriesRead[this] ?? 0) + 1;
+    _forkSeriesRead[this] = read;
+    _forkSeriesReading[this] = true;
+    final saved = await lib.forkCachedSeries();
+    // A newer read or a flip back online took over the tab.
+    if (!mounted || _forkSeriesRead[this] != read) return;
+    _forkSeriesReading[this] = null;
+    // Another library or back online meanwhile, or nothing saved: this
+    // answer is not wanted, and what the tab holds stays.
+    if (lib.selectedLibraryId != libraryId || !lib.isOffline || saved == null) {
+      final none = saved == null && lib.isOffline;
+      // Nothing saved still came from offline, so back online the tab
+      // loads again instead of staying empty or cut short.
+      if (none) _forkSeriesFromSnapshot[this] = true;
+      // ignore: invalid_use_of_protected_member
+      setState(() {
+        _isLoadingSeriesPage = false;
+        if (none) _hasMoreSeries = false;
+      });
+      return;
+    }
+    final series = saved
+        .where((s) => _seriesMatchesFilter(s, _seriesFilter, lib))
+        .toList();
+    forkSortSeries(
+      series,
+      byAdded: _seriesSort == LibrarySort.recentlyAdded,
+      ascending: _seriesSortAsc,
+    );
+    _forkSeriesFromSnapshot[this] = true;
+    // ignore: invalid_use_of_protected_member
+    setState(() {
+      _seriesItems
+        ..clear()
+        ..addAll(series);
+      _totalSeries = _seriesItems.length;
+      _hasMoreSeries = false;
+      _isLoadingSeriesPage = false;
+    });
+  }
+}
+
+List<Map<String, dynamic>> _forkParseOnPhone(List<Map<String, String?>> l) =>
+    forkOnPhoneEntries(l, ForkLibrarySnapshot.strip);

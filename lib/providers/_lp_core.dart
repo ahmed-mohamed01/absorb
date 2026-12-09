@@ -463,6 +463,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
   }
 
   void _buildOfflineSections() {
+    if (!AppPlatform.lacksPhonePlugins && (this as LibraryProvider)._forkOfflineShelves()) return; // Fork
     if (AppPlatform.lacksPhonePlugins) {
       _personalizedSections = [];
       _errorMessage = null;
@@ -719,6 +720,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
     if (_resetItems.contains(itemId)) return 0;
     final local = _localProgressOverrides[itemId];
     if (local != null) return local;
+    if (!_progressMap.containsKey(itemId)) return (this as LibraryProvider)._forkProvisionalProgress(itemId); // Fork: saved percent until BookOrbit's list is in
     final mp = _progressMap[itemId];
     if (mp == null) return 0;
     final audio = (mp['progress'] as num?)?.toDouble() ?? 0;
@@ -731,6 +733,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
   /// The ebook's own reading progress, apart from any audio progress.
   double getEbookProgress(String? itemId) {
     if (itemId == null) return 0;
+    if (!_progressMap.containsKey(itemId)) return (this as LibraryProvider)._forkProvisionalProgress(itemId, ebook: true); // Fork
     return (_progressMap[itemId]?['ebookProgress'] as num?)?.toDouble() ?? 0;
   }
 
@@ -740,6 +743,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
   void applyLocalEbookProgress(String itemId,
       {required String location, required double progress, bool finished = false}) {
     final mp = Map<String, dynamic>.from(_progressMap[itemId] ?? {});
+    forkDropOverlaid(mp); // Fork: a restored percent gives way to reading on the phone
     mp['ebookLocation'] = location;
     mp['ebookProgress'] = progress.clamp(0.0, 1.0);
     if (finished) mp['isFinished'] = true;
@@ -773,6 +777,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
   Future<void> _saveEbookSpots() async {
     _ebookSpotsSaveTimer = null;
     if (!_ebookSpotsLoaded) return;
+    if ((this as LibraryProvider)._forkHoldSpotsSave) return; // Fork: BookOrbit's progress hasn't arrived yet
     final spots = <String, Map<String, dynamic>>{};
     for (final e in _progressMap.entries) {
       final loc = e.value['ebookLocation'] as String?;
@@ -781,6 +786,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
       spots[e.key] = {'loc': loc, 'prog': prog};
     }
     await ScopedPrefs.setString(_ebookSpotsKey, jsonEncode(spots));
+    await (this as LibraryProvider)._forkSavePlainPercents(); // Fork: ebook-only percents, for an offline start
   }
 
   /// Only used when the server couldn't be reached at startup. Online, the
@@ -807,6 +813,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
         debugPrint('[Progress] saved ebook places unreadable: $e');
       }
     }
+    if (await (this as LibraryProvider)._forkOverlayPlainPercents()) changed = true; // Fork
     if (changed) notifyListeners();
   }
 
@@ -1248,6 +1255,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
           }
           (this as _AbsorbingMixin)
               ._pruneRemotelyFinishedBooks(_progressMap.keys);
+          (this as LibraryProvider)._forkProgressApplied(); // Fork: the save hold lifts once the server's list is in
           _scheduleEbookSpotsSave();
       }
     } catch (_) {}
@@ -2172,6 +2180,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
       // Snapshot after injection so a tab flip restores the full shelf set.
       _sectionsByLibrary[homeId] = _personalizedSections;
       _sectionsFetchedAt[homeId] = DateTime.now();
+      (this as LibraryProvider)._forkSaveShelves(homeId); // Fork
       SiriService().scheduleCatalogUpdate();
 
       if (isPodcastLibrary) {

@@ -3,6 +3,13 @@
 
 import '../api_service.dart';
 
+// The provider reaches the library snapshot through this import.
+export 'library_snapshot.dart';
+export 'offline_continue.dart';
+export 'offline_percents.dart';
+export 'saved_widgets.dart';
+export 'snapshot_scope.dart';
+
 /// The untethered library flow: what the Library tab, Home and the player
 /// share now that one selected library no longer drives all three.
 class ForkLibraryFlow {

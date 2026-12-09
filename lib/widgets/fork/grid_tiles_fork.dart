@@ -72,7 +72,8 @@ extension _ForkGridBookTileState on _GridBookTileState {
     // Desktop hover actions. Once select mode is on the tile draws its own
     // check, so the hover circle is only the way in: clicking it starts
     // select mode with this book picked, like the home rows.
-    return HoverCoverActions(
+    // A podcast show is keyed apart from its downloaded episodes.
+    return ForkOfflineUnplayable(itemId: isPodcastLibrary ? null : itemId, child: HoverCoverActions(
       onMenu: (!widget.selectionMode && itemId.isNotEmpty && !isPodcastLibrary)
           ? () =>
                 showQuickActionsSheet(context, itemId, initialItem: widget.item)
@@ -376,7 +377,7 @@ extension _ForkGridBookTileState on _GridBookTileState {
           ],
         ),
       ),
-    );
+    ));
   }
 
   Widget _forkBlurCover(

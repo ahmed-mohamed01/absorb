@@ -427,3 +427,90 @@ void forkPerfTestAge(String key, Duration by) {
   final hit = BookOrbitApiService._recent[key];
   if (hit != null) BookOrbitApiService._recent[key] = (at: hit.at.subtract(by), value: hit.value);
 }
+
+/// The cover version and library of books read from the library snapshot
+/// (`library_snapshot.dart`), which a cover URL needs and which are otherwise
+/// only learnt from a fetch. Offline after a cold start the URLs then match
+/// the ones the cover cache holds. Never replaces what a fetch set.
+extension ForkSnapshotCovers on BookOrbitApiService {
+  void forkRememberCovers(Iterable<Map<dynamic, dynamic>> items) {
+    for (final item in items) {
+      final id = item['id'];
+      if (id is! String || id.isEmpty) continue;
+      final k = _key(id);
+      final bo = item['bookOrbit'];
+      final cv = bo is Map ? bo['coverVersion'] : null;
+      if (cv is String)
+        BookOrbitApiService._coverVersions.putIfAbsent(k, () => cv);
+      final lib = item['libraryId'];
+      if (lib is String && lib.isNotEmpty) {
+        BookOrbitApiService._bookLibrary.putIfAbsent(k, () => lib);
+      }
+    }
+  }
+}
+
+/// BookOrbit Homes whose fetch lost a shelf to an error (`_personalized`
+/// skips a failing shelf and returns the rest). The library snapshot doesn't
+/// save such a Home over a whole one.
+final forkPartialHomes = ForkPartialHomes();
+
+/// BookOrbit Homes whose last whole fetch answered without an error, even
+/// with no shelves (`_forkConfiguredShelves`). `getPersonalizedView` turns
+/// any failure into no shelves, so only this tells a really empty Dashboard
+/// from a failed one. Upstream's personalized path is not marked: its empty
+/// answer still goes through `_forkConfirmEmptyHome`.
+final forkConfirmedHomes = ForkConfirmedHomes();
+
+/// Homes marked within [holdFor] of now, per library.
+class ForkRecentHomes {
+  ForkRecentHomes(this.holdFor);
+
+  /// How long a mark holds.
+  final Duration holdFor;
+
+  final Map<String, DateTime> _at = {};
+
+  /// Marks a whole-Home fetch of [libId]. A fetch of named shelves
+  /// (`shelves=`, the progress refresh) says nothing about the whole Home.
+  void mark(String libId, Map<String, String> query, {DateTime? now}) {
+    if ((query['shelves'] ?? '').isNotEmpty) return;
+    _at[libId] = now ?? DateTime.now();
+  }
+
+  /// Drops [libId]'s mark.
+  void clear(String libId) => _at.remove(libId);
+
+  /// Drops every mark (an account change).
+  void clearAll() => _at.clear();
+
+  /// Whether [libId] was marked within [holdFor].
+  bool marked(String libId, {DateTime? now}) {
+    final at = _at[libId];
+    if (at == null) return false;
+    if ((now ?? DateTime.now()).difference(at) <= holdFor) return true;
+    _at.remove(libId);
+    return false;
+  }
+}
+
+class ForkPartialHomes extends ForkRecentHomes {
+  /// A partial answer stays in the request cache for 20 s, so a Home read
+  /// again within [window] may be the same partial list.
+  static const window = Duration(seconds: 25);
+
+  ForkPartialHomes() : super(window);
+
+  bool isPartial(String libId, {DateTime? now}) => marked(libId, now: now);
+}
+
+class ForkConfirmedHomes extends ForkRecentHomes {
+  /// Longer than the request cache's 20 s, which serves the same answer
+  /// again unmarked, and than the provider's work between the fetch and its
+  /// save. A failed batch clears the mark, so it never outlives a failure.
+  static const window = Duration(seconds: 60);
+
+  ForkConfirmedHomes() : super(window);
+
+  bool isConfirmed(String libId, {DateTime? now}) => marked(libId, now: now);
+}

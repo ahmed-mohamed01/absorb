@@ -3,6 +3,9 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import 'newest_first_file_service.dart';
 
+// The grid tiles and book cards reach the offline dimming through this import.
+export '../../widgets/fork/offline_unplayable.dart';
+
 /// Disk cache for book, series and author art in grids and shelves.
 ///
 /// cached_network_image's default cache keeps 200 files. A library of a few

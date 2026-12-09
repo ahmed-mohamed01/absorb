@@ -331,3 +331,70 @@ double? forkLiveFraction({required double seconds, required double total}) =>
     total > 0 && seconds > 0
     ? (seconds / total).clamp(0.0, 1.0).toDouble()
     : null;
+
+/// [widgets] in the widget batch's own shape (`{wanted, items}`), for the
+/// copy kept on disk so a cold start shows the strip with the saved shelves.
+/// [forkWidgetsFromJson] reads it back through [forkParseWidgetBatch].
+Map<String, dynamic> forkWidgetsToJson(ForkDashboardWidgets widgets) => {
+  'wanted': [for (final w in widgets.widgets) w.type],
+  'items': [for (final w in widgets.widgets) _itemJson(w)],
+};
+
+/// The widgets saved by [forkWidgetsToJson], or null when [json] isn't one.
+ForkDashboardWidgets? forkWidgetsFromJson(Object? json) {
+  if (json is! Map) return null;
+  final wanted = json['wanted'];
+  if (wanted is! List) return null;
+  final items = json['items'];
+  return forkParseWidgetBatch(
+    [for (final t in wanted) '$t'],
+    {'items': items is List ? items : const []},
+  );
+}
+
+Map<String, dynamic> _itemJson(ForkDashboardWidget w) {
+  final data = w.data;
+  final out = switch (data) {
+    ForkCurrentlyReading() => {
+      'books': [
+        for (final b in data.books)
+          {
+            'bookId': b.bookId,
+            'title': b.title,
+            'authors': b.authors,
+            'progress': b.progress * 100,
+            'hasCover': b.hasCover,
+            // `_portraitCover` reads a book without audio as a portrait one.
+            'hasAudio': !b.portraitCover,
+          },
+      ],
+    },
+    ForkReadingStreak() => {
+      'currentStreak': data.currentStreak,
+      'longestStreak': data.longestStreak,
+      'lastSevenDays': data.lastSevenDays,
+    },
+    ForkReadingRhythm() => {
+      'days': [
+        for (final d in data.days)
+          {
+            'date': d.date.toIso8601String(),
+            'readingSeconds': d.readingSeconds,
+          },
+      ],
+      'consistencyPercent': data.consistencyPercent,
+      'avgSecondsPerDay': data.avgSecondsPerDay,
+      'activeDays': data.activeDays,
+      'totalDays': data.totalDays,
+    },
+    ForkReadingGoal() => {
+      'goalBooks': data.goalBooks,
+      'completedBooks': data.completedBooks,
+      'year': data.year,
+    },
+    _ => null,
+  };
+  return out == null
+      ? {'type': w.type, 'failed': true}
+      : {'type': w.type, 'data': out};
+}
