@@ -13,6 +13,10 @@ part of '../api_service.dart';
 final bool _forkShareHttpClient = true;
 final http.Client? _forkSharedHttpClient = _forkShareHttpClient ? _forkWatchedClient() : null;
 
+/// The shared client for fork code outside this library (book sharing's file
+/// download), so it too reuses the pool.
+http.Client forkSharedHttpClient() => _forkSharedHttpClient ?? http.Client();
+
 /// A client handed in (tests, a caller's own), watched the same way.
 http.Client? _forkWatch(http.Client? client) =>
     client == null || client is _ForkWatchingClient ? client : _ForkWatchingClient(client);
