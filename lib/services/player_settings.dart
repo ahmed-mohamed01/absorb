@@ -7,6 +7,7 @@ import 'narrated_books.dart';
 import 'scoped_prefs.dart';
 import '../widgets/card_button_config.dart';
 import 'fork/library_flow.dart';
+import 'fork/server_cover_shapes.dart'; // Fork
 
 typedef QueueModeSnapshot = ({
   String bookMode,
@@ -1545,6 +1546,7 @@ class PlayerSettings {
     if (libraryId != null) {
       final v = await getRectangleCoversOverride(libraryId);
       if (v != null) return v == 'rect';
+      await ForkServerCoverShapes.restore(); // Fork: offline starts keep the server's shape
       final server = serverRectByLibrary[libraryId];
       if (server != null) return server;
     }

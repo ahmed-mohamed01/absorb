@@ -246,8 +246,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
         if (ratio is num) serverShape[id] = ratio != 1;
       }
     }
-    final shapeChanged = !mapEquals(serverShape, PlayerSettings.serverRectByLibrary);
-    PlayerSettings.serverRectByLibrary = serverShape;
+    final shapeChanged = ForkServerCoverShapes.take(serverShape, loaded: _librariesCache != null); // Fork: kept for offline
     final changed = shapeChanged || global != _rectCovers ||
         byLibrary.length != _rectCoversByLibrary.length ||
         byLibrary.entries.any((e) => _rectCoversByLibrary[e.key] != e.value);

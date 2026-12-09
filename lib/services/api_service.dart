@@ -48,6 +48,7 @@ import 'fork/read_along_track_lengths.dart'; // Fork
 import 'fork/request_views.dart'; // Fork
 import 'fork/tts_settings.dart'; // Fork
 import 'fork/refresh_retry.dart'; // Fork
+import 'fork/server_cover_shapes.dart'; // Fork
 
 part 'bookorbit_api_service.dart';
 part 'bookorbit_admin_api.dart';

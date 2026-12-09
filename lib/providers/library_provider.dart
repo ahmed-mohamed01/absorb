@@ -37,6 +37,7 @@ import '../services/narrated_books.dart';
 import '../services/fork/library_flow.dart';
 import '../services/fork/theme/theme_store.dart'; // Fork
 import '../services/fork/settings_sync_bookorbit.dart'; // Fork
+import '../services/fork/offline_cover_frames.dart'; // Fork
 
 part '_lp_state.dart';
 part '_lp_core.dart';
