@@ -15,6 +15,7 @@ import '../services/backup_service.dart';
 import '../services/settings_sync_service.dart';
 import '../widgets/overlay_toast.dart';
 import 'sync_connection_screen.dart';
+import '../services/fork/settings_sync_bookorbit.dart'; // Fork
 
 /// Backup and sync in one place. They were separate screens, but a backup taken
 /// with login info is what sets sync up on a second phone - a relationship
@@ -57,7 +58,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
       _enabled = enabled;
       _syncRmab = rmab;
       _lastSynced = last;
-      _connectionSummary = _summarise(url, user);
+      _connectionSummary = ForkBoSettingsSync.active ? ForkBoSettingsSync.summary() : _summarise(url, user); // Fork
       _loading = false;
     });
   }
@@ -77,6 +78,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
   }
 
   String _describe(AppLocalizations l, SyncResult r) {
+    if (ForkBoSettingsSync.describe(r) case final fork?) return fork; // Fork
     switch (r.status) {
       case SyncStatus.ok:
         return r.message == 'applied'
@@ -393,7 +395,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
       bg = cs.errorContainer;
       fg = cs.onErrorContainer;
       icon = Icons.cloud_off_rounded;
-      title = l.syncSettingsStatusProblem;
+      title = ForkBoSettingsSync.problemTitle() ?? l.syncSettingsStatusProblem; // Fork
       detail = problem;
     } else {
       bg = cs.secondaryContainer;
@@ -492,11 +494,11 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
                 const SizedBox(height: 26),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(l.syncSettings,
+                  title: Text(ForkBoSettingsSync.active ? kForkBoSyncTitle : l.syncSettings, // Fork
                       style: tt.titleSmall
                           ?.copyWith(fontWeight: FontWeight.w600)),
                   subtitle: Text(
-                    l.syncSettingsSubtitle,
+                    ForkBoSettingsSync.active ? kForkBoSyncSubtitle : l.syncSettingsSubtitle, // Fork
                     style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
                   value: _enabled,
@@ -546,6 +548,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
 
                 if (_enabled) ...[
                   const SizedBox(height: 12),
+                  if (!ForkBoSettingsSync.active) // Fork: BookOrbit uses the signed-in connection
                   Card(
                     elevation: 0,
                     color: cs.surfaceContainerHigh,
@@ -575,6 +578,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
                       },
                     ),
                   ),
+                  if (kForkShowRmabSync) // Fork
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(l.syncSettingsIncludeRmab),

@@ -72,6 +72,7 @@ part 'fork/bookorbit_read_along_tracks.dart'; // Fork
 part 'fork/bookorbit_requests_api.dart'; // Fork
 part 'fork/bookorbit_tts_api.dart'; // Fork
 part 'fork/bookorbit_refresh_guard.dart'; // Fork
+part 'fork/bookorbit_settings_sync_api.dart'; // Fork
 
 /// Outcome of a local-session upsert. [serverTooOld] flags a 404/501 (the
 /// server predates /api/session/local) so the caller can fall back to the
