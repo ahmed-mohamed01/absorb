@@ -11,6 +11,7 @@ part of '../book_detail_sheet.dart';
 
 // New text stays plain until upstream takes it (FORK_NOTES rule 4).
 const _kBookInfo = 'Book info';
+const _kShareBook = 'Share';
 const _kReleased = 'Released';
 // The title and section headings, as Apple Books does; the rest keeps the app's.
 // The active theme's heading face: Fraunces in the BookOrbit style.
@@ -824,6 +825,14 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
           case BookMenuRow.saveToDevice:
             add(_ebookSaved ? Icons.download_done_rounded : Icons.save_alt_rounded, l.ebookSaveToDevice,
                 () => _saveEbook(context, auth, exportEbookFile(_item) ?? serverEbookFile!, title));
+          case BookMenuRow.share:
+            add(Icons.share_rounded, _kShareBook, () {
+              // The session can drop while the menu is open.
+              final api = auth.apiService, server = auth.serverUrl;
+              if (auth.isSignedOut || !auth.isBookOrbit || api == null || server == null) return;
+              showBookShareSheet(context, api: api, serverUrl: server, itemId: widget.itemId, title: title,
+                  author: authorName, ebookFile: exportEbookFile(_item) ?? serverEbookFile, tint: _forkSheetTint);
+            });
           case BookMenuRow.bookDetails:
             add(Icons.open_in_full_rounded, l.bookDetailsLabel, () {
               final rc = rootNavigatorKey.currentContext;

@@ -18,6 +18,7 @@ enum BookMenuRow {
   removeFromContinue,
   removeSeriesFromContinue,
   saveToDevice,
+  share,
   bookDetails,
   bookInfo,
   history,
@@ -101,6 +102,9 @@ List<List<BookMenuRow>> bookMenuRows(BookMenuFacts f) {
     [
       if (f.serverEbook && !(f.quick && f.lacksPhonePlugins))
         BookMenuRow.saveToDevice,
+      // A link to BookOrbit web's book page, through the phone's share sheet.
+      if (f.bookOrbit && online && !f.web && !f.lacksPhonePlugins)
+        BookMenuRow.share,
     ],
     [
       if (f.quick) BookMenuRow.bookDetails,

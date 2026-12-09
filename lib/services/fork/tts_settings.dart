@@ -9,6 +9,13 @@ import 'package:flutter/foundation.dart';
 
 import '../scoped_prefs.dart';
 
+/// BookOrbit answered that it will never read a sentence (a bad request, not
+/// a blip): asking again would not help. Here, beside [ForkTtsVoice], so the
+/// API part of `api_service.dart` can throw it.
+class ForkTtsRefused implements Exception {
+  const ForkTtsRefused();
+}
+
 /// Which voices read the book: the phone's own, or BookOrbit's server.
 enum ForkTtsEngineKind { device, server }
 

@@ -36,6 +36,9 @@ class ForkTtsSession extends ChangeNotifier {
   bool _playing = false;
   bool _waiting = false;
   bool _speaking = false;
+  // The loop whose sentence [_speaking] is about: a loop cut while its
+  // engine still waited must not clear it for the one reading now.
+  int _speakingGen = -1;
   bool _held = false;
   bool _disposed = false;
   // The generation of the reading loop still going, or -1. A hold only
@@ -47,6 +50,10 @@ class ForkTtsSession extends ChangeNotifier {
 
   /// Wants to be reading (the play button shows pause).
   bool get playing => _playing;
+
+  /// Paused by the reader in the middle of a sentence. Still true when an
+  /// engine that was held fails, so [onError] can tell a pause from reading.
+  bool get held => _held;
 
   /// Reading, but nothing heard yet: the audio is on its way.
   bool get waiting => _waiting;
@@ -196,6 +203,7 @@ class ForkTtsSession extends ChangeNotifier {
       });
       bool ok;
       _speaking = true;
+      _speakingGen = gen;
       try {
         ok = await _engine.speak(
           text,
@@ -209,7 +217,7 @@ class ForkTtsSession extends ChangeNotifier {
             _reached = from + a;
             onMark(i, from + a, from + b);
           },
-          upcoming: _sentences.skip(i + 1).take(3).toList(),
+          upcoming: _sentences.skip(i + 1).take(kForkTtsReadAhead).toList(),
         );
       } on ForkTtsUnavailable catch (e) {
         if (gen != _gen) return;
@@ -219,7 +227,7 @@ class ForkTtsSession extends ChangeNotifier {
         onError?.call(e.message);
         return;
       } finally {
-        _speaking = false;
+        if (_speakingGen == gen) _speaking = false;
         slow.cancel();
       }
       if (gen != _gen) return;

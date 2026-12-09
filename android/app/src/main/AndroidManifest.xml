@@ -193,6 +193,14 @@
             </intent-filter>
         </activity-alias>
 
+        <activity android:name=".ForkShareReceiver" android:exported="true" android:label="Open in Absorb" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar"> <!-- Fork -->
+            <intent-filter> <!-- Fork -->
+                <action android:name="android.intent.action.SEND"/> <!-- Fork -->
+                <category android:name="android.intent.category.DEFAULT"/> <!-- Fork -->
+                <data android:mimeType="text/plain"/> <!-- Fork -->
+            </intent-filter> <!-- Fork -->
+        </activity> <!-- Fork -->
+
         <!-- OIDC callback via Chrome Custom Tab (flutter_web_auth_2) -->
         <activity
             android:name="com.linusu.flutter_web_auth_2.CallbackActivity"

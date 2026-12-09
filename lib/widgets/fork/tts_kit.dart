@@ -2,6 +2,7 @@
 // import. See FORK_NOTES.md.
 
 export '../../services/fork/tts_engines.dart';
+export '../../services/fork/tts_media_bridge.dart' show ForkTtsMediaBridge;
 export '../../services/fork/tts_page_script.dart';
 export '../../services/fork/tts_session.dart';
 export '../../services/fork/tts_settings.dart';
