@@ -111,6 +111,9 @@ extension _ForkGuideLinks on EbookReaderViewState {
 
   /// The Constellations session started: follow its cut and the settings.
   void _forkGuideLinksStart(ConstellationsSession session) {
+    // A reconnect starts a new session; drop the last one's prefs listener
+    // so it does not outlive the reader on the singleton.
+    _forkGuideLinksDispose();
     void push() => _forkGuideLinksPush();
     _forkGuideLinksPusher[this] = push;
     session.state.addListener(push);
@@ -202,8 +205,7 @@ extension _ForkGuideLinks on EbookReaderViewState {
 
   /// The reader theme's accent, as the guide sheet draws it.
   String _forkGuideLinkColor() {
-    final rgb = _forkGuideTheme().colorScheme.primary.toARGB32() & 0xffffff;
-    return '#${rgb.toRadixString(16).padLeft(6, '0')}';
+    return cssHex(_forkGuideTheme().colorScheme.primary.toARGB32());
   }
 
   /// Define for a selection the guide knows: the in-app sheet with From book

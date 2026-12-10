@@ -9,6 +9,7 @@ import '../../services/book_requests.dart';
 import '../../widgets/absorb_page_header.dart';
 import '../../widgets/fork/load_failed.dart';
 import '../../widgets/overlay_toast.dart';
+import '../../widgets/expressive.dart';
 
 /// BookOrbit asks its indexers for the work without writing a request; the
 /// release picked is grabbed under the work's request for that format. Pops
@@ -188,7 +189,7 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
                       tooltip: 'Search again',
                       // Searching again keeps the list; the button shows the wait.
                       icon: _loading && _result != null
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          ? const SizedBox(width: 20, height: 20, child: AdaptiveSpinner(strokeWidth: 2))
                           : Icon(Icons.refresh_rounded, color: cs.onSurfaceVariant),
                       onPressed: _loading || _grabbing != null ? null : _search,
                     ),
@@ -210,7 +211,7 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 32),
                         child: Column(
                           children: [
-                            const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                            const SizedBox(width: 26, height: 26, child: AdaptiveSpinner(strokeWidth: 2.5)),
                             const SizedBox(height: 14),
                             Text(
                               'Asking every indexer. This can take a minute.',
@@ -420,6 +421,7 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
                   if (r.freeleech) _chip('Freeleech', Colors.green),
                   if (r.vipOnly) _chip('VIP only', cs.error),
                   if (r.alreadyGrabbed) _chip('Grabbed before', Colors.orange),
+                  if (r.abridged) _chip(forkAbridgedReleaseLabel, cs.error),
                 ],
               ),
               if (warning != null) ...[
@@ -444,7 +446,7 @@ class _WatchlistReleaseScreenState extends State<WatchlistReleaseScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                            const SizedBox(width: 18, height: 18, child: AdaptiveSpinner(strokeWidth: 2)),
                             const SizedBox(width: 10),
                             Text('Grabbing', style: tt.bodySmall),
                           ],

@@ -63,15 +63,15 @@ import 'widgets/beta_logging_notice.dart';
 import 'widgets/setup_link_login.dart';
 import 'widgets/bookorbit_password_session.dart';
 import 'services/app_icon_service.dart';
-import 'services/fork/fork_settings.dart';
-import 'services/fork/unattended_listening.dart';
-import 'services/fork/cover_memory.dart';
-import 'widgets/fork/scroll_haptics.dart';
-import 'services/fork/haptics.dart';
+import 'services/fork/fork_settings.dart'; // Fork
+import 'services/fork/unattended_listening.dart'; // Fork
+import 'services/fork/cover_memory.dart'; // Fork
+import 'widgets/fork/scroll_haptics.dart'; // Fork
+import 'services/fork/haptics.dart'; // Fork
 import 'widgets/fork/book_link_opener.dart'; // Fork
-import 'services/fork/cover_cache.dart';
-import 'services/fork/connection_warmer.dart';
-import 'widgets/fork/back_gesture.dart';
+import 'services/fork/cover_cache.dart'; // Fork
+import 'services/fork/connection_warmer.dart'; // Fork
+import 'widgets/fork/back_gesture.dart'; // Fork
 import 'services/fork/theme/theme_store.dart'; // Fork
 import 'widgets/fork/theme/theme_reveal.dart'; // Fork
 import 'widgets/fork/theme/route_backdrop.dart'; // Fork
@@ -862,7 +862,7 @@ class _AuthGateState extends State<AuthGate> {
         ApiService.deviceManufacturer = info.manufacturer;
         ApiService.deviceModel = info.model;
         ApiService.deviceSdkInt = info.version.sdkInt;
-        await sizeImageCacheForDevice();
+        await sizeImageCacheForDevice(); // Fork
         AppPlatform.isTv = info.systemFeatures.contains('android.software.leanback');
       } else if (AppPlatform.isIOS) {
         final info = await DeviceInfoPlugin().iosInfo;

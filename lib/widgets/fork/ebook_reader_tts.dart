@@ -245,7 +245,6 @@ extension _ForkTts on EbookReaderViewState {
       final auth = context.read<AuthProvider>();
       final api = auth.apiService;
       final player = AudioPlayerService();
-      if (player.isPlaying) await player.pause();
       if (_autoScroll) {
         await _epubController?.autoScrollStop();
         if (mounted) {
@@ -265,6 +264,10 @@ extension _ForkTts on EbookReaderViewState {
         );
         return;
       }
+      // Pause the book only once there is text to read, so a page with
+      // nothing to read leaves it playing.
+      if (player.isPlaying) await player.pause();
+      if (!mounted) return;
       final saved = await ForkTtsSettings.forBook(
         widget.itemId,
         bookOrbit: auth.isBookOrbit && !_otherAccount,

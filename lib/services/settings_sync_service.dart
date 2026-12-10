@@ -350,7 +350,7 @@ class SettingsSyncService {
   /// the user's decision to make about their own storage rather than a default
   /// worth choosing for them.
   Future<bool> getSyncRmab() async =>
-      await ScopedPrefs.getBool('settingsSyncIncludeRmab') ?? false;
+      (await ScopedPrefs.getBool('settingsSyncIncludeRmab') ?? false) && forkShowRmab; // Fork
   Future<void> setSyncRmab(bool v) =>
       ScopedPrefs.setBool('settingsSyncIncludeRmab', v);
 

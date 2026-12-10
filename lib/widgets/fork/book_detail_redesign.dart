@@ -1360,22 +1360,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
     return LayoutBuilder(builder: (context, box) {
       // Measured on the text HtmlDescription renders: the same block-to-
       // newline steps as its parser, then the inline tags dropped.
-      final plain = descRaw
-          .replaceAll('\r\n', '\n')
-          .replaceAll('\r', '\n')
-          .replaceAll(RegExp(r'<br\s*/?>'), '\n')
-          .replaceAll(RegExp(r'</p>'), '\n\n')
-          .replaceAll(RegExp(r'<p[^>]*>'), '')
-          .replaceAll(RegExp(r'</div>'), '\n')
-          .replaceAll(RegExp(r'<div[^>]*>'), '')
-          .replaceAll(RegExp(r'</?ul[^>]*>'), '\n')
-          .replaceAll(RegExp(r'</?ol[^>]*>'), '\n')
-          .replaceAll(RegExp(r'<li[^>]*>'), '  \u2022 ')
-          .replaceAll(RegExp(r'</li>'), '\n')
-          .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-          .replaceAll(RegExp(r'<[^>]+>'), '')
-          .replaceAll('&nbsp;', ' ')
-          .replaceAll('&amp;', '&');
+      final plain = _forkPlainDescription(descRaw);
       final painter = TextPainter(
         text: TextSpan(text: plain, style: style),
         maxLines: 4,
@@ -1906,3 +1891,42 @@ class _RenderForkHeroText extends RenderBox
 final _forkCoverShadow = [
   BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 4)),
 ];
+
+final _forkBreak = RegExp(r'<br\s*/?>');
+final _forkParaEnd = RegExp(r'</p>');
+final _forkParaStart = RegExp(r'<p[^>]*>');
+final _forkDivEnd = RegExp(r'</div>');
+final _forkDivStart = RegExp(r'<div[^>]*>');
+final _forkUl = RegExp(r'</?ul[^>]*>');
+final _forkOl = RegExp(r'</?ol[^>]*>');
+final _forkLiStart = RegExp(r'<li[^>]*>');
+final _forkLiEnd = RegExp(r'</li>');
+final _forkBlankRun = RegExp(r'\n{3,}');
+final _forkAnyTag = RegExp(r'<[^>]+>');
+(String, String)? _forkPlainMemo;
+
+/// The text HtmlDescription renders, for measuring: the same block-to-
+/// newline steps as its parser, then the inline tags dropped. Memoised,
+/// since the sheet rebuilds with the same description.
+String _forkPlainDescription(String raw) {
+  final memo = _forkPlainMemo;
+  if (memo != null && memo.$1 == raw) return memo.$2;
+  final plain = raw
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll(_forkBreak, '\n')
+      .replaceAll(_forkParaEnd, '\n\n')
+      .replaceAll(_forkParaStart, '')
+      .replaceAll(_forkDivEnd, '\n')
+      .replaceAll(_forkDivStart, '')
+      .replaceAll(_forkUl, '\n')
+      .replaceAll(_forkOl, '\n')
+      .replaceAll(_forkLiStart, '  • ')
+      .replaceAll(_forkLiEnd, '\n')
+      .replaceAll(_forkBlankRun, '\n\n')
+      .replaceAll(_forkAnyTag, '')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&');
+  _forkPlainMemo = (raw, plain);
+  return plain;
+}

@@ -2094,10 +2094,11 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
   Future<void> loadPersonalizedView({bool force = false}) async {
     final existing = _personalizedInFlight;
     if (existing != null) {
+      final forHome = _personalizedInFlightFor; // Fork
       await existing;
       // A fetch that was for another Home (a library, or the Dashboard) says
       // nothing about this one.
-      if (_personalizedInFlightFor == _homeLibId) return;
+      if (forHome == _homeLibId) return; // Fork
       return loadPersonalizedView(force: true);
     }
 
@@ -2153,7 +2154,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
           [];
       // An account switch happened meanwhile.
       if (generation != (this as LibraryProvider)._accountLoadGeneration) return;
-      if (_homeLibId != homeId) return;
+      if (_homeLibId != homeId) { _isLoading = false; notifyListeners(); return; } // Fork
       _personalizedSections = _withoutJustHidden(fetched);
       for (final section in _personalizedSections) {
         for (final e in (section['entities'] as List<dynamic>? ?? [])) {
@@ -2552,6 +2553,7 @@ mixin _CoreMixin on ChangeNotifier, _StateMixin {
     final libId = _selectedLibraryId!;
     final at = _collectionsLoadedAt;
     if (!force &&
+        _auth?.isBookOrbit == true && // Fork: ABS refetches as upstream
         at != null &&
         _collectionsLoadedFor == libId &&
         _collections.isNotEmpty &&

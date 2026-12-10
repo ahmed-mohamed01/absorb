@@ -158,18 +158,9 @@ class ForkScrollerConfig {
         return order == 0 ? a.$1.compareTo(b.$1) : order;
       });
     final seen = <String>{};
-    const supported = {
-      'recently-added',
-      'continue-reading',
-      'continue-listening',
-      'want-to-read',
-      'up-next-in-series',
-      'random',
-      'smart-scope',
-    };
     return [
       for (final entry in sorted)
-        if (supported.contains(entry.$2.type) &&
+        if (forkShelfTypeLabels.containsKey(entry.$2.type) &&
             entry.$2.id.isNotEmpty &&
             entry.$2.id.length <= 64 &&
             (entry.$2.smartScopeId == null || entry.$2.smartScopeId! >= 1) &&
@@ -185,7 +176,7 @@ class ForkScrollerConfig {
                 'smartScopeId': entry.$2.smartScopeId,
             },
           ),
-    ].take(8).toList();
+    ].take(forkMaxDashboardShelves).toList();
   }
 
   /// Maps a server scroller to the section used by Home.
@@ -321,6 +312,7 @@ void _forkDashboardClearCaches() {
   _forkLastSettings.clear();
   // The Dashboard's id is the same for every account.
   forkConfirmedHomes.clearAll();
+  forkPartialHomes.clearAll();
 }
 
 /// Loads the server's shared Dashboard settings and configured shelves.

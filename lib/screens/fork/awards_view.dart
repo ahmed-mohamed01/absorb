@@ -26,6 +26,7 @@ import '../achievements_screen.dart'
         achievementRarityLabel;
 import '../app_shell.dart';
 import 'history_screen.dart' show ForkStatsPane, forkStatsPane, forkStatsBackButton;
+import '../../widgets/expressive.dart';
 
 /// Opens the Stats tab on Awards, from anywhere in the app.
 Future<void> forkOpenAwards(BuildContext context) async {
@@ -272,7 +273,7 @@ class _ForkAwardsViewState extends State<ForkAwardsView> {
                     message: l.achievementsLoadFailed,
                     onRetry: () => unawaited(_reload(fresh: true)),
                   )
-                : CircularProgressIndicator(strokeWidth: 2, color: cs.onSurface.withValues(alpha: 0.24)),
+                : AdaptiveSpinner(strokeWidth: 2, color: cs.onSurface.withValues(alpha: 0.24)),
           ),
         ),
       );

@@ -63,6 +63,27 @@ void main() {
     ]);
   });
 
+  test('off Android, the fork\'s own haptics pass the engine gate', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    // Stands in for the app binding's messenger, which asks the gate on
+    // every HapticFeedback message while play() is still running.
+    final passed = <bool>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') {
+        passed.add(ForkHaptics.passFlutterHaptic(call.arguments as String?));
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    ForkHaptics.toggle(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(passed, [true]);
+  });
+
   test('off Android, Flutter\'s haptics go on as they are', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     expect(

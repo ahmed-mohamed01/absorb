@@ -156,6 +156,24 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('the moving frame clips its content to rounded corners', (
+    tester,
+  ) async {
+    final nav = await _app(tester);
+    nav.push(_Player());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    final clip = find.byWidgetPredicate(
+      (w) => w is ClipRRect && w.clipper != null,
+    );
+    expect(clip, findsOneWidget);
+    final size = tester.getSize(clip);
+    // A clipper replaces borderRadius, so the corners must come from it.
+    final rrect = tester.widget<ClipRRect>(clip).clipper!.getClip(size);
+    expect(rrect.tlRadiusX, greaterThan(0));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'closing keeps the frame filled until it has nearly landed on the card',
     (tester) async {

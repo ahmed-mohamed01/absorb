@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import 'package:absorb/services/fork/rmab_hidden.dart';
+import 'package:absorb/services/settings_sync_service.dart';
 import 'package:absorb/widgets/nav_hold_options.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Files that reach ReadMeABook today, each one gated by `forkShowRmab`.
 /// A new upstream file on this list is a new entry point: gate it, document
@@ -28,6 +30,15 @@ final _rmabEntry = RegExp(
 void main() {
   test('ReadMeABook stays hidden', () {
     expect(forkShowRmab, isFalse);
+  });
+
+  test('a ReadMeABook sync switched on before the hide no longer syncs',
+      () async {
+    // Its token would travel with the settings, and the switch that turns
+    // it off is hidden.
+    SharedPreferences.setMockInitialValues({});
+    await SettingsSyncService().setSyncRmab(true);
+    expect(await SettingsSyncService().getSyncRmab(), isFalse);
   });
 
   test('no ReadMeABook nav hold action is offered, even when set up', () {

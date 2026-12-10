@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+// ignore: unnecessary_import // Fork: upstream's import, unused since the StillBlur swap
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';

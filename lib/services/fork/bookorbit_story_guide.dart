@@ -64,10 +64,13 @@ Map<String, dynamic>? _storyGuideJson(Uint8List bytes) {
 
 String _storyGuideMissingReason(Uint8List bytes) {
   try {
-    final reason = _storyGuideJson(bytes)?['reason'];
+    final json = _storyGuideJson(bytes);
+    final reason = json?['reason'];
     if (reason is String) return reason;
+    // BookOrbit's own error body (a deleted book file): a real miss.
+    if (json?['statusCode'] == 404) return 'not-found';
   } on FormatException {
-    // A 404 can also come from a server that predates the route.
+    // Not JSON: a proxy's page, not BookOrbit's answer.
   }
   return 'unknown';
 }

@@ -16,9 +16,12 @@ import '../../services/fork/fork_settings.dart';
 import '../../services/fork/haptics.dart';
 import '../../services/fork/unattended_policy.dart';
 import '../../utils/app_platform.dart';
+import '../settings_search.dart';
 import '../settings_tiles.dart';
 import 'tts_settings_screen.dart';
 import 'watchlist_settings.dart';
+
+export 'lectern_search.dart' show forkOpenLectern;
 
 /// The Lectern row on the Settings home, with the gap the rows around it use.
 class ForkLecternSectionTile extends StatelessWidget {
@@ -40,7 +43,7 @@ class ForkLecternSectionTile extends StatelessWidget {
         child: SettingsSectionTile(
           icon: Icons.import_contacts_rounded,
           title: forkLecternTitle,
-          summary: 'Covers, offline, away checks, haptics',
+          summary: 'Covers, offline, away checks, haptics, read aloud',
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(builder: (_) => const ForkSettingsScreen()),
           ),
@@ -53,7 +56,11 @@ class ForkLecternSectionTile extends StatelessWidget {
 const forkLecternTitle = 'Lectern';
 
 class ForkSettingsScreen extends StatefulWidget {
-  const ForkSettingsScreen({super.key});
+  const ForkSettingsScreen({super.key, this.highlight});
+
+  /// A row's title to scroll to and pulse once the page is in (a Settings
+  /// search result).
+  final String? highlight;
 
   @override
   State<ForkSettingsScreen> createState() => _ForkSettingsScreenState();
@@ -70,6 +77,15 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
     ForkHaptics.levelsSupported().then((v) {
       if (mounted) setState(() => _levelsSupported = v);
     });
+    final title = widget.highlight;
+    // The same wait as upstream's sections: the page's slide-in has ended.
+    if (title != null) {
+      Future.delayed(const Duration(milliseconds: 450), () {
+        if (mounted) {
+          highlightSettingInSection(sectionContext: context, title: title);
+        }
+      });
+    }
   }
 
   static String _clock(BuildContext context, int minutes) =>

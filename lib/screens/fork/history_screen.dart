@@ -15,9 +15,11 @@ import '../../widgets/book_detail_sheet.dart';
 import '../../widgets/fork/load_failed.dart';
 import '../../widgets/fork/segmented.dart';
 import '../../widgets/fork/small_cover.dart';
+import '../../widgets/overlay_toast.dart';
 import '../../widgets/fork/stats_media_pill.dart';
 import '../reading_log_screen.dart';
 import '../stats_screen.dart';
+import '../../widgets/expressive.dart';
 
 // Fork-owned: the Stats tab's Activity view on BookOrbit, after its web and
 // iOS apps. A week (or month) of days; the selected day's sessions on a
@@ -373,7 +375,7 @@ class _ForkActivityViewState extends State<ForkActivityView> with WidgetsBinding
         _failed = !_has(_mode);
       });
       if (!_failed) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text("Couldn't load that.")));
+        showOverlayToast(context, "Couldn't load that.");
       }
     }
   }
@@ -2074,7 +2076,8 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
 
   Future<void> _save() async {
     final api = widget.api!;
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    // The root navigator outlives this sheet, so a late failure still shows.
+    final navigator = Navigator.maybeOf(context, rootNavigator: true);
     _saving = true;
     while (!_wantSent) {
       _wantSent = true;
@@ -2086,7 +2089,7 @@ class _ForkReadSheetState extends State<ForkReadSheet> {
         widget.onRated?.call(widget.read.withRating(rating));
       } catch (e) {
         debugPrint('[BookOrbit] Activity: rating failed: $e');
-        if (_wantSent) messenger?.showSnackBar(const SnackBar(content: Text("Couldn't save the rating.")));
+        if (_wantSent) showNavigatorOverlayToast(navigator, "Couldn't save the rating.");
       }
     }
     _saving = false;
@@ -2943,7 +2946,7 @@ class _Spinner extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: 20,
     height: 20,
-    child: CircularProgressIndicator(
+    child: AdaptiveSpinner(
       strokeWidth: 2,
       color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.24),
     ),

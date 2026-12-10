@@ -334,6 +334,9 @@ class StoryGuideStore {
           return kept;
         }
       case GuideMissing():
+        // Only a body BookOrbit did not write (a proxy, say) is 'unknown';
+        // that says nothing about the guide, so the cached one stays.
+        if (result.reason == 'unknown') return kept;
         if (file != null && kept != null) {
           try {
             await file.delete();

@@ -305,7 +305,6 @@ class ForkOfflineLibraryCache {
     }
     final blocked = forkOfflineCacheBlocked(
       settingOn: ForkSettings.cacheLibraryOffline,
-      bookOrbitPhone: true,
       offline: !host.isCurrent(),
       wifi: _wifi,
       foreground: _foreground,

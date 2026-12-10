@@ -4,12 +4,14 @@
 // and its audio, with Audiobookshelf hanging off the audio. Upstream's
 // read-aloud sync joins the read-aloud to the audio and to the plain EPUB;
 // the fork's edition sync timing index joins the plain EPUB to the audio in
-// a book with no read-aloud. Pure Dart with no imports, so every state can
+// a book with no read-aloud. Pure Dart, so every state can
 // be pinned by a unit test. See FORK_NOTES.md.
 
 // The stale download check this model reports, re-exported for BookOrbit's
 // timing index API (a part of api_service.dart, which imports this file).
 export 'timing_index_download.dart';
+
+import '../../utils/duration_format.dart' show formatHm;
 
 // ─── Server enums ───────────────────────────────────────────
 // Shared with the wire models in bookorbit_position_sync.dart, which parse
@@ -161,6 +163,7 @@ abstract final class PositionSyncCopy {
   static const toastIndexFailed = "The timing index couldn't be queued. Try again."; // local
   static const toastReadAloudSyncFailed = 'Could not update read-aloud progress sync.';
   static const toastReviewInBrowser = 'Review opens in BookOrbit.'; // local
+  static const toastReviewFailed = "Couldn't open BookOrbit."; // local
   static const searchFailed = "Couldn't search for a match. Try again."; // local
   static const loadFailed = "Couldn't load this book's files."; // local
 
@@ -382,13 +385,8 @@ int? displayPercentage(double? value, bool finished) {
 }
 
 /// Upstream's short duration, as its read-aloud sync copy shows it.
-String syncDuration(double? seconds) {
-  if (seconds == null) return '-';
-  final total = seconds.floor();
-  final hours = total ~/ 3600;
-  final minutes = (total % 3600) ~/ 60;
-  return hours > 0 ? '${hours}h ${minutes}m' : '${minutes}m';
-}
+String syncDuration(double? seconds) =>
+    seconds == null ? '-' : formatHm(seconds);
 
 // Names a book's language field may carry for the speech model's languages,
 // in English and in the language itself, and their three-letter codes.
@@ -988,7 +986,8 @@ bool _absIsCard(SyncChainSnapshot s) => s.abs?.link?.syncing == true && s.audiob
 
 // Cards and ghosts.
 
-String _formatBytes(int bytes) {
+/// A file size the way the sync sheet and Editions card show it.
+String formatSyncBytes(int bytes) {
   if (bytes >= 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
   if (bytes >= 1 << 20) return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
   return '${(bytes / 1024).ceil()} KB';
@@ -999,7 +998,7 @@ ChainCardRow _fileCard(SyncChainSnapshot s, SyncEdition edition, SyncChainEditio
       frame: edition == SyncEdition.audiobook ? ChainFrame.group : ChainFrame.spine,
       cover: BookCover(s.bookId, s.coverVersion),
       title: file.title,
-      subtitle: PositionSyncCopy.fileSummary(file.formatName, file.fileCount, _formatBytes(file.sizeBytes)),
+      subtitle: PositionSyncCopy.fileSummary(file.formatName, file.fileCount, formatSyncBytes(file.sizeBytes)),
       progress: file.progress,
     );
 

@@ -242,6 +242,14 @@ void main() {
     expect(sentEtags, [null, '"first"', null]);
   });
 
+  test('a 404 without a server reason keeps the cached guide', () async {
+    replies.addAll([first, const GuideMissing('unknown')]);
+
+    expect(await watch(), ['b1']);
+    expect(await watch(), ['b1']);
+    expect((await store.cached('server-a', '42'))?.builtAt, 'b1');
+  });
+
   test('unreachable with a cached guide emits it once', () async {
     replies.addAll([first, const GuideUnreachable()]);
 
@@ -359,6 +367,32 @@ void main() {
       expect(missing.reason, 'none');
       final forbidden = await service.storyGuide('42') as GuideMissing;
       expect(forbidden.reason, 'forbidden');
+    },
+  );
+
+  test(
+    "the server's own 404 (a deleted file) is a miss, a proxy's is unknown",
+    () async {
+      final responses = [
+        http.Response(
+          '{"statusCode":404,"message":"Book file 42 not found",'
+          '"path":"/api/v1/x","timestamp":"t","requestId":"r"}',
+          404,
+        ),
+        http.Response('<html>Not Found</html>', 404),
+      ];
+      final client = MockClient((_) async => responses.removeAt(0));
+      addTearDown(client.close);
+      final service = BookOrbitApiService(
+        baseUrl: 'https://bookorbit.test',
+        token: '',
+        httpClient: client,
+      );
+
+      final deleted = await service.storyGuide('42') as GuideMissing;
+      expect(deleted.reason, isNot('unknown'));
+      final proxy = await service.storyGuide('42') as GuideMissing;
+      expect(proxy.reason, 'unknown');
     },
   );
 

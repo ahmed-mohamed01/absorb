@@ -13,6 +13,7 @@ import '../../providers/library_provider.dart';
 import '../../services/api_service.dart';
 import '../overlay_toast.dart';
 import 'watchlist_formats_form.dart';
+import '../expressive.dart';
 
 /// Opens the sheet. Resolves once it closes.
 Future<void> showWatchlistAddAuthorSheet(BuildContext context, BookOrbitApiService api) {
@@ -175,7 +176,7 @@ class _WatchlistAddAuthorSheetState extends State<_WatchlistAddAuthorSheet> {
     final results = _results;
     Widget body;
     if (_searching && results == null) {
-      body = const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()));
+      body = const Padding(padding: EdgeInsets.all(32), child: Center(child: AdaptiveSpinner()));
     } else if (_error != null) {
       body = _message(cs, tt, _error!);
     } else if (results == null) {
@@ -206,7 +207,7 @@ class _WatchlistAddAuthorSheetState extends State<_WatchlistAddAuthorSheet> {
             if (_searching)
               const Padding(
                 padding: EdgeInsets.only(right: 12),
-                child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                child: SizedBox(width: 18, height: 18, child: AdaptiveSpinner(strokeWidth: 2)),
               ),
           ],
           onChanged: _onQueryChanged,
@@ -290,7 +291,7 @@ class _WatchlistAddAuthorSheetState extends State<_WatchlistAddAuthorSheet> {
         ]),
         const SizedBox(height: 12),
         if (_formLoading)
-          const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+          const Padding(padding: EdgeInsets.all(32), child: Center(child: AdaptiveSpinner()))
         else
           WatchlistFormatsForm(
             values: _formats,
@@ -305,7 +306,7 @@ class _WatchlistAddAuthorSheetState extends State<_WatchlistAddAuthorSheet> {
           child: FilledButton.icon(
             onPressed: blocked || _saving ? null : _follow,
             icon: _saving
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(width: 16, height: 16, child: AdaptiveSpinner(strokeWidth: 2))
                 : const Icon(Icons.visibility_rounded, size: 18),
             label: const Text('Start following'),
           ),

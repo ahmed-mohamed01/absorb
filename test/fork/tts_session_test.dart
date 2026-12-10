@@ -110,9 +110,9 @@ void main() {
     const text = 'One two three';
     final words = forkWordSpans(text);
     expect(words, [(0, 3), (4, 7), (8, 13)]);
-    expect(forkWordAt(words, text.length, 0), 0);
-    expect(forkWordAt(words, text.length, 0.35), 1);
-    expect(forkWordAt(words, text.length, 1), 2);
+    expect(forkTtsWordAt(words, text.length, 0), 0);
+    expect(forkTtsWordAt(words, text.length, 0.35), 1);
+    expect(forkTtsWordAt(words, text.length, 1), 2);
   });
 
   test(
@@ -125,7 +125,7 @@ void main() {
       final tick = kForkTtsWordTick.inMicroseconds / 1000;
       final lit = <int>{};
       for (var t = 0.0; t <= ms; t += tick) {
-        lit.add(forkWordAt(words, text.length, t / ms));
+        lit.add(forkTtsWordAt(words, text.length, t / ms));
       }
       expect(lit.length, words.length);
     },

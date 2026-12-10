@@ -12,6 +12,7 @@ import '../../services/fork/watchlist_info.dart';
 import '../overlay_toast.dart';
 import 'watchlist_add_author_sheet.dart';
 import 'watchlist_cover_badges.dart';
+import '../expressive.dart';
 
 Map? _watchOf(Map<String, dynamic> author) {
   final w = author['watchlist'];
@@ -63,7 +64,7 @@ class WatchlistAuthorOverlay extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black.withValues(alpha: 0.5)),
                 child: const Center(
-                  child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+                  child: SizedBox(width: 22, height: 22, child: AdaptiveSpinner(strokeWidth: 2, color: Colors.white)),
                 ),
               ),
             ),

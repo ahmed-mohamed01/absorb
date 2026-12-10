@@ -405,13 +405,11 @@ bool forkOnWifi(Iterable<String> kinds) =>
 /// Why the bulk download may not run now, or null when it may.
 String? forkOfflineCacheBlocked({
   required bool settingOn,
-  required bool bookOrbitPhone,
   required bool offline,
   required bool wifi,
   required bool foreground,
 }) {
   if (!settingOn) return 'off';
-  if (!bookOrbitPhone) return 'not BookOrbit';
   if (offline) return 'offline';
   if (!wifi) return 'no Wi-Fi';
   if (!foreground) return 'in the background';

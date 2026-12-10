@@ -2,7 +2,8 @@ part of '../api_service.dart';
 
 // Fork-owned: the request-level speedups for BookOrbit. The hooks in
 // api_service.dart and bookorbit_api_service.dart are one line each:
-// `_httpClient = httpClient ?? _forkSharedHttpClient`, `_boGet` -> `_forkGet`,
+// `_httpClient = _forkWatch(httpClient) ?? _forkSharedHttpClient`,
+// `_boGet` -> `_forkGet`,
 // `_shelfCards` -> `_forkShelfCards`, `_forkWarmItem` at the top of `_item`,
 // and `_forkNarrationProgress` at the top of `_narrationProgress`.
 // See FORK_NOTES.md and the perf report.
@@ -123,8 +124,6 @@ void _forkRememberItem(Map<String, dynamic> item) {
   if (id.isNotEmpty) _forkItems[id] = item;
 }
 
-/// Run from `clearCaches` (sign-out, account switch) through
-/// `_watchlistClearCaches`.
 /// The one slot a book with a single cover has it in, read off its
 /// `coverVersion` (`face:faceStamp:otherStamp`, a missing slot stamped `-`),
 /// else null (two covers, or a legacy version). BookOrbit answers a request
@@ -151,6 +150,8 @@ String? _forkOnlyCoverSlot(String? version) {
 /// Bumped by every cache clear, so work started before one can tell.
 int _forkCacheGeneration = 0;
 
+/// Run from `clearCaches` (sign-out, account switch) through
+/// `_watchlistClearCaches`.
 void _forkPerfClearCaches() {
   _forkCacheGeneration++;
   _forkInFlight.clear();

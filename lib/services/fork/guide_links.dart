@@ -5,6 +5,7 @@
 // Pure Dart. See FORK_NOTES.md.
 library;
 
+import 'display_text.dart' show capitaliseFirst;
 import 'story_guide_cut.dart';
 import 'story_guide_model.dart' show GuideTab, tabOf;
 
@@ -15,9 +16,6 @@ final _upper = RegExp(r'^\p{Lu}', unicode: true);
 final _edges = RegExp(r"^[^\p{L}\p{N}'-]+|[^\p{L}\p{N}'-]+$", unicode: true);
 
 String _plain(String text) => text.replaceAll('’', "'").trim();
-
-String _capitalised(String text) =>
-    text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
 /// Whether [name] may be linked on the page for an entry of [kind]. People
 /// and places need a capital, so "the guard" never links; a lowercase term
@@ -46,7 +44,7 @@ List<GuideLinkName> guideLinkNames(GuideView view) => _linkNames[view] ??= () {
       final text = _plain(name.text);
       if (!_linkable(text, entry.kind)) continue;
       add(text, entry.key);
-      final capital = _capitalised(text);
+      final capital = capitaliseFirst(text);
       if (capital != text) add(capital, entry.key);
     }
   }
@@ -84,7 +82,7 @@ String? guideEntryForWord(GuideView view, String selection) {
     for (final token in name.text.split(' ')) {
       final t = token.replaceAll(_edges, '');
       if (t == word ||
-          (term && _lower.hasMatch(t) && _capitalised(t) == word)) {
+          (term && _lower.hasMatch(t) && capitaliseFirst(t) == word)) {
         keys.add(name.key);
         break;
       }

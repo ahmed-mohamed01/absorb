@@ -309,7 +309,7 @@ class ProgressSyncService {
         final localTimestamp = (data['timestamp'] as num?)?.toInt() ?? 0;
         // A finish queued for a book with no audio (an EPUB) sits at 0 and
         // still has to reach the server.
-        if (localTime <= 0 && data['isFinished'] != true) {
+        if (localTime <= 0 && data['isFinished'] != true) { // Fork
           final updated = await ScopedPrefs.getStringList('pending_syncs');
           updated.remove(itemId);
           await ScopedPrefs.setStringList('pending_syncs', updated);

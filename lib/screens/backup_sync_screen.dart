@@ -579,7 +579,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
                       },
                     ),
                   ),
-                  if (kForkShowRmabSync) // Fork
+                  if (forkShowRmab) // Fork
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(l.syncSettingsIncludeRmab),

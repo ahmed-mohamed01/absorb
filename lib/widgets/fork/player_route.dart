@@ -242,6 +242,9 @@ abstract class ForkPlayerRoute extends PageRoute<void> {
 
   @override
   void dispose() {
+    // A spring still running ends here; its callback must not touch the
+    // controller this disposes.
+    _spring++;
     // Removed before its exit finished: the gesture still has to end.
     final nav = _heldBy;
     _heldBy = null;
@@ -447,8 +450,8 @@ Widget _morphLayer(
             : const SizedBox(),
       ),
       ClipRRect(
-        clipper: _FrameClip(frame),
-        borderRadius: edge,
+        // A clipper replaces borderRadius, so the corners travel with it.
+        clipper: _FrameClip(frame, radius),
         clipBehavior: moving ? Clip.antiAlias : Clip.none,
         child: ColoredBox(
           color: fill,
@@ -572,11 +575,14 @@ class _ForkPlayerScope extends InheritedWidget {
 
 class _FrameClip extends CustomClipper<RRect> {
   final Rect frame;
-  _FrameClip(this.frame);
+  final double radius;
+  _FrameClip(this.frame, this.radius);
   @override
-  RRect getClip(Size size) => RRect.fromRectAndRadius(frame, Radius.zero);
+  RRect getClip(Size size) =>
+      RRect.fromRectAndRadius(frame, Radius.circular(radius));
   @override
-  bool shouldReclip(_FrameClip old) => old.frame != frame;
+  bool shouldReclip(_FrameClip old) =>
+      old.frame != frame || old.radius != radius;
 }
 
 ForkPlayerRoute? _playerRoute(BuildContext context) {

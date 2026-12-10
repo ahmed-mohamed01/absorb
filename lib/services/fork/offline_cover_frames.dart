@@ -6,16 +6,15 @@
 
 import 'dart:convert';
 
+import 'cover_frame.dart' show forkBookFrame;
+
 /// The frame saved with a download: `media.coverAspectRatio` on the
 /// `libraryItem` in its session data. Null when it has none.
 double? forkSavedFrame(String? sessionData) {
   if (sessionData == null || sessionData.isEmpty) return null;
   try {
     final session = jsonDecode(sessionData);
-    final item = session is Map ? session['libraryItem'] : null;
-    final media = item is Map ? item['media'] : null;
-    final frame = media is Map ? media['coverAspectRatio'] : null;
-    return frame is num ? frame.toDouble() : null;
+    return forkBookFrame(session is Map ? session['libraryItem'] : null);
   } catch (_) {
     return null;
   }

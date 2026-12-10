@@ -1,4 +1,6 @@
 import 'dart:async';
+// ignore: unnecessary_import // Fork: upstream's import, unused since the StillBlur swap
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';

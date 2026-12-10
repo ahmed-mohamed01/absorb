@@ -75,12 +75,6 @@ Color syncEditionColor(BuildContext context, SyncEdition e) => _tone(context, sw
 
 String _editionKind(SyncEdition e) => e == SyncEdition.abs ? PositionSyncCopy.kindAbs : editionShortName(e);
 
-String formatSyncBytes(int bytes) {
-  if (bytes >= 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
-  if (bytes >= 1 << 20) return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
-  return '${(bytes / 1024).ceil()} KB';
-}
-
 /// Where a connector row's switch sits: the row's 6 px top padding plus half
 /// its 44 px switch box; the rail leaves the 32 px track and a few px clear.
 const double _switchCenter = 6 + 44 / 2;
@@ -925,8 +919,16 @@ class _PositionSyncSheetState extends State<_PositionSyncSheet> {
   /// Review lists the chapters the narration matched and adds the result to
   /// the book; that lives in BookOrbit's web app.
   Future<void> _review() async {
-    _toast(const PositionSyncNotice(PositionSyncNoticeKind.info, PositionSyncCopy.toastReviewInBrowser));
-    await launchUrl(Uri.parse(_c.reviewUrl), mode: LaunchMode.externalApplication);
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse(_c.reviewUrl), mode: LaunchMode.externalApplication);
+    } catch (e) {
+      debugPrint('[PositionSync] review link failed: $e');
+    }
+    if (!mounted) return;
+    _toast(opened
+        ? const PositionSyncNotice(PositionSyncNoticeKind.info, PositionSyncCopy.toastReviewInBrowser)
+        : const PositionSyncNotice(PositionSyncNoticeKind.error, PositionSyncCopy.toastReviewFailed));
   }
 
   // ─── Read-aloud options ───────────────────────────────────

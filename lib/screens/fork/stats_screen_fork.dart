@@ -2004,21 +2004,16 @@ class ForkStatsScreenState extends State<StatsScreen>
     );
   }
 
-  static final _forkIdPattern = RegExp(
-    r'^([a-z]{2,4}_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-    caseSensitive: false,
-  );
-
   String _forkSessionTitle(Map<String, dynamic> s) {
     final raw = s['displayTitle'] as String?;
-    if (raw != null && !_forkIdPattern.hasMatch(raw)) return raw;
+    if (raw != null && !_looksLikeId(raw)) return raw;
     return (s['mediaMetadata'] as Map<String, dynamic>?)?['title'] as String? ??
         AppLocalizations.of(context)!.unknown;
   }
 
   String _forkSessionAuthor(Map<String, dynamic> s) {
     final raw = s['displayAuthor'] as String?;
-    if (raw != null && !_forkIdPattern.hasMatch(raw)) return raw;
+    if (raw != null && !_looksLikeId(raw)) return raw;
     return (s['mediaMetadata'] as Map<String, dynamic>?)?['authorName'] as String? ?? '';
   }
 

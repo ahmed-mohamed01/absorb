@@ -673,7 +673,8 @@ class _ForkRequestListState extends _RequestListState {
           Future<void> run(Future<Object?> Function() f, {bool advance = false}) async {
             final cur = _items.indexWhere((x) => x.id == id);
             final nextId = cur >= 0 && cur + 1 < _items.length ? _items[cur + 1].id : null;
-            final ok = await f() == true;
+            final res = await f();
+            final ok = res == true || res is BookRequest;
             if (!mounted || !alive) return;
             setSheet(() {
               if (!ok) return;

@@ -369,7 +369,7 @@ class ForkServerTts implements ForkTtsEngine {
     var last = -1;
     _posSub = _ticks.listen((p) {
       if (total <= 0 || words.isEmpty) return;
-      final i = forkWordAt(words, text.length, p.inMilliseconds / total);
+      final i = forkTtsWordAt(words, text.length, p.inMilliseconds / total);
       if (i != last) {
         last = i;
         onWord(words[i].$1, words[i].$2);
@@ -513,7 +513,7 @@ List<(int, int)> forkWordSpans(String text) => [
 
 /// The word being heard [frac] of the way through a sentence [length]
 /// letters long, its words placed by their share of the letters.
-int forkWordAt(List<(int, int)> words, int length, double frac) {
+int forkTtsWordAt(List<(int, int)> words, int length, double frac) {
   if (words.isEmpty) return 0;
   final at = (frac.clamp(0.0, 1.0) * length).floor();
   for (var i = 0; i < words.length; i++) {

@@ -2651,6 +2651,7 @@ class SettingsScreenState extends State<SettingsScreen> {
   /// Opens a section as its own page. [highlight] is a setting's title to
   /// pulse once the page is in, for a search result.
   void _openSection(String id, {String? highlight}) {
+    if (id == forkLecternTitle) return forkOpenLectern(context, highlight: highlight); // Fork
     final page = _sectionPage(id);
     if (page == null) return;
     final (title, groups) = page;

@@ -77,15 +77,14 @@ class ForkSlowMotion extends StatefulWidget {
 
 class _ForkSlowMotionState extends State<ForkSlowMotion> {
   late final ForkSlowPhase _phase = ForkSlowPhase(period: widget.period);
-  late final AppLifecycleListener _lifecycle =
-      AppLifecycleListener(onStateChange: (_) => _sync());
+  late final AppLifecycleListener _lifecycle;
   bool _shown = true;
   bool _reduce = false;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle;
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _sync());
   }
 
   @override

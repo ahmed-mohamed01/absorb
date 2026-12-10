@@ -14,6 +14,8 @@ import 'settings_sync_copies.dart';
 
 export '../../widgets/fork/settings_copies_sheet.dart'
     show ForkSettingsCopiesTile;
+// ReadMeABook is hidden, so its sync switch and its token stay off.
+export 'rmab_hidden.dart' show forkShowRmab;
 
 // Fork-owned: settings sync through the signed-in BookOrbit account instead
 // of a WebDAV folder. SettingsSyncService keeps all of its own logic (what
@@ -277,6 +279,8 @@ class ForkBoSettingsSync {
         () => sync.pull(force: true),
         zoneValues: {_restoreRequestKey: (account: account, id: id)},
       );
+      // A copy identical to the settings here: pull's own no-change answer,
+      // which force does not skip.
       if (pulled.ok && pulled.message == 'up to date') {
         return const ForkSettingsRestoreResult(
           ForkSettingsRestoreOutcome.unchanged,
@@ -409,5 +413,3 @@ class ForkBoSettingsSync {
   }
 }
 
-/// The fork does not use ReadMeABook, so its sync switch stays hidden.
-const kForkShowRmabSync = false;

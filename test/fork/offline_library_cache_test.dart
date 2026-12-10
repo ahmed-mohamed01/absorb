@@ -466,13 +466,11 @@ void main() {
 
     String? blocked({
       bool on = true,
-      bool bo = true,
       bool offline = false,
       bool wifi = true,
       bool fg = true,
     }) => forkOfflineCacheBlocked(
       settingOn: on,
-      bookOrbitPhone: bo,
       offline: offline,
       wifi: wifi,
       foreground: fg,
@@ -481,7 +479,6 @@ void main() {
     test('runs only when every condition holds', () {
       expect(blocked(), isNull);
       expect(blocked(on: false), 'off');
-      expect(blocked(bo: false), 'not BookOrbit');
       expect(blocked(offline: true), 'offline');
       expect(blocked(wifi: false), 'no Wi-Fi');
       expect(blocked(fg: false), 'in the background');

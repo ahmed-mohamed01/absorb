@@ -190,7 +190,20 @@ class ForkHaptics {
       );
       return;
     }
-    // Elsewhere, the nearest of Flutter's own.
+    // Elsewhere, the nearest of Flutter's own. Its message reaches
+    // [passFlutterHaptic] before this returns; [_playing] lets it through
+    // the 50 ms gate this call already took.
+    _playing = true;
+    try {
+      _playFlutter(kind);
+    } finally {
+      _playing = false;
+    }
+  }
+
+  static bool _playing = false;
+
+  static void _playFlutter(ForkHapticKind kind) {
     unawaited(switch (kind) {
       ForkHapticKind.tick ||
       ForkHapticKind.segmentTick ||
@@ -227,7 +240,7 @@ class ForkHaptics {
   /// here as the same action at the chosen level.
   static bool passFlutterHaptic(String? type) {
     if (!enabled) return false;
-    if (!_android) return _take();
+    if (!_android) return _playing || _take();
     play(kindOfFlutterType(type));
     return false;
   }
