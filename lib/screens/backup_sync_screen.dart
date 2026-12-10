@@ -548,6 +548,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
 
                 if (_enabled) ...[
                   const SizedBox(height: 12),
+                  if (ForkBoSettingsSync.active) ForkSettingsCopiesTile(enabled: !_busy, onSyncChanged: _load), // Fork
                   if (!ForkBoSettingsSync.active) // Fork: BookOrbit uses the signed-in connection
                   Card(
                     elevation: 0,

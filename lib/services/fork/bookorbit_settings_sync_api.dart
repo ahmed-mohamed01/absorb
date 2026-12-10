@@ -10,12 +10,29 @@ extension ForkBookOrbitSettingsSyncApi on BookOrbitApiService {
   /// service reads both the same way: 200 with the JSON, 404 when nothing is
   /// stored, and the server's own status and body otherwise. Network failures
   /// throw, as the WebDAV request would.
-  Future<http.Response> forkSettingsSyncGet() async {
+  Future<http.Response> forkSettingsSyncGet() =>
+      _forkSettingsSyncRead('/absorb-settings-sync', unwrapSettings: true);
+
+  Future<http.Response> forkSettingsSyncVersions() =>
+      _forkSettingsSyncRead('/absorb-settings-sync/versions');
+
+  Future<http.Response> forkSettingsSyncVersion(int id) =>
+      _forkSettingsSyncRead(
+        '/absorb-settings-sync/versions/$id',
+        unwrapSettings: true,
+      );
+
+  Future<http.Response> _forkSettingsSyncRead(
+    String path, {
+    bool unwrapSettings = false,
+  }) async {
     try {
-      final res = await _boGet('/absorb-settings-sync');
-      final settings = res is Map ? res['settings'] : null;
-      if (settings is! Map) return http.Response.bytes(const [], 404);
-      return http.Response.bytes(utf8.encode(jsonEncode(settings)), 200);
+      final res = await _boGet(path);
+      final body = unwrapSettings ? (res is Map ? res['settings'] : null) : res;
+      if (unwrapSettings && body is! Map) {
+        return http.Response.bytes(const [], 404);
+      }
+      return http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
     } on _BoHttpError catch (e) {
       return http.Response.bytes(utf8.encode(e.body), e.status);
     }
