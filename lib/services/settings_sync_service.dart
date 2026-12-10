@@ -15,6 +15,7 @@ import 'backup_service.dart';
 import 'player_settings.dart';
 import 'scoped_prefs.dart';
 import 'user_account_service.dart';
+import 'fork/settings_sync_bookorbit.dart'; // Fork
 
 enum SyncStatus {
   ok,
@@ -60,6 +61,7 @@ class SettingsSyncService {
   static http.Client? testClient;
 
   Future<http.Response> _put(Uri url, Map<String, String> headers, String body) {
+    if (ForkBoSettingsSync.active) return ForkBoSettingsSync.put(body); // Fork
     final c = testClient;
     return c != null
         ? c.put(url, headers: headers, body: body)
@@ -67,6 +69,7 @@ class SettingsSyncService {
   }
 
   Future<http.Response> _getUrl(Uri url, Map<String, String> headers) {
+    if (ForkBoSettingsSync.active) return ForkBoSettingsSync.get(); // Fork
     final c = testClient;
     return c != null ? c.get(url, headers: headers) : http.get(url, headers: headers);
   }
@@ -290,7 +293,7 @@ class SettingsSyncService {
     }
   }
 
-  Future<String?> getUrl() => ScopedPrefs.getString('settingsSyncUrl');
+  Future<String?> getUrl() => ForkBoSettingsSync.active ? ForkBoSettingsSync.url() : ScopedPrefs.getString('settingsSyncUrl'); // Fork
   Future<void> setUrl(String v) =>
       ScopedPrefs.setString('settingsSyncUrl', v.trim());
 
@@ -635,6 +638,7 @@ class SettingsSyncService {
     // Skip amounts, notification labels and the rest of the player's cached
     // settings come back through the normal settings-changed path.
     PlayerSettings.notifySettingsChanged();
+    forkSettingsImported.value++; // Fork: Settings re-reads what arrived
   }
 
   void _toastApplied(int count) {
@@ -814,12 +818,14 @@ class SettingsSyncService {
     if (settings is! Map) return <String, dynamic>{};
     final copy = Map<String, dynamic>.from(settings);
     copy.removeWhere((k, _) => _deviceLocalSettings.contains(k));
+    copy.removeWhere((k, _) => ForkBoSettingsSync.staysLocal(k)); // Fork
     return copy;
   }
 
   // Transport.
 
   Uri? _remoteUri(String base) {
+    if (ForkBoSettingsSync.active) return Uri.tryParse(base); // Fork: no file name on BookOrbit
     final trimmed = base.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed.isEmpty) return null;
     final uri = Uri.tryParse('$trimmed/${_fileName()}');
@@ -858,6 +864,7 @@ class SettingsSyncService {
       '$method $uri\n${e.runtimeType}: $e';
 
   Future<Map<String, String>?> _authHeaders() async {
+    if (ForkBoSettingsSync.active) return const {}; // Fork: BookOrbit signs its own requests
     final user = await getUsername();
     final pass = await getPassword();
     if (user == null || user.isEmpty || pass == null || pass.isEmpty) {

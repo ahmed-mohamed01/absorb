@@ -4,11 +4,13 @@
 import 'dart:async';
 
 import 'unattended_policy.dart';
+import '../../utils/app_platform.dart';
 import '../player_settings.dart';
 import '../scoped_prefs.dart';
 import 'bt_route_offset.dart';
 import 'haptics.dart';
 import 'home_prefs.dart';
+import 'library_snapshot.dart';
 import 'watchlist_view_prefs.dart';
 import 'sheet_opening.dart';
 import 'theme/theme_store.dart';
@@ -63,6 +65,11 @@ class ForkSettings {
     // Read now, without holding up the rest, so the Match Bluetooth delay
     // switch shows its saved state.
     unawaited(ForkBtRouteOffset.isAuto());
+    // Also at startup: the last account removed leaves no account load to
+    // prune its saved library (library snapshot, phones only).
+    if (!AppPlatform.lacksPhonePlugins) {
+      unawaited(ForkLibrarySnapshot.pruneRemovedAccounts());
+    }
     ownCoverShapes = await ScopedPrefs.getBool(_ownCoverShapesKey) ?? true;
     singleBookSeriesAsBooks =
         await ScopedPrefs.getBool(_singleBookSeriesKey) ?? true;

@@ -7,6 +7,7 @@ import '../providers/library_provider.dart';
 import '../utils/app_platform.dart';
 import 'overlay_toast.dart';
 import 'sign_in_again.dart';
+import 'fork/stale_cloud.dart'; // Fork
 
 /// Cloud icon in page headers showing online/offline state.
 ///
@@ -41,6 +42,7 @@ class OfflineStatusIcon extends StatelessWidget {
         ),
       );
     }
+    if (!offline && !reconnecting && lib.forkShelvesStale) return ForkStaleCloud(onTap: onTapWhenOnline); // Fork: saved shelves not confirmed yet
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: reconnecting

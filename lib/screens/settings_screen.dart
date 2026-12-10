@@ -88,6 +88,7 @@ import '../widgets/fork/sheet_opening.dart' show ForkSheetOpeningTile; // Fork
 import '../widgets/fork/fork_settings_screen.dart'; // Fork
 import '../services/fork/library_flow.dart'; // Fork
 import '../services/fork/fork_links.dart'; // Fork
+import '../services/fork/settings_sync_bookorbit.dart' show forkSettingsImported; // Fork
 
 class _SettingsSectionDestination {
   final String id;
@@ -563,6 +564,7 @@ class SettingsScreenState extends State<SettingsScreen> {
     _refreshSyncStatus();
     SocketService().addItemsChangedListener(_onServerItemsChanged);
     PlayerSettings.settingsChanged.addListener(_onExternalSettingsChange);
+    forkSettingsImported.addListener(_loadSettings); // Fork: a synced download changes everything
   }
 
   // Keep the Server Admin badge current: scans flag items missing/invalid
@@ -613,6 +615,7 @@ class SettingsScreenState extends State<SettingsScreen> {
     SocketService().removeItemsChangedListener(_onServerItemsChanged);
     _issueBadgeDebounce?.cancel();
     PlayerSettings.settingsChanged.removeListener(_onExternalSettingsChange);
+    forkSettingsImported.removeListener(_loadSettings); // Fork
     _localServerController.dispose();
     _settingsSearchController.dispose();
     _settingsScrollController.dispose();

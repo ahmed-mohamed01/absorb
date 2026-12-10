@@ -1,7 +1,7 @@
 // Fork-owned: the two voices that can read an EPUB aloud. The phone's own
 // text to speech (flutter_tts), which says where each word starts as it reads
 // it, and BookOrbit's server voices, whose audio is fetched a sentence at a
-// time, a few sentences ahead, with the word being heard placed by its share
+// time, about two minutes ahead, with the word being heard placed by its share
 // of the sentence's letters. See FORK_NOTES.md.
 
 import 'dart:async';
@@ -14,7 +14,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../utils/app_platform.dart';
 import '../api_service.dart';
+import 'tts_clips.dart';
 import 'tts_settings.dart';
+
+export 'tts_clips.dart';
 
 /// Called with the letters of the sentence being heard now: [start] to [end].
 typedef ForkTtsWordCallback = void Function(int start, int end);
@@ -216,11 +219,15 @@ class ForkServerTts implements ForkTtsEngine {
   ForkServerTts(this._api);
 
   final BookOrbitApiService _api;
-  final AudioPlayer _player = AudioPlayer();
+  // Made when first needed: the engine that asks whether BookOrbit is back
+  // never plays until it takes over.
+  AudioPlayer? _p;
+  AudioPlayer get _player => _p ??= AudioPlayer();
   ForkTtsVoice? _voice;
   double _speed = 1.0;
-  final Map<String, Future<File?>> _clips = {};
-  final List<String> _order = [];
+  late final _clips = ForkTtsClips<File>(
+    drop: (f) => unawaited(f.delete().then((_) {}, onError: (_) {})),
+  );
   Completer<bool>? _done;
   StreamSubscription<Duration>? _posSub;
   // One for the engine: the player keeps each such stream's timer until it is
@@ -235,8 +242,14 @@ class ForkServerTts implements ForkTtsEngine {
   bool _paused = false;
   bool _disposed = false;
 
-  String _key(String text) =>
-      '${_voice?.providerId}|${_voice?.id}|$_speed|$text';
+  ForkTtsClipAsk<File> _ask(String text) {
+    final v = _voice;
+    final speed = _speed;
+    return (
+      key: '${v?.providerId}|${v?.id}|$speed|$text',
+      fetch: () => _fetch(text, v, speed),
+    );
+  }
 
   /// Each engine keeps its clips in a folder of its own. Clips left by an
   /// app that was closed mid-sentence are swept the first time one is made.
@@ -272,64 +285,32 @@ class ForkServerTts implements ForkTtsEngine {
     }
   }
 
-  Future<File?> _clip(String text) {
-    final key = _key(text);
-    final had = _clips[key];
-    if (had != null) return had;
-    final f = _fetch(text);
-    _clips[key] = f;
-    _order.add(key);
-    // A clip the server would not read is asked for again next time.
-    unawaited(
-      f.then((file) {
-        if (file == null && identical(_clips[key], f)) {
-          _clips.remove(key);
-          _order.remove(key);
-        }
-      }),
-    );
-    while (_order.length > 8) {
-      final old = _clips.remove(_order.removeAt(0));
-      unawaited(
-        old?.then((f) async {
-          try {
-            await f?.delete();
-          } catch (_) {}
-        }),
-      );
-    }
-    return f;
-  }
-
   /// Whether the server reads [text] now. Its clip is kept, so the sentence
   /// it was asked for plays at once when it comes.
-  Future<bool> ready(String text) async => await _clip(text) != null;
+  Future<bool> ready(String text) async =>
+      await _clips.clip(_ask(text)) != null;
 
-  Future<File?> _fetch(String text) async {
-    final v = _voice;
+  /// Null when the server gave nothing; throws on a failed request, and
+  /// [ForkTtsRefused] when it will never read [text].
+  Future<File?> _fetch(String text, ForkTtsVoice? v, double speed) async {
     final pid = v?.providerId;
     if (pid == null) return null;
-    try {
-      final bytes = await _api.forkTtsSynthesize(
-        text,
-        providerId: pid,
-        voiceId: v!.id,
-        speed: _speed,
-      );
-      if (bytes == null || _disposed) return null;
-      final f = File(
-        '${(await _folder()).path}/${DateTime.now().microsecondsSinceEpoch}_${_n++}.mp3',
-      );
-      await f.writeAsBytes(bytes, flush: true);
-      if (_disposed) {
-        await f.delete().catchError((_) => f);
-        return null;
-      }
-      return f;
-    } catch (e) {
-      debugPrint('[TTS] server clip failed: $e');
+    final bytes = await _api.forkTtsSynthesize(
+      text,
+      providerId: pid,
+      voiceId: v!.id,
+      speed: speed,
+    );
+    if (bytes == null || _disposed) return null;
+    final f = File(
+      '${(await _folder()).path}/${DateTime.now().microsecondsSinceEpoch}_${_n++}.mp3',
+    );
+    await f.writeAsBytes(bytes, flush: true);
+    if (_disposed) {
+      await f.delete().catchError((_) => f);
       return null;
     }
+    return f;
   }
 
   void _finish(bool ok) {
@@ -350,19 +331,28 @@ class ForkServerTts implements ForkTtsEngine {
   }) async {
     _finish(false);
     final done = _done = Completer<bool>();
-    for (final next in upcoming.take(3)) {
-      unawaited(_clip(next));
-    }
-    // A request that fails once (a blip on the phone's connection, the
-    // server busy) is asked again before the phone's voice takes over.
+    final ask = _ask(text);
+    _clips.holding = ask.key;
+    // The sentence due goes first, then the ones after it in turn.
+    unawaited(_clips.clip(ask));
+    _clips.readAhead([
+      for (final t in upcoming.take(kForkTtsReadAhead)) _ask(t),
+    ]);
+    // A request that fails (a blip on the phone's connection, the server
+    // busy) is asked again for a while before the phone's voice takes over.
     final file = await forkTtsRetry(
-      () => _clip(text),
-      gaveUp: () => done.isCompleted,
+      () => _clips.clip(ask),
+      gaveUp: () => done.isCompleted || _clips.refused(ask.key),
+      cancel: done.future,
     );
     if (done.isCompleted) return done.future;
     if (file == null) {
       _finish(false);
-      throw const ForkTtsUnavailable('The server did not read that sentence.');
+      throw ForkTtsUnavailable(
+        _clips.refused(ask.key)
+            ? 'The server would not read that sentence.'
+            : 'The server did not read that sentence.',
+      );
     }
     final Duration? length;
     try {
@@ -396,14 +386,15 @@ class ForkServerTts implements ForkTtsEngine {
   Future<void> stop() async {
     _paused = false;
     _finish(false);
-    await _player.stop();
+    _clips.readAhead(const []);
+    await _p?.stop();
   }
 
   // The clip being heard is placed by its share of the letters, so the
   // mark moving on by its length is where the next tick will put it.
   double _pace = 0;
   @override
-  double get pace => _player.playing ? _pace : 0;
+  double get pace => (_p?.playing ?? false) ? _pace : 0;
 
   @override
   bool get canPause => true;
@@ -411,7 +402,7 @@ class ForkServerTts implements ForkTtsEngine {
   @override
   Future<void> pause() async {
     _paused = true;
-    await _player.pause();
+    await _p?.pause();
   }
 
   @override
@@ -433,24 +424,26 @@ class ForkServerTts implements ForkTtsEngine {
 
   @override
   Future<void> preview(ForkTtsVoice voice, String sample) async {
-    final was = _voice;
-    _voice = voice;
+    final File? f;
     try {
-      final f = await _fetch(sample);
-      if (f == null) return;
-      await stop();
-      await _player.setFilePath(f.path);
-      unawaited(_player.play());
-    } finally {
-      _voice = was;
+      f = await _fetch(sample, voice, _speed);
+    } catch (e) {
+      debugPrint('[TTS] sample not read: $e');
+      return;
     }
+    if (f == null) return;
+    await stop();
+    if (_disposed) return;
+    await _player.setFilePath(f.path);
+    unawaited(_player.play());
   }
 
   @override
   Future<void> dispose() async {
     _disposed = true;
+    _clips.dispose();
     _finish(false);
-    await _player.dispose();
+    await _p?.dispose();
     try {
       final d = _dir;
       if (d != null && await d.exists()) await d.delete(recursive: true);
@@ -472,29 +465,45 @@ class ForkTtsUnavailable implements Exception {
 const kForkTtsWordTick = Duration(milliseconds: 30);
 
 /// How often BookOrbit is asked again while the phone's voice stands in.
-const kForkTtsServerRecheck = Duration(seconds: 30);
+const kForkTtsServerRecheck = Duration(seconds: 8);
 
-/// The waits before each try again of a BookOrbit clip that failed.
-const kForkTtsRetryDelays = [Duration(seconds: 1), Duration(seconds: 3)];
+/// How long the sentence due next is waited for, asked again every
+/// [kForkTtsRetryEvery], before the phone's voice takes over.
+const kForkTtsWaitForServer = Duration(seconds: 20);
+const kForkTtsRetryEvery = Duration(seconds: 2);
 
-/// [attempt]'s answer, tried again after each of [delays] while it is null,
-/// until [gaveUp] says nobody is waiting for it any more.
+/// [attempt]'s answer, asked for again every [every] while it is null, for
+/// up to [within] in all. Stops at once when [cancel] completes, and after
+/// an answer when [gaveUp] says nobody waits for it any more. An attempt
+/// still out when it stops is not waited for.
 Future<T?> forkTtsRetry<T>(
   Future<T?> Function() attempt, {
-  List<Duration> delays = kForkTtsRetryDelays,
+  Duration within = kForkTtsWaitForServer,
+  Duration every = kForkTtsRetryEvery,
   bool Function()? gaveUp,
+  Future<Object?>? cancel,
 }) async {
-  var r = await attempt();
-  for (final d in delays) {
-    if (r != null || (gaveUp?.call() ?? false)) return r;
-    debugPrint(
-      '[TTS] the server did not answer, asking again in ${d.inSeconds}s',
-    );
-    await Future<void>.delayed(d);
-    if (gaveUp?.call() ?? false) return r;
-    r = await attempt();
+  final over = Completer<T?>();
+  void end([Object? _]) {
+    if (!over.isCompleted) over.complete(null);
   }
-  return r;
+
+  final timer = Timer(within, end);
+  unawaited(cancel?.then(end, onError: end));
+  bool stop() => over.isCompleted || (gaveUp?.call() ?? false);
+  try {
+    while (true) {
+      final r = await Future.any<T?>([attempt(), over.future]);
+      if (r != null) return r;
+      if (stop()) return null;
+      debugPrint('[TTS] the server did not answer, asking again');
+      await Future.any<Object?>([Future<void>.delayed(every), over.future]);
+      if (stop()) return null;
+    }
+  } finally {
+    timer.cancel();
+    end();
+  }
 }
 
 /// Each word of [text] as its letters, start to end.

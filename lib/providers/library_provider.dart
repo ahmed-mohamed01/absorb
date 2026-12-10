@@ -36,11 +36,14 @@ import '../services/up_next_narration.dart';
 import '../services/narrated_books.dart';
 import '../services/fork/library_flow.dart';
 import '../services/fork/theme/theme_store.dart'; // Fork
+import '../services/fork/settings_sync_bookorbit.dart'; // Fork
+import '../services/fork/offline_cover_frames.dart'; // Fork
 
 part '_lp_state.dart';
 part '_lp_core.dart';
 part '_lp_absorbing.dart';
 part 'fork/late_ebook_progress.dart'; // Fork
+part 'fork/library_snapshot.dart'; // Fork
 
 class LibraryProvider extends ChangeNotifier
     with _StateMixin, _CoreMixin, _AbsorbingMixin {
@@ -136,6 +139,7 @@ class LibraryProvider extends ChangeNotifier
     final wasAuthenticated = ForkLibraryFlow.wasSignedIn(_lastAuthKey); // Fork
     _auth = auth;
     ForkThemeSync.attach(auth.isAuthenticated ? auth.apiService : null); // Fork
+    ForkBoSettingsSync.attach(auth.isAuthenticated ? auth.apiService : null); // Fork
 
     if (auth.isAuthenticated) {
       ForkLibraryFlow.unifiedAbsorbing = auth.apiService?.isBookOrbit == true;
@@ -211,6 +215,7 @@ class LibraryProvider extends ChangeNotifier
         _stopServerPingTimer();
         _stopHealthCheckTimer();
         _isLoading = true;
+        _forkReadShelvesEarly(); // Fork: the saved shelves, read while the account loads
         // Signing back in after a lapsed session hands the still-playing
         // book its new connection.
         final freshApi = auth.apiService;
@@ -382,6 +387,7 @@ class LibraryProvider extends ChangeNotifier
     }
 
     _isLoading = true;
+    if (forkSnapshotOn && _personalizedSections.isNotEmpty) _isLoading = false; // Fork: keep the shown shelves while libraries load
     _errorMessage = null;
     notifyListeners();
 
@@ -428,6 +434,7 @@ class LibraryProvider extends ChangeNotifier
     if (_libraries.isNotEmpty) {
       debugPrint(
           '[Library] Cached libraries not needed, already have ${_libraries.length}');
+      await _forkRestoreShelves(); // Fork
       return;
     }
     final cached = await LibraryCache.load();
@@ -445,6 +452,7 @@ class LibraryProvider extends ChangeNotifier
     await _restoreSelectedLibrary();
     debugPrint(
         '[Library] Restored ${_libraries.length} cached libraries for offline use');
+    await _forkRestoreShelves(); // Fork: the last shelves, before anything is fetched
   }
 
   Future<void> _restoreSelectedLibrary() async {

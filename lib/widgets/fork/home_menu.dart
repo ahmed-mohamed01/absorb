@@ -74,6 +74,7 @@ class ForkHomeCornerButtons extends StatelessWidget {
   void _showMenu(BuildContext context, Rect anchor) {
     final auth = context.read<AuthProvider>();
     final offline = context.read<LibraryProvider>().isOffline;
+    final stale = context.read<LibraryProvider>().forkShelvesStale;
     final name = auth.username?.trim();
     final url = auth.serverUrl ?? '';
     final host = Uri.tryParse(url)?.host;
@@ -90,7 +91,7 @@ class ForkHomeCornerButtons extends StatelessWidget {
         return _MenuPanel(
           name: name == null || name.isEmpty ? 'Account' : name,
           server: host == null || host.isEmpty ? url : host,
-          online: !offline,
+          online: !offline && !stale,
           onAccount: () => pick(AppShell.forkOpenAccountMenu),
           onSettings: () => pick(() => AppShell.switchToTab(4)),
           onCustomize: offline ? null : () => pick(() => _customize(context)),
