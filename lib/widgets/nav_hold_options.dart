@@ -3,6 +3,7 @@ import '../l10n/app_localizations.dart';
 import '../services/bookorbit_admin.dart';
 import '../services/wording.dart';
 import 'fork/menu_list.dart'; // Fork
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 /// One choice for what holding a nav tab does. The shell maps ids to the
 /// actual actions; the settings dialog only needs ids, icons and labels for
@@ -197,6 +198,7 @@ bool navHoldIdAvailable(
   if (id.startsWith('admin:')) return admin.pages.contains(id.substring(6));
   if (id == 'scan' || id.startsWith('scan:')) return admin.scans;
   if (id == 'bookRequests') return bookRequests;
+  if (!forkShowRmab && id.startsWith('rmab')) return false; // Fork
   if (id == 'rmabWeb') return rmabWeb;
   if (id.startsWith('rmab')) return rmabConfigured;
   return true;

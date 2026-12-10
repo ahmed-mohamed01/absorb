@@ -13,6 +13,7 @@ import 'rmab_config_sheet.dart'
     show kRmabBaseUrlKey, kRmabApiTokenKey, loadRmabCustomHeaders;
 import 'rmab_request_status_chip.dart';
 import 'stackable_sheet.dart';
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 /// Show the RMAB book detail sheet for [book]. The sheet renders without any
 /// extra network roundtrip — the search response already carries every field
@@ -21,6 +22,7 @@ Future<void> showRmabBookDetailSheet(
   BuildContext context, {
   required RmabSearchResult book,
 }) {
+  if (!forkShowRmab) return Future.value(); // Fork
   debugPrint('[RMAB] detail sheet opened (asin=${book.asin} '
       'title="${book.title}" isAvailable=${book.isAvailable} '
       'isRequested=${book.isRequested} status=${book.requestStatus ?? '-'})');

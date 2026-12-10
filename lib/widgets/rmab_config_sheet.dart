@@ -16,6 +16,7 @@ import '../utils/desktop_workspace.dart';
 import 'adaptive_modal.dart';
 import 'rmab_request_status_chip.dart';
 import 'stackable_sheet.dart';
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 /// ScopedPrefs keys used by the RMAB integration.
 const String kRmabBaseUrlKey = 'rmab_base_url';
@@ -63,6 +64,7 @@ Future<RmabConfigResult?> showRmabConfigSheet(
   BuildContext context, {
   required bool isAdminContext,
 }) {
+  if (!forkShowRmab) return Future.value(); // Fork
   return showStackableSheet<RmabConfigResult>(
     context: context,
     initialChildSize: 0.78,

@@ -86,6 +86,7 @@ import '../widgets/fork/sheet_opening.dart' show ForkSheetOpeningTile; // Fork
 import '../widgets/fork/fork_settings_screen.dart'; // Fork
 import '../services/fork/library_flow.dart'; // Fork
 import '../services/fork/fork_links.dart'; // Fork
+import '../services/fork/rmab_hidden.dart'; // Fork
 import '../services/fork/settings_sync_bookorbit.dart' show forkSettingsImported; // Fork
 
 class _SettingsSectionDestination {
@@ -5142,6 +5143,7 @@ class SettingsScreenState extends State<SettingsScreen> {
               onTap: () => BookRequestsScreen.open(context, openList: true),
             ),
           ],
+          if (forkShowRmab) // Fork
           SettingsTile(
             icon: Icons.menu_book_rounded,
             title: l.adminRmab,

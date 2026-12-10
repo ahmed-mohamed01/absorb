@@ -15,6 +15,7 @@ import 'rmab_config_sheet.dart'
 import 'rmab_request_status_chip.dart';
 import 'stackable_sheet.dart';
 import 'fork/theme/surfaces.dart' show kForkCentreCovers; // Fork
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 /// Open the RMAB search-results sheet, prefilled with [initialQuery] and
 /// running the first search automatically when the query is non-empty.
@@ -22,6 +23,7 @@ Future<void> showRmabSearchResultsSheet(
   BuildContext context, {
   required String initialQuery,
 }) {
+  if (!forkShowRmab) return Future.value(); // Fork
   return showStackableSheet<void>(
     context: context,
     initialChildSize: 0.85,

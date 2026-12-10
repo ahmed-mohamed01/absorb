@@ -22,6 +22,7 @@ import 'rmab_config_sheet.dart' show kRmabBaseUrlKey, kRmabApiTokenKey;
 import 'stackable_sheet.dart';
 import 'tints.dart';
 import 'fork/theme/hooks.dart'; // Fork
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 /// Show a bottom sheet with Audible series discovery results.
 /// Shows missing books and upcoming releases for a series.
@@ -94,6 +95,7 @@ class _AudibleSeriesSheetState extends State<AudibleSeriesSheet> {
   }
 
   Future<void> _loadRmabConfigured() async {
+    if (!forkShowRmab) return; // Fork
     final base = await ScopedPrefs.getString(kRmabBaseUrlKey);
     final token = await ScopedPrefs.getString(kRmabApiTokenKey);
     if (!mounted) return;
