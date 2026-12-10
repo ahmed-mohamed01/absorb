@@ -3,7 +3,9 @@
 # - subject of 72 characters or fewer, body of 10 lines or fewer;
 # - no Co-Authored-By or other attribution lines; no em dashes;
 # - the fork's changes inside upstream files do not grow unless the message
-#   carries a `Fork-Surface: <reason>` trailer.
+#   carries a `Fork-Surface: <reason>` trailer;
+# - new fork settings go on the Lectern page unless the message carries a
+#   `Settings-Placement: <reason>` trailer the user approved.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1
 # The installed copies (scripts/fork/install-hooks.sh) work on every branch.
@@ -31,10 +33,11 @@ if [ "${#subject}" -gt 72 ]; then
   echo "Commit message: subject is ${#subject} characters; keep it to 72 or fewer."
   fail=1
 fi
-body_lines=$(printf '%s\n' "$msg" | sed '1,/^[[:space:]]*$/d' | grep -cvE '^[[:space:]]*$|^Fork-Surface:')
+body_lines=$(printf '%s\n' "$msg" | sed '1,/^[[:space:]]*$/d' | grep -cvE '^[[:space:]]*$|^Fork-Surface:|^Settings-Placement:')
 if [ "$body_lines" -gt 10 ]; then
   echo "Commit message: body has $body_lines lines; keep it to 10 or fewer. Say what changed and why, not every file."
   fail=1
 fi
+python3 "$tools/settings_gate.py" --gate "$msg_file" || fail=1
 [ "$fail" -eq 0 ] || exit 1
 exec python3 "$tools/surface.py" --staged --gate "$msg_file"

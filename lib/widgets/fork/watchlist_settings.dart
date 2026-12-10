@@ -1,17 +1,15 @@
-// Fork-owned: the Watchlist entry in Settings > Advanced, shown for BookOrbit
-// servers only. See FORK_NOTES.md.
+// Fork-owned: the Watchlist entry on the Lectern settings page, shown for
+// BookOrbit servers only. See FORK_NOTES.md.
 import 'package:flutter/material.dart';
 
 import '../../services/player_settings.dart';
+import '../settings_tiles.dart';
 
 const _formats = [
   ('both', 'Both', 'Ebook and audiobook'),
   ('ebook', 'Ebook only', 'Leave audiobooks alone'),
   ('audiobook', 'Audiobook only', 'Leave ebooks alone'),
 ];
-
-String _formatLabel(String value) =>
-    _formats.firstWhere((f) => f.$1 == value, orElse: () => _formats.first).$2;
 
 class WatchlistSettingsTile extends StatefulWidget {
   const WatchlistSettingsTile({super.key});
@@ -73,14 +71,14 @@ class _WatchlistSettingsTileState extends State<WatchlistSettingsTile> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return ListTile(
-      leading: Icon(Icons.visibility_rounded, color: cs.primary),
-      title: const Text('Watchlist'),
-      subtitle: Text(
-        'Request formats: ${_formatLabel(_format)}',
-        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-      ),
+    return SettingsTile(
+      icon: Icons.visibility_rounded,
+      title: 'Watchlist',
+      subtitle: switch (_format) {
+        'ebook' => 'Requests ebooks only',
+        'audiobook' => 'Requests audiobooks only',
+        _ => 'Requests ebooks and audiobooks',
+      },
       trailing: Icon(
         Icons.chevron_right_rounded,
         color: cs.onSurfaceVariant.withValues(alpha: 0.5),
