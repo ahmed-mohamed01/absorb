@@ -68,6 +68,7 @@ import '../widgets/fork/mini_player.dart' show ForkStackOverCard, forkAboveCard,
 import '../services/fork/requests_library.dart'; // Fork
 import '../widgets/fork/scroll_haptics.dart' show forkLibraryScrollTick, ForkHaptics; // Fork
 import '../services/fork/library_book_count.dart'; // Fork
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 part 'fork/library_search_toggle.dart'; // Fork
 part 'fork/library_screen_fork.dart'; // Fork
@@ -882,6 +883,7 @@ class LibraryScreenState extends State<LibraryScreen>
   }
 
   Future<void> _loadRmabConfigured() async {
+    if (!forkShowRmab) return; // Fork
     final base = await ScopedPrefs.getString(kRmabBaseUrlKey);
     final token = await ScopedPrefs.getString(kRmabApiTokenKey);
     if (!mounted) return;

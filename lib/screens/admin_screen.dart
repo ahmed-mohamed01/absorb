@@ -27,6 +27,7 @@ import 'admin_server_settings_screen.dart';
 import 'admin_server_logs_screen.dart';
 import 'admin_stats_screen.dart';
 import 'admin_sessions_screen.dart';
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 class _AdminNavigatorObserver extends NavigatorObserver {
   final VoidCallback onStackChanged;
@@ -470,8 +471,10 @@ class _AdminScreenState extends State<AdminScreen> with WidgetsBindingObserver {
                             _loadAll();
                           },
                         ),
+                        if (forkShowRmab) ...[ // Fork
                         const SizedBox(height: 10),
                         if (_hasRmab) _rmabTile(cs, tt) else _rmabAddRow(cs, tt),
+                        ], // Fork
                       ]),
                     ),
                     const SizedBox(height: 28),
@@ -614,12 +617,14 @@ class _AdminScreenState extends State<AdminScreen> with WidgetsBindingObserver {
                 Expanded(child: _actionBtn(cs, tt, Icons.cleaning_services_rounded, l.adminPurgeCache, _purgingCache, _purgeCache)),
               ]),
             ),
+            if (forkShowRmab) ...[ // Fork
             const SizedBox(height: 28),
             _section(cs, tt, l.adminRmab),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: _hasRmab ? _rmabTile(cs, tt) : _rmabAddRow(cs, tt),
             ),
+            ], // Fork
             const SizedBox(height: 28),
             if (_activeSessions.isNotEmpty) ...[
               _section(cs, tt, l.adminListeningNow),

@@ -27,6 +27,7 @@ import '../widgets/stackable_sheet.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/tints.dart';
 import '../widgets/fork/theme/hooks.dart'; // Fork
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 class UpcomingReleasesScreen extends StatefulWidget {
   /// Opens the Scan series chooser as soon as the screen is up, for entry
@@ -67,6 +68,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
   }
 
   Future<void> _loadRmabConfigured() async {
+    if (!forkShowRmab) return; // Fork
     final base = await ScopedPrefs.getString(kRmabBaseUrlKey);
     final token = await ScopedPrefs.getString(kRmabApiTokenKey);
     if (!mounted) return;
@@ -748,6 +750,7 @@ class _UpcomingReleasesScreenState extends State<UpcomingReleasesScreen> {
       });
       return;
     }
+    if (!forkShowRmab) return; // Fork
     final targets = [for (final p in picked) p.book];
     final base = await ScopedPrefs.getString(kRmabBaseUrlKey);
     final token = await ScopedPrefs.getString(kRmabApiTokenKey);

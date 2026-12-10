@@ -88,6 +88,7 @@ import '../widgets/fork/sheet_opening.dart' show ForkSheetOpeningTile; // Fork
 import '../widgets/fork/fork_settings_screen.dart'; // Fork
 import '../services/fork/library_flow.dart'; // Fork
 import '../services/fork/fork_links.dart'; // Fork
+import '../services/fork/rmab_hidden.dart'; // Fork
 
 class _SettingsSectionDestination {
   final String id;
@@ -5142,6 +5143,7 @@ class SettingsScreenState extends State<SettingsScreen> {
           ],
           if (auth.isBookOrbit) const WatchlistSettingsTile(), // Fork
           const ForkSettingsTile(), // Fork
+          if (forkShowRmab) // Fork
           SettingsTile(
             icon: Icons.menu_book_rounded,
             title: l.adminRmab,
