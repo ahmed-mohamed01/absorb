@@ -203,4 +203,25 @@ void main() {
     );
     expect(sections, isEmpty);
   });
+
+  test('a batch answer with a failed scroller lost a shelf', () {
+    expect(
+      ForkScrollerConfig.batchLostAShelf({
+        'items': [
+          {'id': 1, 'books': []},
+          {'id': 2, 'failed': true},
+        ],
+      }),
+      isTrue,
+    );
+    expect(
+      ForkScrollerConfig.batchLostAShelf({
+        'items': [
+          {'id': 1, 'books': []},
+        ],
+      }),
+      isFalse,
+    );
+    expect(ForkScrollerConfig.batchLostAShelf({}), isFalse);
+  });
 }

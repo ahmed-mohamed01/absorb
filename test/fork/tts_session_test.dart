@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Reads each sentence by naming its words, then finishes, unless held.
 class _FakeEngine implements ForkTtsEngine {
   final spoken = <String>[];
+  final upcoming = <List<String>>[];
   Completer<bool>? current;
   bool autoFinish = true;
   int stops = 0;
@@ -20,6 +21,7 @@ class _FakeEngine implements ForkTtsEngine {
     List<String> upcoming = const [],
   }) async {
     spoken.add(text);
+    this.upcoming.add(upcoming);
     final c = current = Completer<bool>();
     for (final (a, b) in forkWordSpans(text)) {
       onWord(a, b);
@@ -82,6 +84,22 @@ class _HoldingEngine extends _FakeEngine {
   Future<void> resume() async => resumes++;
   @override
   Future<void> preview(ForkTtsVoice voice, String sample) => stop();
+}
+
+/// Holds its sentence until [gate] says how it went.
+class _GateEngine extends _HoldingEngine {
+  _GateEngine(this.gate);
+  final Completer<bool> gate;
+
+  @override
+  Future<bool> speak(
+    String text, {
+    required ForkTtsWordCallback onWord,
+    List<String> upcoming = const [],
+  }) {
+    spoken.add(text);
+    return gate.future;
+  }
 }
 
 Future<void> _settle() =>
@@ -158,45 +176,233 @@ void main() {
     },
   );
 
-  group('a BookOrbit clip that fails', () {
-    test('is asked for again, and the answer that comes is used', () async {
+  group('the sentence due from BookOrbit', () {
+    const every = Duration(seconds: 2);
+    const within = Duration(seconds: 20);
+
+    testWidgets('is asked for again, and the answer that comes is used', (
+      tester,
+    ) async {
       var tries = 0;
-      final got = await forkTtsRetry<String>(
-        () async => ++tries < 3 ? null : 'clip',
-        delays: const [Duration.zero, Duration.zero],
+      String? got;
+      unawaited(
+        forkTtsRetry<String>(
+          () async => ++tries < 3 ? null : 'clip',
+          within: within,
+          every: every,
+        ).then((r) => got = r),
       );
+      await tester.pump(const Duration(seconds: 5));
       expect(got, 'clip');
       expect(tries, 3);
     });
 
-    test('is given up on after the last wait', () async {
+    testWidgets('is waited for the whole time, then given up on', (
+      tester,
+    ) async {
       var tries = 0;
-      final got = await forkTtsRetry<String>(() async {
-        tries++;
-        return null;
-      }, delays: const [Duration.zero, Duration.zero]);
-      expect(got, isNull);
-      expect(tries, 3);
+      var done = false;
+      unawaited(
+        forkTtsRetry<String>(
+          () async {
+            tries++;
+            return null;
+          },
+          within: within,
+          every: every,
+        ).then((_) => done = true),
+      );
+      await tester.pump(const Duration(seconds: 19));
+      expect(done, isFalse);
+      await tester.pump(const Duration(seconds: 2));
+      expect(done, isTrue);
+      expect(tries, 10);
     });
 
-    test('is not asked for again once nobody waits for it', () async {
-      var tries = 0;
-      final got = await forkTtsRetry<String>(
-        () async {
-          tries++;
-          return null;
-        },
-        delays: const [Duration.zero, Duration.zero],
-        gaveUp: () => tries >= 1,
+    testWidgets('that never answers is let go when the time is up', (
+      tester,
+    ) async {
+      String? got = 'not yet';
+      unawaited(
+        forkTtsRetry<String>(
+          () => Completer<String?>().future,
+          within: within,
+          every: every,
+        ).then((r) => got = r),
       );
+      await tester.pump(within);
       expect(got, isNull);
+    });
+
+    testWidgets('stops at once when reading moves on', (tester) async {
+      final cut = Completer<bool>();
+      var tries = 0;
+      var done = false;
+      unawaited(
+        forkTtsRetry<String>(
+          () {
+            tries++;
+            return Completer<String?>().future;
+          },
+          within: within,
+          every: every,
+          cancel: cut.future,
+        ).then((_) => done = true),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      cut.complete(false);
+      await tester.pump();
+      expect(done, isTrue);
       expect(tries, 1);
     });
 
-    test('waits a little before falling back to the phone', () {
-      final total = kForkTtsRetryDelays.fold(Duration.zero, (a, b) => a + b);
-      expect(kForkTtsRetryDelays.length, greaterThanOrEqualTo(2));
-      expect(total, lessThan(const Duration(seconds: 10)));
+    testWidgets('is not asked for again once nobody waits for it', (
+      tester,
+    ) async {
+      var tries = 0;
+      unawaited(
+        forkTtsRetry<String>(
+          () async {
+            tries++;
+            return null;
+          },
+          within: within,
+          every: every,
+          gaveUp: () => tries >= 1,
+        ),
+      );
+      await tester.pump(within);
+      expect(tries, 1);
+    });
+
+    test('is waited for a good while before the phone takes over', () {
+      expect(
+        kForkTtsWaitForServer,
+        greaterThanOrEqualTo(const Duration(seconds: 15)),
+      );
+      expect(
+        kForkTtsServerRecheck,
+        lessThanOrEqualTo(const Duration(seconds: 10)),
+      );
+    });
+  });
+
+  test(
+    'a clip that fails while paused tells the error it was paused',
+    () async {
+      final gate = Completer<bool>();
+      final engine = _GateEngine(gate);
+      late final ForkTtsSession s;
+      bool? heldAtError;
+      s = ForkTtsSession(
+        engine: engine,
+        onMark: (_, _, _) {},
+        onSectionEnd: () async => false,
+        onError: (_) => heldAtError = s.held,
+      )..load(['Alpha.'], 0);
+      s.play();
+      await _settle();
+      await s.pause();
+      gate.completeError(const ForkTtsUnavailable('no clip'));
+      await _settle();
+      expect(heldAtError, isTrue);
+      s.dispose();
+    },
+  );
+
+  group('the voice sheet while the phone stands in', () {
+    const phone = ForkTtsChoice(engine: ForkTtsEngineKind.device, speed: 1.2);
+    const server = ForkTtsChoice(
+      engine: ForkTtsEngineKind.server,
+      voice: ForkTtsVoice(id: 'af_heart', label: 'Heart', providerId: 'kokoro'),
+      speed: 1.2,
+    );
+
+    test("shows and saves BookOrbit's voice, not the phone's", () {
+      final (c, forBook) = forkTtsSheetChoice(
+        current: phone,
+        forBook: false,
+        standingInFor: server,
+        serverForBook: true,
+      );
+      expect(c.engine, ForkTtsEngineKind.server);
+      expect(c.voice?.id, 'af_heart');
+      expect(forBook, isTrue);
+    });
+
+    const other = ForkTtsVoice(
+      id: 'bf_emma',
+      label: 'Emma',
+      providerId: 'kokoro',
+    );
+
+    test('a voice picked as the phone stepped in goes to BookOrbit', () {
+      // Opened on BookOrbit's working voice; it failed while open.
+      final out = forkTtsSheetOutcome(
+        fellBack: true,
+        opened: server,
+        picked: server.copyWith(voice: other),
+      );
+      expect(out.toServer, isTrue);
+      expect(out.restart, isFalse);
+    });
+
+    test('a new speed while the phone stands in is heard at once', () {
+      final out = forkTtsSheetOutcome(
+        fellBack: true,
+        opened: server,
+        picked: server.copyWith(speed: 1.5),
+      );
+      expect(out, (toServer: true, restart: true));
+    });
+
+    test('only where it applies changed: nothing is read again', () {
+      final out = forkTtsSheetOutcome(
+        fellBack: false,
+        opened: server,
+        picked: server,
+      );
+      expect(out, (toServer: false, restart: false));
+    });
+
+    test('a new voice while BookOrbit reads is heard at once', () {
+      final out = forkTtsSheetOutcome(
+        fellBack: false,
+        opened: server,
+        picked: server.copyWith(voice: other),
+      );
+      expect(out, (toServer: false, restart: true));
+    });
+
+    test('is the voice reading when nothing stands in', () {
+      final (c, forBook) = forkTtsSheetChoice(current: phone, forBook: false);
+      expect(identical(c, phone), isTrue);
+      expect(forBook, isFalse);
+    });
+  });
+
+  group('reading ahead', () {
+    test('backs off a failing sentence up to 16 s', () {
+      expect(
+        [for (var i = 0; i < 6; i++) forkTtsAheadWait(i).inSeconds],
+        [2, 4, 8, 16, 16, 16],
+      );
+    });
+
+    test('hands the engine the sentences ahead in the section', () async {
+      final engine = _FakeEngine()..autoFinish = false;
+      final s = ForkTtsSession(
+        engine: engine,
+        onMark: (_, _, _) {},
+        onSectionEnd: () async => false,
+      );
+      final lots = [for (var i = 0; i < 40; i++) 'Sentence $i.'];
+      s.load(lots, 0);
+      s.play();
+      await pumpEventQueue();
+      expect(engine.upcoming.first, hasLength(kForkTtsReadAhead));
+      expect(engine.upcoming.first.first, 'Sentence 1.');
+      s.dispose();
     });
   });
 

@@ -79,9 +79,7 @@ import '../widgets/app_icon_picker.dart';
 import 'bookorbit_library_visibility_screen.dart';
 import '../widgets/cover_glow.dart';
 import '../widgets/absorbing_card_preview.dart';
-import '../widgets/fork/watchlist_settings.dart'; // Fork
 import '../widgets/fork/cover_colors_tile.dart'; // Fork
-import '../widgets/fork/tts_settings_screen.dart'; // Fork
 import '../widgets/fork/home_menu.dart' show forkHomeMenu; // Fork
 import '../widgets/fork/server_admin_row.dart'; // Fork
 import '../widgets/fork/sheet_opening.dart' show ForkSheetOpeningTile; // Fork
@@ -89,6 +87,7 @@ import '../widgets/fork/fork_settings_screen.dart'; // Fork
 import '../services/fork/library_flow.dart'; // Fork
 import '../services/fork/fork_links.dart'; // Fork
 import '../services/fork/rmab_hidden.dart'; // Fork
+import '../services/fork/settings_sync_bookorbit.dart' show forkSettingsImported; // Fork
 
 class _SettingsSectionDestination {
   final String id;
@@ -564,6 +563,7 @@ class SettingsScreenState extends State<SettingsScreen> {
     _refreshSyncStatus();
     SocketService().addItemsChangedListener(_onServerItemsChanged);
     PlayerSettings.settingsChanged.addListener(_onExternalSettingsChange);
+    forkSettingsImported.addListener(_loadSettings); // Fork: a synced download changes everything
   }
 
   // Keep the Server Admin badge current: scans flag items missing/invalid
@@ -614,6 +614,7 @@ class SettingsScreenState extends State<SettingsScreen> {
     SocketService().removeItemsChangedListener(_onServerItemsChanged);
     _issueBadgeDebounce?.cancel();
     PlayerSettings.settingsChanged.removeListener(_onExternalSettingsChange);
+    forkSettingsImported.removeListener(_loadSettings); // Fork
     _localServerController.dispose();
     _settingsSearchController.dispose();
     _settingsScrollController.dispose();
@@ -2329,6 +2330,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                   ),
 
                 const SizedBox(height: 20),
+                const ForkLecternSectionTile(), // Fork
 
                 // ── General ──
                 SettingsSectionTile(
@@ -5141,8 +5143,6 @@ class SettingsScreenState extends State<SettingsScreen> {
               onTap: () => BookRequestsScreen.open(context, openList: true),
             ),
           ],
-          if (auth.isBookOrbit) const WatchlistSettingsTile(), // Fork
-          const ForkSettingsTile(), // Fork
           if (forkShowRmab) // Fork
           SettingsTile(
             icon: Icons.menu_book_rounded,
@@ -5163,7 +5163,6 @@ class SettingsScreenState extends State<SettingsScreen> {
             onTap: () => Navigator.push(context, MaterialPageRoute(
               builder: (_) => const TranscriptionSettingsScreen())),
           ),
-          const ForkTtsSettingsTile(), // Fork
           ],
         ],
       ),

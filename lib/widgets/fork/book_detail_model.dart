@@ -302,3 +302,86 @@ String _name(dynamic s) => s is Map ? '${s['name'] ?? ''}'.trim() : '';
   }
   return (rows: rows, hidden: widths.length - shown);
 }
+
+/// Whether a book's sheet may show the details Cache Library for offline
+/// viewing saved, once its reload got nothing from the server: when it shows
+/// nothing yet, a seed, or saved details already. A live book it shows stays
+/// (a reload after an action that times out must not swap it for an older
+/// copy with offline buttons).
+bool forkSavedDetailMayShow({
+  required bool hasItem,
+  required bool seed,
+  required bool saved,
+}) => !hasItem || seed || saved;
+
+/// What the main button of a book with a readable ebook shows.
+enum ForkReadButton { read, offline, checking }
+
+/// What the Absorb button says when there is no audio to play without the
+/// server: upstream's two texts, the fork's "reconnect" one, or nothing
+/// (the same button blank) while the phone is still looked at.
+enum ForkOfflineAudio { upstream, upstreamEbookOnly, reconnect, checking }
+
+/// How a book's sheet buttons act without the server.
+///
+/// The offline Read and Absorb texts belong to Cache Library for offline
+/// viewing: they apply while the sheet shows saved details ([showingSaved]),
+/// or on BookOrbit with the setting on. Otherwise (Audiobookshelf, the
+/// setting off) the buttons are upstream's: Read always opens, and offline
+/// Absorb says upstream's text.
+///
+/// [cutOff]: Absorb (with no download) can't play. [read]: the main Read
+/// button. [audio]: Absorb's text while it can't play. The reader cache is
+/// looked at after the page opens, so until [cacheChecked] a book not
+/// otherwise on the phone shows blank buttons of the same size rather than
+/// texts that may change a moment later.
+({bool cutOff, ForkReadButton read, ForkOfflineAudio audio})
+forkOfflineButtons({
+  required bool offline,
+  required bool showingSaved,
+  required bool bookOrbit,
+  required bool settingOn,
+  required bool ebookReadable,
+  required bool ebookOnPhone,
+  required bool cacheChecked,
+}) {
+  final cutOff = offline || showingSaved;
+  if (!forkOfflineButtonsInPlay(
+    showingSaved: showingSaved,
+    bookOrbit: bookOrbit,
+    settingOn: settingOn,
+  )) {
+    return (
+      cutOff: offline,
+      read: ForkReadButton.read,
+      audio: ebookReadable
+          ? ForkOfflineAudio.upstreamEbookOnly
+          : ForkOfflineAudio.upstream,
+    );
+  }
+  final read = !cutOff || ebookOnPhone
+      ? ForkReadButton.read
+      : cacheChecked
+      ? ForkReadButton.offline
+      : ForkReadButton.checking;
+  return (
+    cutOff: cutOff,
+    read: read,
+    audio: !ebookReadable
+        ? ForkOfflineAudio.reconnect
+        : switch (read) {
+            ForkReadButton.read => ForkOfflineAudio.upstreamEbookOnly,
+            ForkReadButton.offline => ForkOfflineAudio.reconnect,
+            ForkReadButton.checking => ForkOfflineAudio.checking,
+          },
+  );
+}
+
+/// Whether the sheet needs to know if the reader's cache holds the book
+/// (`forkOfflineButtons`' `cacheChecked`): only where the offline texts
+/// apply.
+bool forkOfflineButtonsInPlay({
+  required bool showingSaved,
+  required bool bookOrbit,
+  required bool settingOn,
+}) => showingSaved || (bookOrbit && settingOn);

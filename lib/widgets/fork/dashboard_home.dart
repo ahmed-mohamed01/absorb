@@ -4,6 +4,7 @@ import '../../services/api_service.dart';
 import 'home_edit.dart';
 
 export '../../services/fork/cover_frame.dart';
+export 'offline_unplayable.dart';
 
 // Fork-owned: the chrome of the Dashboard Home, which is the dimmed footer
 // under the last shelf and the helpers that give Home's shelves their titles

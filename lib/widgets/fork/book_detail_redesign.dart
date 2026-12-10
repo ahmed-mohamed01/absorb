@@ -6,11 +6,13 @@ part of '../book_detail_sheet.dart';
 // status in the middle, the main and secondary buttons with the one menu beside
 // them, the Editions card, About with the genres behind Read more, then Related (the book's series and More like this) / Chapters /
 // Bookmarks as tabs. Menus open as bottom sheets. book_detail_sheet.dart
-// calls `_forkBuildContent`, and `_forkLoadSeriesBooks` from `_loadItem`.
+// calls `_forkBuildContent`, and `_forkLoadSeriesBooks` from `_loadItem`
+// (which also hands the fetched item to Cache Library for offline viewing).
 // See FORK_NOTES.md.
 
 // New text stays plain until upstream takes it (FORK_NOTES rule 4).
 const _kBookInfo = 'Book info';
+const _kShareBook = 'Share';
 const _kReleased = 'Released';
 // The title and section headings, as Apple Books does; the rest keeps the app's.
 // The active theme's heading face: Fraunces in the BookOrbit style.
@@ -254,6 +256,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
   /// fetches again only if the last try found nothing, so a failed fetch
   /// gets another go.
   void _forkLoadSeriesBooks(ApiService api) {
+    _forkOfferSavedDetail(api);
     final metadata = (_item?['media'] as Map?)?['metadata'] as Map? ?? const {};
     final series = forkMainSeries(forkSeriesEntries(metadata['series']))?.main;
     final seriesId = series is Map ? series['id'] as String? : null;
@@ -824,6 +827,14 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
           case BookMenuRow.saveToDevice:
             add(_ebookSaved ? Icons.download_done_rounded : Icons.save_alt_rounded, l.ebookSaveToDevice,
                 () => _saveEbook(context, auth, exportEbookFile(_item) ?? serverEbookFile!, title));
+          case BookMenuRow.share:
+            add(Icons.share_rounded, _kShareBook, () {
+              // The session can drop while the menu is open.
+              final api = auth.apiService, server = auth.serverUrl;
+              if (auth.isSignedOut || !auth.isBookOrbit || api == null || server == null) return;
+              showBookShareSheet(context, api: api, serverUrl: server, itemId: widget.itemId, title: title,
+                  author: authorName, ebookFile: exportEbookFile(_item) ?? serverEbookFile, tint: _forkSheetTint);
+            });
           case BookMenuRow.bookDetails:
             add(Icons.open_in_full_rounded, l.bookDetailsLabel, () {
               final rc = rootNavigatorKey.currentContext;
@@ -899,6 +910,9 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
         ebookFront: ebookFront,
         cover: (ebook) => CachedNetworkImage(
           imageUrl: slotUrl(ebook, 400), fit: BoxFit.cover,
+          // The grid's key, without the media proxy's port, so a cover
+          // cached in another session (or by the offline cache) is found.
+          cacheKey: CoverCache.keyFor(slotUrl(ebook, 400)),
           httpHeaders: lib.mediaHeaders,
           fadeInDuration: Duration.zero,
           fadeOutDuration: Duration.zero,
@@ -948,6 +962,7 @@ extension _ForkBookDetailRedesign on _BookDetailSheetContentState {
                 ? Image.file(File(heroUrl), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
                 : CachedNetworkImage(
                     imageUrl: heroUrl, fit: BoxFit.cover,
+                    cacheKey: CoverCache.keyFor(heroUrl),
                     httpHeaders: lib.mediaHeaders,
                     fadeInDuration: Duration.zero,
                     fadeOutDuration: Duration.zero,

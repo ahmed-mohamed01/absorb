@@ -15,6 +15,8 @@ import '../../services/fork/cover_frame.dart' show forkPortraitFrame;
 import '../../services/fork/dashboard_widgets_model.dart';
 import '../../services/fork/dashboard_layout_model.dart';
 import '../../services/fork/home_prefs.dart';
+import '../../services/fork/library_snapshot.dart';
+import '../../services/fork/saved_widgets.dart';
 import 'home_edit.dart';
 import 'scroll_haptics.dart';
 import '../wavy_progress_indicator.dart';
@@ -54,6 +56,12 @@ class ForkDashboardWidgetStrip extends StatefulWidget {
   /// The cover image address for a book, or null for a plain tile.
   final String? Function(String bookId) coverUrl;
 
+  /// True while Home's shelves are still loading. Until the first time it is
+  /// false the strip loads hidden, so it never shows ahead of the shelves
+  /// (its own fetch is usually done by then, but nothing waits for it);
+  /// after that it stays, so a later reload can't blink it.
+  final bool hold;
+
   /// Creates the strip; it loads its own data and saves the goal itself.
   const ForkDashboardWidgetStrip({
     super.key,
@@ -62,6 +70,7 @@ class ForkDashboardWidgetStrip extends StatefulWidget {
     required this.onOpenPlayer,
     required this.onOpenStats,
     required this.coverUrl,
+    this.hold = false,
   });
 
   @override
@@ -70,7 +79,18 @@ class ForkDashboardWidgetStrip extends StatefulWidget {
 
 class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> with WidgetsBindingObserver {
   ForkDashboardWidgets? _data;
+
+  // The account [_data] belongs to, on BookOrbit phones (the library
+  // snapshot): another account's strip is never shown.
+  String? _dataScope;
+
+  // True while [_data] is the copy saved on disk (`ForkSavedWidgets`) and
+  // no fetch has answered yet.
+  bool _fromSaved = false;
   int _generation = 0;
+
+  // Whether Home has stopped holding the strip back once; see [hold].
+  late bool _released = !widget.hold;
   final _player = AudioPlayerService();
 
   /// Ticks once a second while playing, so the playing row's bar moves even
@@ -105,7 +125,32 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
     _lastItemId = _player.currentItemId;
     _wasPlaying = _player.isPlaying;
     _player.addListener(_onPlayer);
+    // The last good payload shows at once, with the saved shelves.
+    _useSaved();
+    ForkSavedWidgets.notifier.addListener(_onSaved);
     _load(fresh: widget.refreshTick > 0);
+  }
+
+  bool get _snapshotOn => context.read<LibraryProvider>().forkSnapshotOn;
+
+  /// Takes the saved payload when nothing fetched for this account is
+  /// showing. True when it did.
+  bool _useSaved() {
+    if (!_snapshotOn) return false;
+    final scope = ForkLibrarySnapshot.currentScope;
+    if (_data != null && !_fromSaved && _dataScope == scope) return false;
+    final saved = ForkSavedWidgets.forScope(scope);
+    if (saved == null || identical(saved, _data)) return false;
+    _data = saved;
+    _dataScope = scope;
+    _fromSaved = true;
+    return true;
+  }
+
+  // The saved payload read at an account load arrived after this strip was
+  // built (it is built under the loading shimmer).
+  void _onSaved() {
+    if (mounted && _useSaved()) setState(() {});
   }
 
   // The library is told about every progress, status or file change; a
@@ -143,6 +188,7 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
   @override
   void dispose() {
     if (ForkHomeEdit.instance.reloadWidgets == _reloadForEdit) ForkHomeEdit.instance.reloadWidgets = null;
+    ForkSavedWidgets.notifier.removeListener(_onSaved);
     WidgetsBinding.instance.removeObserver(this);
     _library?.removeListener(_onLibrary);
     _tickerMode?.removeListener(_syncTimer);
@@ -229,12 +275,14 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
   @override
   void didUpdateWidget(ForkDashboardWidgetStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.hold) _released = true;
     if (oldWidget.refreshTick != widget.refreshTick) _load(fresh: true);
   }
 
   Future<void> _load({required bool fresh}) async {
     final generation = ++_generation;
     final api = context.read<AuthProvider>().apiService;
+    final scope = ForkLibrarySnapshot.currentScope;
     // Whether Customize hid the strip, read with the widgets so it never
     // shows and then vanishes.
     final (result, _) = await (
@@ -242,9 +290,17 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
       ForkHomePrefs.load(),
     ).wait;
     if (!mounted || generation != _generation) return;
-    // A failed refresh keeps what was showing.
-    if (result == null && fresh && api is BookOrbitApiService) return;
-    setState(() => _data = result);
+    final snapshot = _snapshotOn;
+    // An answer for the account signed in before a switch.
+    if (snapshot && ForkLibrarySnapshot.currentScope != scope) return;
+    // A failed refresh keeps what was showing, a saved copy included.
+    if (result == null && (fresh || _fromSaved) && api is BookOrbitApiService) return;
+    setState(() {
+      _data = result;
+      _dataScope = scope;
+      _fromSaved = false;
+    });
+    if (snapshot && result != null) ForkSavedWidgets.save(scope, result);
   }
 
   Future<bool> _setGoal(int goalBooks) async {
@@ -256,18 +312,23 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: ForkHomeEdit.instance,
-      builder: (context, _) {
-        final draft = ForkHomeEdit.instance.draft;
-        return draft == null ? _normal() : _editing(draft);
-      },
+    // Offstage keeps the strip loading while it is held back.
+    return Offstage(
+      offstage: !_released,
+      child: ListenableBuilder(
+        listenable: ForkHomeEdit.instance,
+        builder: (context, _) {
+          final draft = ForkHomeEdit.instance.draft;
+          return draft == null ? _normal() : _editing(draft);
+        },
+      ),
     );
   }
 
   Widget _normal() {
     final data = _data;
     if (data == null || data.widgets.isEmpty) return const SizedBox.shrink();
+    if (_dataScope != ForkLibrarySnapshot.currentScope && _snapshotOn) return const SizedBox.shrink();
     return ValueListenableBuilder<bool>(
       valueListenable: ForkHomePrefs.hideWidgets,
       builder: (context, hidden, row) => hidden ? const SizedBox.shrink() : row!,

@@ -1,4 +1,5 @@
 import '../services/fork/library_delete_access.dart'; // Fork
+import 'fork/account_look.dart'; // Fork
 import 'dart:async';
 import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -1263,6 +1264,7 @@ class AuthProvider extends ChangeNotifier {
   /// local URL with the new account's token, producing 401s.
   Future<void> _onAccountActivated() async {
     PlayerSettings.notifySettingsChanged();
+    await forkApplyAccountLook(); // Fork: sign-in kept the last account's look
     if (!AppPlatform.lacksPhonePlugins) {
       await EqualizerService().reloadForActiveAccount();
     }

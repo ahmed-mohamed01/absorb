@@ -3,6 +3,15 @@
 
 import '../api_service.dart';
 
+// The provider reaches the library snapshot through this import.
+export 'library_snapshot.dart';
+export 'offline_library_cache.dart'
+    show ForkOfflineLibraryCache, ForkOfflineCacheHost;
+export 'offline_continue.dart';
+export 'offline_percents.dart';
+export 'saved_widgets.dart';
+export 'snapshot_scope.dart';
+
 /// The untethered library flow: what the Library tab, Home and the player
 /// share now that one selected library no longer drives all three.
 class ForkLibraryFlow {
@@ -17,6 +26,17 @@ class ForkLibraryFlow {
 
   /// The Book Dock and the Watchlist are visited, not kept, so the Library
   /// tab reopens on the last real library.
-  static String? restoreLibraryId({required String? saved, required String? lastBook}) =>
-      isVirtualLibrary(saved) ? lastBook : saved;
+  static String? restoreLibraryId({
+    required String? saved,
+    required String? lastBook,
+  }) => isVirtualLibrary(saved) ? lastBook : saved;
+
+  /// Whether the library's last `updateAuth` ran signed in, from the key it
+  /// kept: null after a logout or before the first sign-in, and prefixed
+  /// `signed-out:` (the library provider's key) while a lapsed session shows
+  /// what is on the phone. Read from the key rather than the AuthProvider,
+  /// which is the same live object and already says signed in by the time
+  /// it notifies about a fresh sign-in.
+  static bool wasSignedIn(String? lastAuthKey) =>
+      lastAuthKey != null && !lastAuthKey.startsWith('signed-out:');
 }

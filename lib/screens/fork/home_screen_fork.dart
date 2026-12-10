@@ -20,7 +20,7 @@ extension _ForkHomeShelf on HomeScreenState {
     // Fork: on the Dashboard the cards' covers are the Library grid's.
     final covers = lib.homeDashboard && !desktop ? ForkDashboardCovers.of(context, items, _rectangleCovers ? forkPortraitFrame : 1.0) : null;
     Widget card(Map<String, dynamic> item) => RepaintBoundary(
-      child: _ContinueListeningCard(
+      child: ForkOfflineUnplayable(itemId: item['recentEpisode'] == null ? item['id'] as String? : null, child: _ContinueListeningCard(
         item: item,
         lib: lib,
         player: _player,
@@ -37,7 +37,7 @@ extension _ForkHomeShelf on HomeScreenState {
                 item['id'] is String
             ? () => _toggleSelection(item)
             : null,
-      ),
+      )),
     );
     return <Widget>[
       SliverToBoxAdapter(

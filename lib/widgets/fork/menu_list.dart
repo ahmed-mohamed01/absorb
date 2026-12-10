@@ -4,6 +4,7 @@ import '../../utils/app_platform.dart';
 import '../action_pill.dart';
 
 export 'book_menu_rows.dart';
+export 'book_share_sheet.dart' show showBookShareSheet;
 
 /// Menus are lists of rows rather than grids of boxes.
 bool get forkMenuLists => true;

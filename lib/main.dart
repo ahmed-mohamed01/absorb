@@ -68,6 +68,7 @@ import 'services/fork/unattended_listening.dart';
 import 'services/fork/cover_memory.dart';
 import 'widgets/fork/scroll_haptics.dart';
 import 'services/fork/haptics.dart';
+import 'widgets/fork/book_link_opener.dart'; // Fork
 import 'services/fork/cover_cache.dart';
 import 'services/fork/connection_warmer.dart';
 import 'widgets/fork/back_gesture.dart';
@@ -796,6 +797,7 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   void _queueSetupLink(Uri uri) {
+    if (forkQueueBookLink(context, uri)) return; // Fork
     if (TvPairLink.isTvLink(uri)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openTvLink(uri));
       return;

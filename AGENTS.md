@@ -66,6 +66,11 @@ python3 scripts/fork/drift.py --target upstream/main
 - commit-msg: the merge surface does not grow without a `Fork-Surface:` trailer.
 - Claude Code (`.claude/hooks/git-guard.sh`) refuses `--no-verify`, `commit -n`, hook rewiring and `--bump-all`. Codex and other agents: the same rules apply to you; follow them.
 
+### Fork settings
+
+- Every user-facing setting the fork adds goes on the Lectern page (`lib/widgets/fork/fork_settings_screen.dart`, Settings home > Lectern), in a fitting group, or on a page opened from it. Not in upstream sections, Advanced, a sheet or a screen of its own. This keeps fork settings in one place and off the merge surface.
+- Exceptions need the user's explicit OK, asked at commit time with the place and the reason. Then add `Settings-Placement: <where, and why the user approved it>` to the commit message. The commit-msg hook refuses new settings rows elsewhere, and new `ForkSettings` setters with no Lectern row, without it.
+
 ## 2. Compatibility
 
 - The official iOS and Android apps must keep working against the same servers. Do not change server-side data shapes, saved settings keys, or progress semantics that upstream reads.

@@ -3,12 +3,17 @@
 // loaded beside PlayerSettings' cached values. See FORK_NOTES.md.
 import 'dart:async';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'unattended_policy.dart';
+import '../../utils/app_platform.dart';
 import '../player_settings.dart';
 import '../scoped_prefs.dart';
 import 'bt_route_offset.dart';
 import 'haptics.dart';
 import 'home_prefs.dart';
+import 'library_snapshot.dart';
+import 'offline_library_cache.dart';
 import 'watchlist_view_prefs.dart';
 import 'sheet_opening.dart';
 import 'theme/theme_store.dart';
@@ -24,6 +29,7 @@ class ForkSettings {
   static const _unattendedNightOnlyKey = 'forkUnattendedNightOnly';
   static const _unattendedNightStartKey = 'forkUnattendedNightStart';
   static const _unattendedNightEndKey = 'forkUnattendedNightEnd';
+  static const _cacheLibraryOfflineKey = 'forkCacheLibraryOffline';
 
   /// Whether the Library grid, the Dashboard's shelves and their sheets and
   /// the author and narrator sheets draw each BookOrbit book in its own cover
@@ -55,6 +61,11 @@ class ForkSettings {
   static int unattendedNightStart = forkUnattendedNightStartDefault;
   static int unattendedNightEnd = forkUnattendedNightEndDefault;
 
+  /// Whether every book's details and grid cover are saved for offline
+  /// viewing over Wi-Fi (offline_library_cache.dart). Off by default: it is
+  /// a big download. BookOrbit phones only.
+  static bool cacheLibraryOffline = false;
+
   /// How stackable sheets open (sheet_opening.dart).
   static ForkSheetOpening sheetOpening = ForkSheetOpening.slide;
 
@@ -63,6 +74,11 @@ class ForkSettings {
     // Read now, without holding up the rest, so the Match Bluetooth delay
     // switch shows its saved state.
     unawaited(ForkBtRouteOffset.isAuto());
+    // Also at startup: the last account removed leaves no account load to
+    // prune its saved library (library snapshot, phones only).
+    if (!AppPlatform.lacksPhonePlugins) {
+      unawaited(ForkLibrarySnapshot.pruneRemovedAccounts());
+    }
     ownCoverShapes = await ScopedPrefs.getBool(_ownCoverShapesKey) ?? true;
     singleBookSeriesAsBooks =
         await ScopedPrefs.getBool(_singleBookSeriesKey) ?? true;
@@ -83,6 +99,9 @@ class ForkSettings {
     unattendedNightEnd =
         await ScopedPrefs.getInt(_unattendedNightEndKey) ??
         forkUnattendedNightEndDefault;
+    cacheLibraryOffline =
+        await ScopedPrefs.getBool(_cacheLibraryOfflineKey) ?? false;
+    await ForkOfflineLibraryCache.instance.loadSummary();
     sheetOpening = parseForkSheetOpening(
       await ScopedPrefs.getString(forkSheetOpenKey),
     );
@@ -123,6 +142,24 @@ class ForkSettings {
   static Future<void> setSheetOpening(ForkSheetOpening value) async {
     sheetOpening = value;
     await ScopedPrefs.setString(forkSheetOpenKey, value.name);
+  }
+
+  /// Whether Cache Library for offline viewing is on for the account
+  /// [scope] (`ScopedPrefs` scope), read from disk rather than this
+  /// account's copy in memory.
+  static Future<bool> cacheLibraryOfflineIn(String scope) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(
+          ScopedPrefs.keyForScope(scope, _cacheLibraryOfflineKey),
+        ) ??
+        false;
+  }
+
+  /// Saves the switch only; the Fork settings page starts or removes the
+  /// download.
+  static Future<void> setCacheLibraryOffline(bool value) async {
+    cacheLibraryOffline = value;
+    await ScopedPrefs.setBool(_cacheLibraryOfflineKey, value);
   }
 
   static Future<void> setOwnCoverShapes(bool value) async {

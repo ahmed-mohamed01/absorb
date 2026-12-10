@@ -66,7 +66,10 @@ Future<void>? _forkPrepareBookSheet(BuildContext context, String itemId) {
 
   // The grid's disk cache, which already holds the tapped card's cover.
   ImageProvider cover(String url) =>
-      CachedNetworkImageProvider(url, headers: lib.mediaHeaders, cacheManager: CoverCache.instance);
+      CachedNetworkImageProvider(url, headers: lib.mediaHeaders, cacheManager: CoverCache.instance,
+          // The key the page's cover uses (`_forkHeroCover`), so the warm
+          // image is the one it shows.
+          cacheKey: CoverCache.keyFor(url));
 
   Future<void> warm(String url) async {
     if (!context.mounted) return;
@@ -118,11 +121,25 @@ final _forkCoversWarming = <String, Future<void>>{};
 /// The item each open sheet was seeded with, until `_loadItem` replaces it.
 final _forkSeeds = Expando<Map<String, dynamic>>();
 
+/// The details each open sheet shows from Cache Library for offline viewing
+/// (`_forkLoadSavedDetail`), until a live fetch replaces them.
+final _forkSavedItems = Expando<Map<String, dynamic>>();
+
+/// Open sheets whose book has been looked for in the reader's cache
+/// (`_forkCheckCachedEbook`): whether it was found there.
+final _forkEbookCached = Expando<bool>();
+final _forkEbookCheck = Expando<Future<void>>();
+
+/// The main button of a book not on the phone, while the server can't be had.
+const _kOfflineRead = 'Offline, reconnect to read';
+const _kOfflinePlay = 'Offline, reconnect to play';
+
 extension _ForkBookDetail on _BookDetailSheetContentState {
   /// Also keeps the page and the sync state in step: a read-aloud the
   /// controller saw finish reloads the item, and progress changed on the page
   /// (a reset, a status) reloads the files' positions.
   void _forkPrefetchSync() {
+    if (_forkOfflineInPlay) unawaited(_forkCheckCachedEbook());
     final lib = context.read<LibraryProvider>();
     final sync = prefetchPositionSync(context.read<AuthProvider>(), lib, widget.itemId);
     if (sync == null) return;
@@ -222,6 +239,100 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
     setState(() => _item = null);
   }
 
+  /// Hooked in `_loadItem` once the server gave nothing (offline, or the
+  /// fetch failed: a VPN's 401 or 403, a timeout) and no download holds the
+  /// book: the details Cache Library for offline viewing saved stand in for
+  /// "Failed to load". True when they are shown. The skeleton (or the seed)
+  /// stays up while the file is read, so the page lands whole. A live book
+  /// on the page stays: `_loadItem` reruns after actions and polls, and one
+  /// that fails must not swap it for the older saved copy.
+  Future<bool> _forkLoadSavedDetail() async {
+    if (!mounted || !context.read<AuthProvider>().isBookOrbit) return false;
+    bool mayShow() => forkSavedDetailMayShow(
+        hasItem: _item != null, seed: _forkShowingSeed, saved: _forkShowingSaved);
+    if (!mayShow()) return false;
+    final saved = await context.read<LibraryProvider>().forkSavedDetail(widget.itemId);
+    if (saved == null || !mounted || !mayShow()) return false;
+    // Its buttons say what opens offline, so the reader cache is looked at
+    // first (at once when the page started the look).
+    await _forkCheckCachedEbook();
+    if (!mounted || !mayShow()) return false;
+    debugPrint('[BookDetail] showing saved details item=${widget.itemId}');
+    _forkSavedItems[this] = saved;
+    setState(() {
+      _item = saved;
+      _isLoading = false;
+    });
+    _loadCoverShape();
+    _deriveCoverScheme();
+    return true;
+  }
+
+  /// Called from `_forkLoadSeriesBooks`, which `_loadItem` runs once the
+  /// server's item is on the page: Cache Library for offline viewing keeps
+  /// that item too, so the book opens offline later. A book shown with local
+  /// metadata overrides is left to the runs, which save the server's copy.
+  void _forkOfferSavedDetail(ApiService api) {
+    final item = _item;
+    if (item == null || _hasLocalOverride || !mounted) return;
+    context.read<LibraryProvider>().forkOfferSavedDetail(api, item);
+  }
+
+  /// Whether the page shows saved details because the server can't be
+  /// reached: its buttons then act as offline.
+  bool get _forkShowingSaved => _item != null && identical(_item, _forkSavedItems[this]);
+
+  /// Whether the offline button texts of Cache Library for offline viewing
+  /// apply (`forkOfflineButtonsInPlay`); elsewhere the buttons are upstream's.
+  bool get _forkOfflineInPlay => forkOfflineButtonsInPlay(
+      showingSaved: _forkShowingSaved,
+      bookOrbit: context.read<AuthProvider>().isBookOrbit,
+      settingOn: forkCacheLibraryOfflineOn);
+
+  /// Whether this book's ebook can be opened without the server: kept or
+  /// downloaded on the phone, or in the reader's cache. Downloaded audio
+  /// alone doesn't open the reader.
+  bool get _forkEbookOnPhone =>
+      _cachedEbookFallback != null || (_forkEbookCached[this] ?? false) || forkEbookOnPhone(widget.itemId);
+
+  /// Looks for the book in the reader's cache, once per sheet, and says
+  /// when that is done, so the buttons never show "Offline, reconnect" for
+  /// a book found there a moment later. Upstream's `initState` lists the
+  /// cache for the file itself; this only checks the few names it could
+  /// have, without listing the folder on this thread.
+  Future<void> _forkCheckCachedEbook() =>
+      _forkEbookCheck[this] ??= forkEbookInReaderCache(widget.itemId).then((found) {
+        if (!mounted) return;
+        setState(() => _forkEbookCached[this] = found);
+      });
+
+  /// A main button that can't act until the connection is back; with no
+  /// [label], the same button blank while the phone is still looked at.
+  Widget _forkOfflineButton(Color accent, ColorScheme cs, TextTheme tt, String? label) {
+    final onAccent = _coverScheme?.onPrimary ?? cs.onPrimary;
+    return SizedBox(
+      height: 52,
+      child: Material(
+        color: accent.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(16),
+        child: label == null ? null : Center(
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.cloud_off_rounded, size: 22, color: onAccent),
+            const SizedBox(width: 8),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label,
+                    maxLines: 1,
+                    style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: onAccent)),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   /// Whether the sheet still shows the seed, not yet the fetched item.
   bool get _forkShowingSeed => _item != null && identical(_item, _forkSeeds[this]);
 
@@ -299,8 +410,24 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
     // [textPrimary] says which of them is the main one.
     bool dualCovers = false,
   }) {
+    // Offline, or showing saved details because the server can't be reached:
+    // only what is on the phone opens (upstream's buttons unless the offline
+    // cache is in play).
+    final offlineButtons = forkOfflineButtons(
+        offline: lib.isOffline,
+        showingSaved: _forkShowingSaved,
+        bookOrbit: auth.isBookOrbit,
+        settingOn: forkCacheLibraryOfflineOn,
+        ebookReadable: ebookFile != null && canReadEbook(ebookFile),
+        ebookOnPhone: _forkEbookOnPhone,
+        cacheChecked: _forkEbookCached[this] != null);
+    final cutOff = offlineButtons.cutOff;
+    final readButton = offlineButtons.read;
+    final ebookOpens = readButton == ForkReadButton.read;
     final Widget primaryButton = _lookingForNarration
         ? _lookingButton(accent, _coverScheme?.onPrimary ?? cs.onPrimary)
+        : (textPrimary && ebookFile != null && canReadEbook(ebookFile) && !ebookOpens)
+        ? _forkOfflineButton(accent, cs, tt, readButton == ForkReadButton.offline ? _kOfflineRead : null)
         : (textPrimary && ebookFile != null && canReadEbook(ebookFile))
         ?
         // Reading progress fills the button the same way listening progress
@@ -403,9 +530,13 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
             final showFill = fetching || (!needsDownload && progress >= 0.005 && !isFinished);
             // Offline with nothing to play: only the ebook may be on the
             // phone, and the Read button below still works.
-            if (lib.isOffline &&
+            if (cutOff &&
                 !showAbsorbingState &&
                 !DownloadService().isDownloaded(widget.itemId)) {
+              // Blank, same size, until the reader cache has been looked at.
+              if (offlineButtons.audio == ForkOfflineAudio.checking) {
+                return Material(color: accent.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(16));
+              }
               return Material(
                 color: accent.withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(16),
@@ -413,15 +544,23 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.cloud_off_rounded, size: 22, color: onAccent),
                     const SizedBox(width: 8),
+                    // Shrinks rather than cuts off: the button shares its
+                    // row with Read and More. The Read button beside it
+                    // already says the ebook opens, so "ebook only" is
+                    // left out here.
                     Flexible(
-                      child: Text(
-                        ebookFile != null && canReadEbook(ebookFile)
-                            ? l.absorbAudioNotDownloadedEbookOnly
-                            : l.absorbAudioNotDownloaded,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w600, color: onAccent),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          switch (offlineButtons.audio) {
+                            ForkOfflineAudio.upstream ||
+                            ForkOfflineAudio.upstreamEbookOnly => l.absorbAudioNotDownloaded,
+                            ForkOfflineAudio.reconnect || ForkOfflineAudio.checking => _kOfflinePlay,
+                          },
+                          maxLines: 1,
+                          style: tt.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w600, color: onAccent),
+                        ),
                       ),
                     ),
                   ]),
@@ -528,11 +667,12 @@ extension _ForkBookDetail on _BookDetailSheetContentState {
         : textPrimary
             ? ((media['narration'] != null || dualCovers) && !isEbookOnly
                 ? _secondaryIconButton(accent, Icons.headphones_rounded,
-                    lib.isOffline && !DownloadService().isDownloaded(widget.itemId) ? null : startListening,
+                    cutOff && !DownloadService().isDownloaded(widget.itemId) ? null : startListening,
                     progress: progress, tooltip: dualCovers ? _kListen : Wording.of(context).absorb)
                 : null)
             : (ebookFile != null && canReadEbook(ebookFile)
-                ? _secondaryIconButton(accent, Icons.menu_book_rounded, () => _openEbookReader(context, auth, ebookFile, title),
+                ? _secondaryIconButton(accent, Icons.menu_book_rounded,
+                    ebookOpens ? () => _openEbookReader(context, auth, ebookFile, title) : null,
                     progress: ebookProgressNow, tooltip: l.readEbook)
                 : null);
     return (primary: primaryButton, secondary: secondaryButton);

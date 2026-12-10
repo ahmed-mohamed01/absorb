@@ -27,4 +27,18 @@ void main() {
       expect(ForkLibraryFlow.restoreLibraryId(saved: null, lastBook: null), isNull);
     });
   });
+
+  group('wasSignedIn', () {
+    test('a fresh sign-in after a logout or on first use is not a repeat', () {
+      expect(ForkLibraryFlow.wasSignedIn(null), isFalse);
+    });
+
+    test('signing back in after a lapsed session is not a repeat', () {
+      expect(ForkLibraryFlow.wasSignedIn('signed-out:ahmed@https://example.test'), isFalse);
+    });
+
+    test('a key from a signed-in update means already signed in', () {
+      expect(ForkLibraryFlow.wasSignedIn('1@https://example.test'), isTrue);
+    });
+  });
 }

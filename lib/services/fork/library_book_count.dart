@@ -5,6 +5,10 @@
 // many books it holds. Upstream's "931/931 books" was that tile count, for a
 // library of about 1800 books.
 
+// The Library screen reaches the offline sort through this import.
+export 'library_snapshot.dart' show ForkLibrarySnapshot;
+export 'offline_library_sort.dart';
+
 /// The books behind a collapsed page's tiles: a series tile counts its books,
 /// anything else counts once.
 int forkBooksBehind(Iterable<Map<String, dynamic>> items) {

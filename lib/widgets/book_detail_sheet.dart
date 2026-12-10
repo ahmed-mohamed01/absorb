@@ -675,6 +675,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
       return;
     }
 
+    if (await _forkLoadSavedDetail()) return; // Fork: Cache Library for offline viewing
     _forkSeedFailed();
     if (mounted) setState(() => _isLoading = false);
   }

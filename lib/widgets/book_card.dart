@@ -103,6 +103,7 @@ class BookCard extends StatelessWidget {
       selectionMode: selectionMode,
       child: card,
     );
+    if (!selectionMode) return ForkOfflineUnplayable(itemId: itemId, child: hovered); // Fork: dimmed offline when not on the phone
     if (!selectionMode) return hovered;
     // Selection sits on top of the finished card rather than inside both
     // layouts: the overlay swallows the tap, so nothing below it can open a
