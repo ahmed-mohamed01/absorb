@@ -28,7 +28,7 @@ class ForkTtsSettingsTile extends StatelessWidget {
     return SettingsTile(
       icon: Icons.chrome_reader_mode_outlined,
       title: 'Text to speech',
-      subtitle: 'Read ebooks aloud when they have no narration',
+      subtitle: 'Read ebooks aloud',
       trailing: Icon(
         Icons.chevron_right_rounded,
         color: cs.onSurfaceVariant.withValues(alpha: 0.5),

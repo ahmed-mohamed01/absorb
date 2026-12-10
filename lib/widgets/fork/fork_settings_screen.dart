@@ -1,46 +1,56 @@
-// Fork-owned: the Fork settings page and its entry in Settings > Advanced.
+// Fork-owned: the Lectern settings page and its row on the Settings home.
 // Every setting only this fork has goes here, so Settings itself keeps one
-// hook line. See FORK_NOTES.md.
+// hook line. Built on upstream's SettingsPage and SettingsGroup so it looks
+// like every other settings page. See FORK_NOTES.md.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'theme/surfaces.dart'; // Fork
 
+import '../../providers/auth_provider.dart';
 import '../../providers/library_provider.dart';
 import '../../services/fork/library_snapshot.dart';
 import '../../services/fork/offline_library_cache.dart';
 import '../../services/fork/offline_library_cache_model.dart';
-
 import '../../services/fork/fork_settings.dart';
 import '../../services/fork/haptics.dart';
 import '../../services/fork/unattended_policy.dart';
+import '../../utils/app_platform.dart';
+import '../settings_tiles.dart';
+import 'tts_settings_screen.dart';
+import 'watchlist_settings.dart';
 
-/// The Fork settings row in Settings.
-class ForkSettingsTile extends StatelessWidget {
-  const ForkSettingsTile({super.key});
+/// The Lectern row on the Settings home, with the gap the rows around it use.
+class ForkLecternSectionTile extends StatelessWidget {
+  const ForkLecternSectionTile({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return ListTile(
-      leading: Icon(Icons.call_split_rounded, color: cs.primary),
-      title: const Text('Fork settings'),
-      subtitle: Text(
-        'Settings only this build has',
-        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-      ),
-      trailing: Icon(
-        Icons.chevron_right_rounded,
-        color: cs.onSurfaceVariant.withValues(alpha: 0.5),
-      ),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const ForkSettingsScreen()),
+    final theme = Theme.of(context);
+    // Tertiary marks the row as this build's without a colour of its own,
+    // so it follows every theme.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Theme(
+        data: theme.copyWith(
+          colorScheme: theme.colorScheme.copyWith(
+            primary: theme.colorScheme.tertiary,
+          ),
+        ),
+        child: SettingsSectionTile(
+          icon: Icons.import_contacts_rounded,
+          title: forkLecternTitle,
+          summary: 'Covers, offline, away checks, haptics',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const ForkSettingsScreen()),
+          ),
+        ),
       ),
     );
   }
 }
+
+const forkLecternTitle = 'Lectern';
 
 class ForkSettingsScreen extends StatefulWidget {
   const ForkSettingsScreen({super.key});
@@ -60,21 +70,6 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
     ForkHaptics.levelsSupported().then((v) {
       if (mounted) setState(() => _levelsSupported = v);
     });
-  }
-
-  /// On: the download starts shortly. Off: it stops and everything it
-  /// saved for this account goes, covers it fetched included.
-  Future<void> _setCacheLibraryOffline(BuildContext context, bool on) async {
-    ForkHaptics.toggle(on);
-    final lib = context.read<LibraryProvider>();
-    final scope = ForkLibrarySnapshot.currentScope;
-    await ForkSettings.setCacheLibraryOffline(on);
-    if (on) {
-      lib.forkStartOfflineCache();
-    } else {
-      unawaited(ForkOfflineLibraryCache.instance.turnOff(scope));
-    }
-    if (mounted) setState(() {});
   }
 
   static String _clock(BuildContext context, int minutes) =>
@@ -97,317 +92,379 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
     if (mounted) setState(() {});
   }
 
+  /// On: the download starts shortly. Off: it stops and everything it
+  /// saved for this account goes, covers it fetched included.
+  Future<void> _setCacheLibraryOffline(BuildContext context, bool on) async {
+    ForkHaptics.toggle(on);
+    final lib = context.read<LibraryProvider>();
+    final scope = ForkLibrarySnapshot.currentScope;
+    await ForkSettings.setCacheLibraryOffline(on);
+    if (on) {
+      lib.forkStartOfflineCache();
+    } else {
+      unawaited(ForkOfflineLibraryCache.instance.turnOff(scope));
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// A switch row that plays the toggle haptic, saves, then redraws.
+  Widget _switch({
+    required String title,
+    required String subtitle,
+    required bool value,
+    required Future<void> Function(bool) save,
+    bool buzz = true,
+  }) => SettingsSwitchTile(
+    title: title,
+    subtitle: subtitle,
+    value: value,
+    onChanged: (v) async {
+      if (buzz) ForkHaptics.toggle(v);
+      await save(v);
+      if (mounted) setState(() {});
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
+    final isBookOrbit = context.watch<AuthProvider>().isBookOrbit;
+    return SettingsPage(
+      title: forkLecternTitle,
+      child: Column(
+        children: [
+          _libraryGroup(),
+          // The library snapshot's condition (`forkSnapshotOn`): BookOrbit
+          // phones.
+          if (isBookOrbit && !AppPlatform.lacksPhonePlugins)
+            _offlineGroup(context),
+          _awayGroup(context),
+          _hapticsGroup(context),
+          SettingsGroup(
+            label: 'Features',
+            children: [
+              if (isBookOrbit) const WatchlistSettingsTile(),
+              const ForkTtsSettingsTile(),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _libraryGroup() => SettingsGroup(
+    label: 'Library',
+    children: [
+      _switch(
+        title: "Show each book's own cover shape",
+        subtitle: ForkSettings.ownCoverShapes
+            ? 'Ebooks portrait, audiobooks square'
+            : "Every cover follows the library's shape",
+        value: ForkSettings.ownCoverShapes,
+        save: ForkSettings.setOwnCoverShapes,
+      ),
+      _switch(
+        title: 'Display single-book series as individual books',
+        subtitle: ForkSettings.singleBookSeriesAsBooks
+            ? 'A one-book series shows as the book'
+            : 'A one-book series shows as a series',
+        value: ForkSettings.singleBookSeriesAsBooks,
+        save: ForkSettings.setSingleBookSeriesAsBooks,
+      ),
+    ],
+  );
+
+  /// Cache Library for offline viewing (BookOrbit phones), its subtitle the
+  /// download's progress and size. Disabled while turning off removes.
+  Widget _offlineGroup(BuildContext context) => SettingsGroup(
+    label: 'Offline',
+    children: [
+      ValueListenableBuilder<ForkOfflineCacheStatus>(
+        valueListenable: ForkOfflineLibraryCache.instance.status,
+        builder: (context, status, _) => SettingsSwitchTile(
+          title: 'Cache Library for offline viewing',
+          subtitle: forkOfflineCacheSummary(
+            on: ForkSettings.cacheLibraryOffline,
+            phase: status.phase,
+            done: status.done,
+            total: status.total,
+            bytes: status.bytes,
+          ),
+          value: ForkSettings.cacheLibraryOffline,
+          onChanged: status.phase == ForkCachePhase.removing
+              ? null
+              : (v) => _setCacheLibraryOffline(context, v),
+        ),
+      ),
+    ],
+  );
+
+  Widget _awayGroup(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: forkPageToolbarHeight(context),
-        title: forkPageTitle(context, const Text('Fork settings'), title: 'Fork settings'),
+    final nightOnly = ForkSettings.unattendedNightOnly;
+    final allDay =
+        ForkSettings.unattendedNightStart == ForkSettings.unattendedNightEnd;
+    Widget time(bool start) => _TimeChip(
+      label: _clock(
+        context,
+        start
+            ? ForkSettings.unattendedNightStart
+            : ForkSettings.unattendedNightEnd,
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text(
-              'Covers',
-              style: tt.titleSmall?.copyWith(
-                color: cs.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          SwitchListTile(
-            title: const Text("Each book's own cover shape"),
-            subtitle: Text(
-              ForkSettings.ownCoverShapes
-                  ? 'Ebooks are portrait and audiobooks square in the Library grid, Dashboard and author and narrator pages'
-                  : 'Every cover follows the library\'s cover shape',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            value: ForkSettings.ownCoverShapes,
-            onChanged: (v) async {
-              ForkHaptics.toggle(v);
-              await ForkSettings.setOwnCoverShapes(v);
-              if (mounted) setState(() {});
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-            child: Text(
-              'Series',
-              style: tt.titleSmall?.copyWith(
-                color: cs.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Show single-book series as books'),
-            subtitle: Text(
-              ForkSettings.singleBookSeriesAsBooks
-                  ? 'With Collapse series on, a series of one book shows as that book in the Library and author pages'
-                  : 'With Collapse series on, a series of one book shows as a series',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            value: ForkSettings.singleBookSeriesAsBooks,
-            onChanged: (v) async {
-              ForkHaptics.toggle(v);
-              await ForkSettings.setSingleBookSeriesAsBooks(v);
-              if (mounted) setState(() {});
-            },
-          ),
-          if (context.read<LibraryProvider>().forkSnapshotOn) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Text(
-                'Offline',
-                style: tt.titleSmall?.copyWith(
-                  color: cs.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            ValueListenableBuilder<ForkOfflineCacheStatus>(
-              valueListenable: ForkOfflineLibraryCache.instance.status,
-              builder: (context, status, _) => SwitchListTile(
-                title: const Text('Cache Library for offline viewing'),
-                subtitle: Text(
-                  forkOfflineCacheSummary(
-                    on: ForkSettings.cacheLibraryOffline,
-                    phase: status.phase,
-                    done: status.done,
-                    total: status.total,
-                    bytes: status.bytes,
+      onTap: () => _pickNightTime(start: start),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Its own label, with a moon and a tag, so it reads as playback
+        // behaviour beside the Sleep Timer rather than another display switch.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, 8),
+          child: Row(
+            children: [
+              Icon(Icons.bedtime_outlined, size: 16, color: cs.tertiary),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'Listening while away',
+                  style: tt.labelLarge?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
                   ),
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
-                value: ForkSettings.cacheLibraryOffline,
-                onChanged: status.phase == ForkCachePhase.removing
-                    ? null
-                    : (v) => _setCacheLibraryOffline(context, v),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: cs.tertiary.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  'WITH SLEEP TIMER',
+                  style: tt.labelSmall?.copyWith(
+                    color: cs.tertiary,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SettingsGroup(
+          children: [
+            _switch(
+              title: 'Ask if still listening',
+              subtitle: ForkSettings.stillListeningCheck
+                  ? 'Chime and fade, then pause if no reply'
+                  : 'Plays on however long you are away',
+              value: ForkSettings.stillListeningCheck,
+              save: ForkSettings.setStillListeningCheck,
+            ),
+            _switch(
+              title: "Don't finish books while away",
+              subtitle: ForkSettings.unattendedEndGuard
+                  ? "Pauses before the end if you're away"
+                  : "Books can finish while you're away",
+              value: ForkSettings.unattendedEndGuard,
+              save: ForkSettings.setUnattendedEndGuard,
+            ),
+            SettingsTile(
+              title: 'Away after',
+              trailing: DropdownButton<int>(
+                value:
+                    forkUnattendedMinuteChoices.contains(
+                      ForkSettings.unattendedMinutes,
+                    )
+                    ? ForkSettings.unattendedMinutes
+                    : forkUnattendedDefaultMinutes,
+                underline: const SizedBox.shrink(),
+                items: [
+                  for (final m in forkUnattendedMinuteChoices)
+                    DropdownMenuItem(value: m, child: Text('$m min')),
+                ],
+                onChanged: (m) async {
+                  if (m == null) return;
+                  await ForkSettings.setUnattendedMinutes(m);
+                  if (mounted) setState(() {});
+                },
               ),
             ),
-          ],
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-            child: Text(
-              'Listening while away',
-              style: tt.titleSmall?.copyWith(
-                color: cs.primary,
-                fontWeight: FontWeight.w600,
-              ),
+            _switch(
+              title: 'Only at night',
+              subtitle: !nightOnly
+                  ? 'Checks run at any hour'
+                  : allDay
+                  ? 'Same start and end, so checks run all day'
+                  : 'Checks run at night only',
+              value: nightOnly,
+              save: ForkSettings.setUnattendedNightOnly,
             ),
-          ),
-          SwitchListTile(
-            title: const Text('Ask if still listening'),
-            subtitle: Text(
-              'After ${ForkSettings.unattendedMinutes} min without a touch or a player control, a chime and a one-minute fade. '
-              'Tap, shake or press the headset to carry on; otherwise it pauses where it is and asks if you are there',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            value: ForkSettings.stillListeningCheck,
-            onChanged: (v) async {
-              ForkHaptics.toggle(v);
-              await ForkSettings.setStillListeningCheck(v);
-              if (mounted) setState(() {});
-            },
-          ),
-          SwitchListTile(
-            title: const Text("Don't finish books while away"),
-            subtitle: Text(
-              'Near the end of a book, after 10 min without a touch, the same chime and fade, '
-              'and a pause just before the end at the latest, so the book is not marked finished unheard',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            value: ForkSettings.unattendedEndGuard,
-            onChanged: (v) async {
-              ForkHaptics.toggle(v);
-              await ForkSettings.setUnattendedEndGuard(v);
-              if (mounted) setState(() {});
-            },
-          ),
-          SwitchListTile(
-            title: const Text('Only at night'),
-            subtitle: Text(
-              !ForkSettings.unattendedNightOnly
-                  ? 'Both checks run at any time of day'
-                  : ForkSettings.unattendedNightStart ==
-                        ForkSettings.unattendedNightEnd
-                  ? 'Night starts and ends at the same time, so both checks run all day'
-                  : 'Both checks run only between ${_clock(context, ForkSettings.unattendedNightStart)} and ${_clock(context, ForkSettings.unattendedNightEnd)}',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            value: ForkSettings.unattendedNightOnly,
-            onChanged: (v) async {
-              ForkHaptics.toggle(v);
-              await ForkSettings.setUnattendedNightOnly(v);
-              if (mounted) setState(() {});
-            },
-          ),
-          if (ForkSettings.unattendedNightOnly) ...[
-            ListTile(
-              title: const Text('Night starts'),
-              trailing: Text(
-                _clock(context, ForkSettings.unattendedNightStart),
-                style: tt.bodyMedium,
-              ),
-              onTap: () => _pickNightTime(start: true),
-            ),
-            ListTile(
-              title: const Text('Night ends'),
-              trailing: Text(
-                _clock(context, ForkSettings.unattendedNightEnd),
-                style: tt.bodyMedium,
-              ),
-              onTap: () => _pickNightTime(start: false),
-            ),
-          ],
-          ListTile(
-            title: const Text('Away after'),
-            subtitle: Text(
-              'How long without a touch counts as away',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            trailing: DropdownButton<int>(
-              value:
-                  forkUnattendedMinuteChoices.contains(
-                    ForkSettings.unattendedMinutes,
-                  )
-                  ? ForkSettings.unattendedMinutes
-                  : forkUnattendedDefaultMinutes,
-              underline: const SizedBox.shrink(),
-              items: [
-                for (final m in forkUnattendedMinuteChoices)
-                  DropdownMenuItem(value: m, child: Text('$m min')),
-              ],
-              onChanged: (m) async {
-                if (m == null) return;
-                await ForkSettings.setUnattendedMinutes(m);
-                if (mounted) setState(() {});
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-            child: Text(
-              'Haptics',
-              style: tt.titleSmall?.copyWith(
-                color: cs.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Vibration feedback'),
-            subtitle: Text(
-              ForkHaptics.enabled
-                  ? "On taps, switches, choices, long presses and swipes. Android's Touch feedback setting still applies"
-                  : 'No vibration anywhere in the app',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            value: ForkHaptics.enabled,
-            onChanged: (v) async {
-              await ForkHaptics.setEnabled(v);
-              ForkHaptics.toggle(v);
-              if (mounted) setState(() {});
-            },
-          ),
-          if (ForkHaptics.enabled) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<ForkHapticLevel>(
-                  showSelectedIcon: false,
-                  style: ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    shape: WidgetStatePropertyAll(
-                      RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+            if (nightOnly)
+              SettingsTile(
+                title: 'Night hours',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    time(true),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        'to',
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  ),
-                  segments: [
-                    ButtonSegment(
-                      value: ForkHapticLevel.light,
-                      label: const Text('Light'),
-                      enabled: _levelsSupported != false,
-                    ),
-                    const ButtonSegment(
-                      value: ForkHapticLevel.standard,
-                      label: Text('Standard'),
-                    ),
-                    ButtonSegment(
-                      value: ForkHapticLevel.strong,
-                      label: const Text('Strong'),
-                      enabled: _levelsSupported != false,
-                    ),
+                    time(false),
                   ],
-                  selected: {
-                    _levelsSupported == false
-                        ? ForkHapticLevel.standard
-                        : ForkHaptics.level,
-                  },
-                  // setLevel takes the level at once, so the tap's own
-                  // press, played just after, is a sample at it.
-                  onSelectionChanged: (v) async {
-                    await ForkHaptics.setLevel(v.first);
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _hapticsGroup(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final on = ForkHaptics.enabled;
+    return SettingsGroup(
+      label: 'Haptics',
+      children: [
+        SettingsSwitchTile(
+          title: 'Vibration feedback',
+          subtitle: on
+              ? 'On taps, switches and swipes'
+              : 'No vibration in the app',
+          value: on,
+          onChanged: (v) async {
+            await ForkHaptics.setEnabled(v);
+            ForkHaptics.toggle(v);
+            if (mounted) setState(() {});
+          },
+        ),
+        if (on) ...[
+          // Full width under its label: three segments beside a title would
+          // crowd a narrow phone.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  _levelsSupported == false
+                      ? 'Strength: this phone plays Standard only'
+                      : 'Strength',
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 8),
+                _StrengthPicker(
+                  supported: _levelsSupported,
+                  onChanged: () {
                     if (mounted) setState(() {});
                   },
                 ),
-              ),
+              ],
             ),
-            if (_levelsSupported == false)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  "This phone's vibration motor plays only Standard",
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ),
-            SwitchListTile(
-              title: const Text('Vibrate on taps'),
-              subtitle: Text(
-                'Buttons, tabs, list rows and the navigation bar',
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              value: ForkHaptics.taps,
-              onChanged: (v) async {
-                await ForkHaptics.setTaps(v);
-                if (mounted) setState(() {});
-              },
-            ),
-            SwitchListTile(
-              title: const Text('Tick while scrolling Currently reading'),
-              subtitle: Text(
-                'A faint tick for each card the shelf on Home moves past',
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              value: ForkHaptics.homeTicks,
-              onChanged: (v) async {
-                ForkHaptics.toggle(v);
-                await ForkHaptics.setHomeTicks(v);
-                if (mounted) setState(() {});
-              },
-            ),
-            SwitchListTile(
-              title: const Text('Tap at the end of a list'),
-              subtitle: Text(
-                'When a flung list runs into its top or bottom',
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              value: ForkHaptics.edgeBump,
-              onChanged: (v) async {
-                ForkHaptics.toggle(v);
-                await ForkHaptics.setEdgeBump(v);
-                if (mounted) setState(() {});
-              },
-            ),
-          ],
+          ),
+          _switch(
+            title: 'Vibrate on taps',
+            subtitle: ForkHaptics.taps
+                ? 'Buttons, tabs and list rows'
+                : 'No vibration on taps',
+            value: ForkHaptics.taps,
+            save: ForkHaptics.setTaps,
+            buzz: false,
+          ),
+          _switch(
+            title: 'Tick while scrolling',
+            subtitle: ForkHaptics.homeTicks
+                ? 'Each card on the Home shelf'
+                : 'The Home shelf scrolls quietly',
+            value: ForkHaptics.homeTicks,
+            save: ForkHaptics.setHomeTicks,
+          ),
+          _switch(
+            title: 'Bump at the end of a list',
+            subtitle: ForkHaptics.edgeBump
+                ? 'When a list hits its top or bottom'
+                : 'No bump at list ends',
+            value: ForkHaptics.edgeBump,
+            save: ForkHaptics.setEdgeBump,
+          ),
         ],
+      ],
+    );
+  }
+}
+
+/// Light, Standard and Strong. Light and Strong turn off on a phone whose
+/// motor plays only Standard.
+class _StrengthPicker extends StatelessWidget {
+  final bool? supported;
+  final VoidCallback onChanged;
+
+  const _StrengthPicker({required this.supported, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => SegmentedButton<ForkHapticLevel>(
+    showSelectedIcon: false,
+    style: ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    ),
+    segments: [
+      ButtonSegment(
+        value: ForkHapticLevel.light,
+        label: const Text('Light'),
+        enabled: supported != false,
+      ),
+      const ButtonSegment(
+        value: ForkHapticLevel.standard,
+        label: Text('Standard'),
+      ),
+      ButtonSegment(
+        value: ForkHapticLevel.strong,
+        label: const Text('Strong'),
+        enabled: supported != false,
+      ),
+    ],
+    selected: {
+      supported == false ? ForkHapticLevel.standard : ForkHaptics.level,
+    },
+    // setLevel takes the level at once, so the tap's own press, played just
+    // after, is a sample at it.
+    onSelectionChanged: (v) async {
+      await ForkHaptics.setLevel(v.first);
+      onChanged();
+    },
+  );
+}
+
+/// A night start or end time; tap to pick another.
+class _TimeChip extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _TimeChip({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+        ),
       ),
     );
   }

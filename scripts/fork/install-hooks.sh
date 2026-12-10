@@ -10,7 +10,7 @@ common=$(cd "$(git rev-parse --git-common-dir)" && pwd)
 dest="$common/fork-hooks"
 mkdir -p "$dest"
 cp "$top"/.githooks/* "$dest"/
-cp "$top"/scripts/fork/drift.py "$top"/scripts/fork/surface.py "$dest"/
+cp "$top"/scripts/fork/drift.py "$top"/scripts/fork/surface.py "$top"/scripts/fork/settings_gate.py "$dest"/
 chmod +x "$dest"/*
 git config --file "$common/config" core.hooksPath "$dest"
 git config --file "$common/config" rerere.enabled true
