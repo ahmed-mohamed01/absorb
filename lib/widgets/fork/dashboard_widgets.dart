@@ -54,6 +54,12 @@ class ForkDashboardWidgetStrip extends StatefulWidget {
   /// The cover image address for a book, or null for a plain tile.
   final String? Function(String bookId) coverUrl;
 
+  /// True while Home's shelves are still loading. Until the first time it is
+  /// false the strip loads hidden, so it never shows ahead of the shelves
+  /// (its own fetch is usually done by then, but nothing waits for it);
+  /// after that it stays, so a later reload can't blink it.
+  final bool hold;
+
   /// Creates the strip; it loads its own data and saves the goal itself.
   const ForkDashboardWidgetStrip({
     super.key,
@@ -62,6 +68,7 @@ class ForkDashboardWidgetStrip extends StatefulWidget {
     required this.onOpenPlayer,
     required this.onOpenStats,
     required this.coverUrl,
+    this.hold = false,
   });
 
   @override
@@ -71,6 +78,9 @@ class ForkDashboardWidgetStrip extends StatefulWidget {
 class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> with WidgetsBindingObserver {
   ForkDashboardWidgets? _data;
   int _generation = 0;
+
+  // Whether Home has stopped holding the strip back once; see [hold].
+  late bool _released = !widget.hold;
   final _player = AudioPlayerService();
 
   /// Ticks once a second while playing, so the playing row's bar moves even
@@ -229,6 +239,7 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
   @override
   void didUpdateWidget(ForkDashboardWidgetStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.hold) _released = true;
     if (oldWidget.refreshTick != widget.refreshTick) _load(fresh: true);
   }
 
@@ -256,12 +267,16 @@ class _ForkDashboardWidgetStripState extends State<ForkDashboardWidgetStrip> wit
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: ForkHomeEdit.instance,
-      builder: (context, _) {
-        final draft = ForkHomeEdit.instance.draft;
-        return draft == null ? _normal() : _editing(draft);
-      },
+    // Offstage keeps the strip loading while it is held back.
+    return Offstage(
+      offstage: !_released,
+      child: ListenableBuilder(
+        listenable: ForkHomeEdit.instance,
+        builder: (context, _) {
+          final draft = ForkHomeEdit.instance.draft;
+          return draft == null ? _normal() : _editing(draft);
+        },
+      ),
     );
   }
 

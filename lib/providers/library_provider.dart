@@ -133,7 +133,7 @@ class LibraryProvider extends ChangeNotifier
       _listeningToDownloads = true;
       DownloadService().addListener(_onDownloadsChanged);
     }
-    final wasAuthenticated = _auth?.isAuthenticated ?? false;
+    final wasAuthenticated = ForkLibraryFlow.wasSignedIn(_lastAuthKey); // Fork
     _auth = auth;
     ForkThemeSync.attach(auth.isAuthenticated ? auth.apiService : null); // Fork
 

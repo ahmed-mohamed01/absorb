@@ -19,4 +19,13 @@ class ForkLibraryFlow {
   /// tab reopens on the last real library.
   static String? restoreLibraryId({required String? saved, required String? lastBook}) =>
       isVirtualLibrary(saved) ? lastBook : saved;
+
+  /// Whether the library's last `updateAuth` ran signed in, from the key it
+  /// kept: null after a logout or before the first sign-in, and prefixed
+  /// `signed-out:` (the library provider's key) while a lapsed session shows
+  /// what is on the phone. Read from the key rather than the AuthProvider,
+  /// which is the same live object and already says signed in by the time
+  /// it notifies about a fresh sign-in.
+  static bool wasSignedIn(String? lastAuthKey) =>
+      lastAuthKey != null && !lastAuthKey.startsWith('signed-out:');
 }
