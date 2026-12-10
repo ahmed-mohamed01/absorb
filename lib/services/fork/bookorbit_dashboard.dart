@@ -8,12 +8,19 @@ part of '../api_service.dart';
 /// The book's own cover frame, so screens can draw each book in the shape
 /// of its primary file.
 Map<String, dynamic> _forkWithFrame(Map<String, dynamic> item, Object? frame) {
-  if (frame is String && item['media'] is Map) {
-    (item['media'] as Map)['coverAspectRatio'] = frame == '1/1' ? 1.0 : 2 / 3;
-  }
+  _forkSetFrame(item, frame);
   // Every card and detail item passes through here: keep the last one per
   // book for the detail sheet to paint from (bookorbit_perf.dart).
   _forkRememberItem(item);
+  return item;
+}
+
+/// The frame alone, for items that must not be remembered (the offline
+/// cache's details).
+Map<String, dynamic> _forkSetFrame(Map<String, dynamic> item, Object? frame) {
+  if (frame is String && item['media'] is Map) {
+    (item['media'] as Map)['coverAspectRatio'] = frame == '1/1' ? 1.0 : 2 / 3;
+  }
   return item;
 }
 

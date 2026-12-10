@@ -1,8 +1,16 @@
 // Fork-owned: the Fork settings page and its entry in Settings > Advanced.
 // Every setting only this fork has goes here, so Settings itself keeps one
 // hook line. See FORK_NOTES.md.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'theme/surfaces.dart'; // Fork
+
+import '../../providers/library_provider.dart';
+import '../../services/fork/library_snapshot.dart';
+import '../../services/fork/offline_library_cache.dart';
+import '../../services/fork/offline_library_cache_model.dart';
 
 import '../../services/fork/fork_settings.dart';
 import '../../services/fork/haptics.dart';
@@ -52,6 +60,21 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
     ForkHaptics.levelsSupported().then((v) {
       if (mounted) setState(() => _levelsSupported = v);
     });
+  }
+
+  /// On: the download starts shortly. Off: it stops and everything it
+  /// saved for this account goes, covers it fetched included.
+  Future<void> _setCacheLibraryOffline(BuildContext context, bool on) async {
+    ForkHaptics.toggle(on);
+    final lib = context.read<LibraryProvider>();
+    final scope = ForkLibrarySnapshot.currentScope;
+    await ForkSettings.setCacheLibraryOffline(on);
+    if (on) {
+      lib.forkStartOfflineCache();
+    } else {
+      unawaited(ForkOfflineLibraryCache.instance.turnOff(scope));
+    }
+    if (mounted) setState(() {});
   }
 
   static String _clock(BuildContext context, int minutes) =>
@@ -136,6 +159,38 @@ class _ForkSettingsScreenState extends State<ForkSettingsScreen> {
               if (mounted) setState(() {});
             },
           ),
+          if (context.read<LibraryProvider>().forkSnapshotOn) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Text(
+                'Offline',
+                style: tt.titleSmall?.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            ValueListenableBuilder<ForkOfflineCacheStatus>(
+              valueListenable: ForkOfflineLibraryCache.instance.status,
+              builder: (context, status, _) => SwitchListTile(
+                title: const Text('Cache Library for offline viewing'),
+                subtitle: Text(
+                  forkOfflineCacheSummary(
+                    on: ForkSettings.cacheLibraryOffline,
+                    phase: status.phase,
+                    done: status.done,
+                    total: status.total,
+                    bytes: status.bytes,
+                  ),
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                value: ForkSettings.cacheLibraryOffline,
+                onChanged: status.phase == ForkCachePhase.removing
+                    ? null
+                    : (v) => _setCacheLibraryOffline(context, v),
+              ),
+            ),
+          ],
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
             child: Text(

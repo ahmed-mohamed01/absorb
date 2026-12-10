@@ -5,6 +5,8 @@ import '../api_service.dart';
 
 // The provider reaches the library snapshot through this import.
 export 'library_snapshot.dart';
+export 'offline_library_cache.dart'
+    show ForkOfflineLibraryCache, ForkOfflineCacheHost;
 export 'offline_continue.dart';
 export 'offline_percents.dart';
 export 'saved_widgets.dart';
@@ -24,8 +26,10 @@ class ForkLibraryFlow {
 
   /// The Book Dock and the Watchlist are visited, not kept, so the Library
   /// tab reopens on the last real library.
-  static String? restoreLibraryId({required String? saved, required String? lastBook}) =>
-      isVirtualLibrary(saved) ? lastBook : saved;
+  static String? restoreLibraryId({
+    required String? saved,
+    required String? lastBook,
+  }) => isVirtualLibrary(saved) ? lastBook : saved;
 
   /// Whether the library's last `updateAuth` ran signed in, from the key it
   /// kept: null after a logout or before the first sign-in, and prefixed

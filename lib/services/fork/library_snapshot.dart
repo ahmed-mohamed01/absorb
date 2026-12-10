@@ -6,6 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../user_account_service.dart';
+import 'cover_cache.dart';
+import 'offline_library_cache_store.dart';
 import 'snapshot_scope.dart';
 
 // Fork-owned: what the app last fetched for a library, kept on disk so Home
@@ -15,6 +17,8 @@ import 'snapshot_scope.dart';
 //   home_<library>.json    Home's shelves as last fetched
 //   items_<library>.json   every item of the library, stripped
 //   series_<library>.json  every series of the library, stripped
+//   details/               Cache Library for offline viewing's books
+//                          (offline_library_cache_store.dart)
 // Nothing here is held in memory: files are read when asked for and decoded
 // off the UI thread. See FORK_NOTES.md.
 
@@ -66,6 +70,25 @@ class ForkLibrarySnapshot {
       root = _root = Directory(path);
     }
     return Directory('${root.path}/${forkSnapshotFolder(scope)}');
+  }
+
+  /// The account's snapshot folder (which may not exist yet).
+  static Future<Directory> folderFor(String scope) => _dir(scope);
+
+  /// Takes one cover out of the cover cache; tests set their own.
+  @visibleForTesting
+  static Future<void> Function(String key)? removeCover;
+
+  /// The covers Cache Library for offline viewing downloaded for an account
+  /// whose folder is being deleted: the folder only holds their keys.
+  static Future<void> _dropOfflineCovers(Directory folder) async {
+    final keys = await ForkOfflineDetailStore.inScopeFolder(folder).deleteAll();
+    final remove = removeCover ?? (k) => CoverCache.instance.removeFile(k);
+    for (final k in keys) {
+      try {
+        await remove(k);
+      } catch (_) {}
+    }
   }
 
   /// The account's Home shelves as last saved, with the Home's id. Decoded
@@ -125,6 +148,7 @@ class ForkLibrarySnapshot {
       for (final f
           in everything ? folders : forkOrphanFolders(folders, known)) {
         debugPrint('[Snapshot] removing a removed account\'s saved library');
+        await _dropOfflineCovers(Directory('${root.path}/$f'));
         await Directory('${root.path}/$f').delete(recursive: true);
       }
       if (known.isEmpty && !everything) return;

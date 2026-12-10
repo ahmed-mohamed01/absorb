@@ -57,6 +57,79 @@ extension ForkLibrarySnapshotAccess on LibraryProvider {
     unawaited(_forkRefreshLibrary(api, scope, libraryId));
   }
 
+  /// A book's details as Cache Library for offline viewing saved them, for
+  /// its sheet offline or when the server can't be reached; null when none
+  /// were saved. Its cover version is registered, so the sheet asks for the
+  /// cover the cache holds.
+  Future<Map<String, dynamic>?> forkSavedDetail(String itemId) async {
+    if (!forkSnapshotOn) return null;
+    final scope = ForkLibrarySnapshot.currentScope;
+    final item = await ForkOfflineLibraryCache.instance.read(scope, itemId);
+    if (item == null || ForkLibrarySnapshot.currentScope != scope) return null;
+    _forkRegisterCovers([item]);
+    return item;
+  }
+
+  /// A book's sheet fetched its detail online: Cache Library for offline
+  /// viewing keeps it too, when on for this account
+  /// (`ForkOfflineLibraryCache.offerDetail`). Nothing is fetched. BookOrbit
+  /// phones only; watchlist and Book Dock items are no books it saves.
+  /// [api] is the service the sheet fetched with: one that is no longer the
+  /// signed-in account's (an answer landing after an account switch) saves
+  /// nothing, nor does a scope this account load isn't for.
+  void forkOfferSavedDetail(ApiService api, Map<String, dynamic> item) {
+    final id = item['id'];
+    if (!forkSnapshotOn || id is! String || !identical(api, _api)) return;
+    if (ApiService.isWatchlistItem(id) || ApiService.isBookDockItem(id)) return;
+    final scope = ForkLibrarySnapshot.currentScope;
+    if (!_forkScope.allows(scope, _accountLoadGeneration)) return;
+    unawaited(ForkOfflineLibraryCache.instance.offerDetail(scope, item));
+  }
+
+  /// Cache Library for offline viewing was turned on: start shortly, not at
+  /// the next Home load.
+  void forkStartOfflineCache() =>
+      _forkScheduleOfflineCache(after: const Duration(seconds: 2));
+
+  /// Arms Cache Library for offline viewing for this account load
+  /// (`ForkOfflineLibraryCache.schedule`, which waits for the app to be idle
+  /// and does nothing while the setting is off). Its book lists are the
+  /// library snapshot's, refreshed first when stale.
+  void _forkScheduleOfflineCache({
+    Duration after = ForkOfflineLibraryCache.idleDelay,
+  }) {
+    final api = _api;
+    if (!forkSnapshotOn || isOffline || api is! BookOrbitApiService) return;
+    final scope = ForkLibrarySnapshot.currentScope;
+    final generation = _accountLoadGeneration;
+    ForkOfflineLibraryCache.instance.schedule(
+      ForkOfflineCacheHost(
+        scope: scope,
+        api: api,
+        isCurrent: () =>
+            generation == _accountLoadGeneration &&
+            ForkLibrarySnapshot.currentScope == scope &&
+            !isOffline &&
+            forkSnapshotOn,
+        libraryIds: () => [
+          for (final l in _libraries)
+            if (l is Map &&
+                l['id'] is String &&
+                l['id'] != BookOrbitApiService.dashboardLibraryId &&
+                !ForkLibraryFlow.isVirtualLibrary(l['id'] as String) &&
+                !isPodcastLibraryId(l['id'] as String))
+              l['id'] as String,
+        ],
+        listOf: (libraryId) async {
+          await _forkRefreshLibrary(api, scope, libraryId);
+          return (await ForkLibrarySnapshot.read(scope, 'items', libraryId))
+              ?.data;
+        },
+      ),
+      after: after,
+    );
+  }
+
   /// The selected library's items as last saved, for the offline Library
   /// tab. Read from disk each time; null when none were saved.
   Future<List<Map<String, dynamic>>?> forkCachedItems() =>
@@ -285,6 +358,8 @@ extension _ForkLibrarySnapshot on LibraryProvider {
   /// otherwise lasted until the restore chain got to them, seconds on a slow
   /// phone).
   void _forkReadShelvesEarly() {
+    // Another account (or none): the offline cache's run stops.
+    ForkOfflineLibraryCache.instance.cancel();
     // Desktop and web keep upstream's behaviour: no snapshot at all.
     _forkStaleHome = null;
     _forkProvisional = null;
@@ -383,6 +458,8 @@ extension _ForkLibrarySnapshot on LibraryProvider {
     if (!forkSnapshotOn) return;
     final scope = ForkLibrarySnapshot.currentScope;
     if (!_forkScope.allows(scope, _accountLoadGeneration)) return;
+    // Home has loaded: the offline cache may start once the app is idle.
+    _forkScheduleOfflineCache();
     // A BookOrbit Home that lost a shelf to an error is shown as fetched
     // but not saved over the whole one.
     final partial = forkPartialHomes.isPartial(homeId);
