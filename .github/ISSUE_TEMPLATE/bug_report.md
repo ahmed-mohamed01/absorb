@@ -13,8 +13,8 @@ assignees: ''
 **Device Info**
 - Device: (e.g. Pixel 8, iPhone 15)
 - OS Version: (e.g. Android 15, iOS 18.1)
-- Absorb Version: 
-- ABS Server Version: 
+- Lectern Version: 
+- Server (BookOrbit or Audiobookshelf) and version: 
 
 **Describe the Bug**
 A clear description of what's happening.

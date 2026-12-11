@@ -7,7 +7,7 @@ export 'lectern_ids.dart' show forkServerKindTag;
 
 /// The fork's GitHub repo, owner/name. Update checks read its releases, not
 /// upstream's.
-const forkRepoSlug = 'ahmed-mohamed01/absorb';
+const forkRepoSlug = 'ahmed-mohamed01/lectern';
 const forkRepoUrl = 'https://github.com/$forkRepoSlug';
 
 /// Bugs & feature requests.

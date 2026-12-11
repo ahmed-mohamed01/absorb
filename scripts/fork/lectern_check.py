@@ -123,7 +123,10 @@ def forbidden_ids():
             raise SystemExit(f"git grep failed: {result.stderr.strip()}")
         out = result.stdout
         for line in out.splitlines():
-            found.append(f"{line.split(':', 2)[0]}:{line.split(':', 2)[1]}  {what}")
+            path, no, text = line.split(":", 2)
+            if text.lstrip().startswith(("//", "*", "<!--", "#")):
+                continue  # a comment naming the old form is not the app showing it
+            found.append(f"{path}:{no}  {what}")
     return found
 
 
