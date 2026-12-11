@@ -94,6 +94,7 @@ import 'fork/edit_metadata_page.dart';
 import 'fork/cover_flight.dart';
 import 'fork/mini_player.dart' show ForkMiniPlayer; // Fork
 import 'fork/theme/backdrop.dart'; // Fork
+import '../services/fork/hidden_settings.dart'; // Fork
 part 'fork/book_detail_fork.dart';
 part 'fork/book_detail_redesign.dart';
 part 'fork/watchlist_detail.dart';
@@ -3772,7 +3773,7 @@ class _BookDetailSheetContentState extends State<_BookDetailSheetContent> {
     if (_needsNarrationDownload(auth)) {
       if (mounted) setState(() => _isAbsorbing = false);
       if (DownloadService().isDownloading(widget.itemId)) {
-        showOverlayToast(context, AppLocalizations.of(context)!.narrationDownloadStarted, icon: Icons.download_rounded);
+        showOverlayToast(context, forkNarrationDownloadStarted(AppLocalizations.of(context)!), icon: Icons.download_rounded); // Fork
         return;
       }
       await showNarrationDownloadDialog(

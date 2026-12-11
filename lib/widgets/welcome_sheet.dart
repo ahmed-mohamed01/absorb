@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
 import 'fork/menu_list.dart'; // Fork
+import '../services/fork/hidden_settings.dart'; // Fork
 
 /// Shows a one-time welcome dialog explaining the Absorb terminology and a
 /// couple of essential gestures. Kept short on purpose - the previous version
@@ -53,6 +54,7 @@ class _WelcomeDialog extends StatelessWidget {
                 style: tt.bodySmall
                     ?.copyWith(color: cs.onSurface.withValues(alpha: 0.6))),
             const SizedBox(height: 18),
+            if (!forkForcePlainWording(l.localeName)) // Fork: no Absorb words in English
             _section(
               cs, tt,
               icon: Icons.menu_book_rounded,

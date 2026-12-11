@@ -11,6 +11,7 @@ export 'offline_continue.dart';
 export 'offline_percents.dart';
 export 'saved_widgets.dart';
 export 'snapshot_scope.dart';
+export 'hidden_settings.dart';
 
 /// The untethered library flow: what the Library tab, Home and the player
 /// share now that one selected library no longer drives all three.

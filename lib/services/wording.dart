@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/fork/menu_list.dart'; // Fork
+import 'fork/hidden_settings.dart'; // Fork
 
 /// Whether to use classic player vocabulary ("Play", "Now Playing", "Finished")
 /// instead of the Absorb-themed vocabulary ("Absorb", "Absorbing", "Fully
@@ -16,12 +17,12 @@ class Wording {
   const Wording._(this._l, this.classic);
 
   static Wording of(BuildContext context) =>
-      Wording._(AppLocalizations.of(context)!, classicWordingNotifier.value);
+      from(AppLocalizations.of(context)!); // Fork
 
   /// For code that already holds the strings but has no context to hand -
   /// helpers called from a build method's callee, mostly.
   static Wording from(AppLocalizations l) =>
-      Wording._(l, classicWordingNotifier.value);
+      Wording._(l, classicWordingNotifier.value || forkForcePlainWording(l.localeName)); // Fork
 
   // ── Card primary action ──
   String get absorb => classic ? 'Play' : _l.absorb;

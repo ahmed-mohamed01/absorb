@@ -38,6 +38,7 @@ import '../widgets/card_buttons.dart';
 import '../widgets/episode_list_sheet.dart';
 import '../main.dart' show flatNotifier;
 import '../widgets/fork/theme/backdrop.dart'; // Fork
+import '../services/fork/hidden_settings.dart'; // Fork
 import '../widgets/home_customize_sheet.dart';
 import '../widgets/playlist_detail_sheet.dart';
 import '../widgets/collection_detail_sheet.dart';
@@ -1644,7 +1645,7 @@ class _ContinueListeningCardState extends State<_ContinueListeningCard> {
         !NarrationService.instance.hasLocalAudio(itemId)) {
       setState(() => _isLoading = false);
       if (DownloadService().isDownloading(itemId)) {
-        showOverlayToast(context, AppLocalizations.of(context)!.narrationDownloadStarted,
+        showOverlayToast(context, forkNarrationDownloadStarted(AppLocalizations.of(context)!), // Fork
             icon: Icons.download_rounded);
         return;
       }

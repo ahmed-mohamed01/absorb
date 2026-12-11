@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../services/chromecast_service.dart';
 import '../services/wording.dart';
+import '../services/fork/hidden_settings.dart'; // Fork
 import '../utils/app_platform.dart';
 
 class CardButtonDef {
@@ -34,7 +35,7 @@ String localizedCardButtonLabel(AppLocalizations l, CardButtonDef def) {
     case 'history':
       return l.playbackHistory;
     case 'remove':
-      return classicWordingNotifier.value ? 'Remove from Now Playing' : l.removeFromAbsorbing;
+      return classicWordingNotifier.value || forkForcePlainWording(l.localeName) ? 'Remove from Now Playing' : l.removeFromAbsorbing; // Fork
     case 'car':
       return l.carModeTitle;
     case 'notes':

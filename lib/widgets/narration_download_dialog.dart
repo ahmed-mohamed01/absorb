@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../services/download_service.dart';
 import 'card_buttons.dart' show showErrorToast;
 import 'overlay_toast.dart';
+import '../services/fork/hidden_settings.dart'; // Fork
 
 /// An Audiobookshelf EPUB that reads itself aloud plays from the phone, so
 /// its narration is downloaded first. Says so ([heading] and [message] for
@@ -60,6 +61,6 @@ Future<bool> showNarrationDownloadDialog(
     return false;
   }
   debugPrint('[Narration] $itemId: download started from the question');
-  showOverlayToast(context, l.narrationDownloadStarted, icon: Icons.download_rounded);
+  showOverlayToast(context, forkNarrationDownloadStarted(l), icon: Icons.download_rounded); // Fork
   return true;
 }

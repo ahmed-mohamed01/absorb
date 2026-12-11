@@ -2823,6 +2823,7 @@ class SettingsScreenState extends State<SettingsScreen> {
               snappyTransitionsNotifier.value = v;
             } : null,
           ),
+          if (!forkForcePlainWording(l.localeName)) // Fork
           SettingsSwitchTile(
             title: 'Classic wording',
             subtitle: _classicWording
@@ -4627,6 +4628,7 @@ class SettingsScreenState extends State<SettingsScreen> {
               } : null,
             ),
           ],
+          if (kForkShowGoodreadsToggle) // Fork
           SettingsSwitchTile(
             title: l.showGoodreadsButton,
             subtitle: _showGoodreadsButton
@@ -6336,7 +6338,7 @@ Widget _serverKindTag(ColorScheme cs, TextTheme tt, bool bookOrbit) => Container
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
-        bookOrbit ? 'absORB' : 'ABSorb',
+        forkServerKindTag(bookOrbit), // Fork
         style: tt.labelSmall?.copyWith(
           color: cs.onSurfaceVariant,
           fontWeight: FontWeight.w600,
