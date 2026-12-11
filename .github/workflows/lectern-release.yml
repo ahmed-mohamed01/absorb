@@ -1,0 +1,122 @@
+name: Lectern Release
+
+# The fork's own release: builds the github-flavor APKs (universal and per
+# ABI), signed with the fork key, and publishes them as a GitHub release that
+# the in-app update check and Obtainium read. Run it from the Actions tab or
+# with `gh workflow run lectern-release.yml`.
+#
+# Version: upstream's name from pubspec.yaml (pubspec stays as upstream has
+# it), with Lectern's own build number, upstream build x 100 + a counter
+# (scripts/fork/next_build_number.py). Tag v<version>-<build>, e.g.
+# v1.15.1-31201, for full releases and pre-releases alike.
+#
+# Signing secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS (see FORK_NOTES.md, Releases).
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Pre-release? Only reaches people who turned on pre-releases in Settings"
+        required: false
+        type: boolean
+        default: false
+      notes:
+        description: "Release notes (optional; the commit list since the last release is added below)"
+        required: false
+        type: string
+        default: ""
+
+# Two runs at once would pick the same build number.
+concurrency:
+  group: lectern-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish Lectern APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      - name: Work out the version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RAW=$(grep '^version:' pubspec.yaml | sed 's/version: *//')
+          VERSION="${RAW%%+*}"
+          BASE="${RAW##*+}"
+          BUILD=$(gh release list --limit 1000 --json tagName -q '.[].tagName' \
+            | python3 scripts/fork/next_build_number.py "$VERSION" "$BASE")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION-$BUILD" >> "$GITHUB_OUTPUT"
+          echo "Lectern $VERSION build $BUILD (upstream build $BASE)"
+
+      - name: Set up Android signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEY_ALIAS" ]; then
+            echo "Signing secrets are missing; see FORK_NOTES.md, Releases." >&2
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/lectern.jks"
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=$RUNNER_TEMP/lectern.jks
+          EOF
+
+      - name: Build universal and per-ABI APKs
+        run: bash scripts/build-github-apks --build-number=${{ steps.version.outputs.build }}
+
+      - name: Check the package and signer
+        run: |
+          APK=$(ls build/app/outputs/apk/github/release/*-all-universal.apk)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$APK" | grep -q "package: name='com.ahmed.lectern' versionCode='${{ steps.version.outputs.build }}'" \
+            || { echo "Not a Lectern build with code ${{ steps.version.outputs.build }}" >&2; exit 1; }
+          "$BT/apksigner" verify --print-certs "$APK" | grep "SHA-256"
+
+      - name: Name the APKs for Lectern
+        run: |
+          cd build/app/outputs/apk/github/release
+          for apk in absorb-*.apk; do mv "$apk" "lectern-${apk#absorb-}"; done
+          ls -l
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRE: ${{ inputs.prerelease }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          ARGS=(--title "Lectern ${TAG#v}" --target "$GITHUB_SHA" --generate-notes)
+          [ -n "$NOTES" ] && ARGS+=(--notes "$NOTES")
+          [ "$PRE" = "true" ] && ARGS+=(--prerelease) || ARGS+=(--latest)
+          gh release create "$TAG" build/app/outputs/apk/github/release/lectern-*.apk "${ARGS[@]}"
+
+      - name: Remove the signing files
+        if: always()
+        run: rm -f android/key.properties "$RUNNER_TEMP/lectern.jks"

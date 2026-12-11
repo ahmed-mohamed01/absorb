@@ -141,6 +141,7 @@ Upstream code the fork replaces. `scripts/fork/drift.py` lists upstream commits 
 | `lib/widgets/fork/reader_long_press.dart` | `forkIsLongPress`: a finger held over `kForkLongPress` (400 ms, the swipe gate's time) may be selecting a word. `forkHeldPressTaps` decides what its lift does: a tap only when no word got selected, in the app or on the page (`absorbHasSelection`), and no tap when the page cannot be asked. Without it a long press on a word in a side tap zone turned the page (seen in Flip). |
 | `scripts/fork/lectern_check.py` | The Lectern rename check for syncs: upstream ids back in the tree, rename hooks that a merge dropped (widget signal swap, update channel), translated strings the generated override misses, and (`--target`) lines upstream added that name Absorb, use `absorb://` or `com.barnabas.absorb` (method channels excepted). Exit 1 when anything is found. |
 | `.github/README.md` | Lectern's front page on GitHub. GitHub shows a README in `.github/` ahead of the root one, so upstream's `README.md` stays untouched and merges cleanly. The repo is `ahmed-mohamed01/lectern` (renamed from `absorb` in December 2026; GitHub redirects the old name). |
+| `.github/workflows/lectern-release.yml`, `scripts/fork/next_build_number.py`, `test/fork/lectern_release_test.dart` | The fork's release: builds the github-flavor APKs signed with the fork key and publishes a GitHub release (see Releases). The test pins that the update check reads its tags and APK names. |
 | `.github/FUNDING.yml` (deleted) | Removed so the repo shows no Sponsor button pointing at upstream's donations. If an upstream sync changes it, keep it deleted. |
 | `scripts/fork/drift.py` | The drift check: lists upstream commits that changed code the fork replaces (the Copies and bypasses table), `--bump` marks a row reviewed, `--check` confirms every row still resolves. |
 | `scripts/fork/surface.py` | The merge surface: fork lines in upstream files, per file; `--staged --gate` refuses a commit that grows it without a `Fork-Surface:` trailer. |
@@ -694,6 +695,23 @@ Then read the log of each changed file (`git log <last synced commit>..upstream/
 | `lib/services/api_service.dart`, `lib/services/bookorbit_api_service.dart` (refresh guard) | `import 'fork/refresh_retry.dart'` and `part 'fork/bookorbit_refresh_guard.dart'` (one line each); `_sendRefresh` hands itself to `_forkSendRefresh` with one early `return` (its sends inside run in a zone that skips the hook), and the fork's `_sendPasswordSessionRenewal` sends its `_post` through it (two lines). Fixes sign-outs after a short connection drop or a VPN coming up mid-refresh. | No |
 | `lib/main.dart` (book sharing) | `_queueSetupLink` hands shared book links to `forkQueueBookLink` first (one line, plus the import). | No |
 | `android/app/src/main/AndroidManifest.xml` (book sharing) | Declares `ForkShareReceiver` with a `SEND` `text/plain` filter, labelled Open in Lectern (seven `<!-- Fork -->` lines). | No |
+
+## Releases
+
+Releases come from `.github/workflows/lectern-release.yml`, run by hand from the Actions tab (Lectern Release, Run workflow) or with `gh workflow run lectern-release.yml --ref fork`, optionally `-f prerelease=true -f notes="..."`. It builds the universal and per-ABI github-flavor APKs, checks they are `com.ahmed.lectern` signed with the fork key, and publishes release `v<version>-<build>` with `lectern-*.apk` files, which the in-app update check and Obtainium read.
+
+- Version: upstream's name and build from `pubspec.yaml`, which stays as upstream has it. Lectern's build number is upstream's x 100 plus a counter (`scripts/fork/next_build_number.py`): 31201, 31202, then 31301 after a sync to upstream build 313. Android only installs a higher build number, so the numbers only grow.
+- Local builds of the release app id (`com.ahmed.lectern`) get upstream's plain build number (312), which cannot install over a release. Test locally with the `dev` flavor, or pass `--build-number` above the latest release.
+- Signing: the fork key `absorb-fork.jks` (alias `absorbfork`, SHA-256 `c7579d26...`), kept in 1Password with its passwords and a second copy off this laptop. Losing it means no update can install over Lectern again. The workflow reads four repo secrets, set once from the machine that has the key:
+
+```bash
+base64 -i ~/.android/absorb-fork.jks | gh secret set ANDROID_KEYSTORE_BASE64 -R ahmed-mohamed01/lectern
+gh secret set ANDROID_KEY_ALIAS -R ahmed-mohamed01/lectern --body absorbfork
+gh secret set ANDROID_KEYSTORE_PASSWORD -R ahmed-mohamed01/lectern
+gh secret set ANDROID_KEY_PASSWORD -R ahmed-mohamed01/lectern
+```
+
+- Upstream's workflows (All Platforms, Android, GitHub APK Only, iOS, Whisper GPU, Windows) are turned off in the repo's Actions settings, not edited: they publish to the Play Store and App Store with upstream's accounts.
 
 ## Lectern rename: names kept as Absorb
 
