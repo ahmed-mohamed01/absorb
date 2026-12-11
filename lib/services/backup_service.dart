@@ -5,6 +5,7 @@ import '../utils/episode_key.dart';
 import '../widgets/nav_hold_options.dart'
     show navHoldTabs, navHoldPrefKey, navHoldMenuPrefKey;
 import 'audio_player_service.dart';
+import 'fork/fork_backup.dart'; // Fork
 import 'fork/reader_font_service.dart'; // Fork
 import 'scoped_prefs.dart';
 import 'sleep_timer_service.dart';
@@ -507,6 +508,7 @@ class BackupService {
       if (settingsSync.isNotEmpty) 'settingsSync': settingsSync,
       'accounts': accounts,
       'customHeaders': customHeaders,
+      forkBackupKey: await forkBackupExport(), // Fork
     };
   }
 
@@ -1171,6 +1173,7 @@ class BackupService {
       await prefs.setString('custom_download_path', customDownloadPath);
     }
 
+    await forkBackupImport(data); // Fork
     PlayerSettings.notifySettingsChanged();
   }
 }

@@ -16,6 +16,7 @@ import '../services/settings_sync_service.dart';
 import '../widgets/overlay_toast.dart';
 import 'sync_connection_screen.dart';
 import '../services/fork/settings_sync_bookorbit.dart'; // Fork
+import '../services/fork/fork_backup.dart'; // Fork
 
 /// Backup and sync in one place. They were separate screens, but a backup taken
 /// with login info is what sets sync up on a second phone - a relationship
@@ -207,7 +208,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
       final jsonStr = const JsonEncoder.withIndent('  ').convert(data);
       final now = DateTime.now();
       final datePart = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final fileName = 'absorb_backup_$datePart.absorb';
+      final fileName = 'lectern_backup_$datePart.absorb'; // Fork
 
       final bytes = Uint8List.fromList(utf8.encode(jsonStr));
 
@@ -305,6 +306,7 @@ class _BackupSyncScreenState extends State<BackupSyncScreen> {
                   ],
                 ),
               ],
+              forkRestoreWarning(data), // Fork
             ],
           ),
           actions: [
