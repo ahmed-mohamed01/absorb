@@ -15,6 +15,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'l10n/app_localizations.dart';
+import 'l10n/fork/lectern_strings.dart'; // Fork
 
 import 'package:device_info_plus/device_info_plus.dart';
 
@@ -75,6 +76,7 @@ import 'widgets/fork/back_gesture.dart'; // Fork
 import 'services/fork/theme/theme_store.dart'; // Fork
 import 'widgets/fork/theme/theme_reveal.dart'; // Fork
 import 'widgets/fork/theme/route_backdrop.dart'; // Fork
+import 'services/fork/lectern_ids.dart'; // Fork
 
 /// Global notifier so any widget (e.g. settings) can change the theme instantly.
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.dark);
@@ -557,7 +559,7 @@ class AbsorbApp extends StatelessWidget {
 
             return MaterialApp(
               navigatorKey: rootNavigatorKey,
-              title: 'Absorb',
+              title: forkAppName, // Fork
               debugShowCheckedModeBanner: false,
               scrollBehavior:
                   AppPlatform.lacksPhonePlugins ? const _AppScrollBehavior() : null,
@@ -589,7 +591,7 @@ class AbsorbApp extends StatelessWidget {
                     }
                   : (c, child) => forkScrollHapticsBuilder(c, forkThemeRevealBuilder(c, forkAttentionBuilder(c, child))), // Fork
               locale: overrideLocale,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: [forkLecternStringsDelegate, ...AppLocalizations.localizationsDelegates], // Fork
               supportedLocales: AppLocalizations.supportedLocales,
               localeResolutionCallback: (locale, supportedLocales) {
                 if (locale != null) {

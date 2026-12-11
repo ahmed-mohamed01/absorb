@@ -1,5 +1,14 @@
 /// Where the fork's own links go, in place of upstream's.
-const forkRepoUrl = 'https://github.com/ahmed-mohamed01/absorb';
+library;
+
+// Settings imports this file already, so the server tag rides along
+// rather than costing settings_screen.dart another import.
+export 'lectern_ids.dart' show forkServerKindTag;
+
+/// The fork's GitHub repo, owner/name. Update checks read its releases, not
+/// upstream's.
+const forkRepoSlug = 'ahmed-mohamed01/absorb';
+const forkRepoUrl = 'https://github.com/$forkRepoSlug';
 
 /// Bugs & feature requests.
 const forkIssuesUrl = '$forkRepoUrl/issues';

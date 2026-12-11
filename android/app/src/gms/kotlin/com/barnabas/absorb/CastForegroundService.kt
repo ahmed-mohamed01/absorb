@@ -57,7 +57,7 @@ class CastForegroundService : Service() {
             "Chromecast session",
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = "Keeps Absorb running while casting so listening stats sync."
+            description = "Keeps Lectern running while casting so listening stats sync." // Fork
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -74,7 +74,7 @@ class CastForegroundService : Service() {
             PendingIntent.getActivity(this, 0, it, flags)
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Absorb")
+            .setContentTitle("Lectern") // Fork
             .setContentText("Casting")
             .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_MIN)

@@ -14,6 +14,7 @@ import '../services/scoped_prefs.dart';
 import 'tv_login_screen.dart';
 import '../services/server_backend.dart';
 import '../services/tv_pairing.dart';
+import '../services/fork/lectern_ids.dart'; // Fork
 
 /// The TV's sign-in: a QR code the phone scans to hand over a sign-in of the
 /// TV's own, with the usual sign-in screen one press away for anyone
@@ -219,7 +220,7 @@ class _TvPairScreenState extends State<TvPairScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Absorb', style: tt.titleLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
+                      Text(forkAppName, style: tt.titleLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)), // Fork
                       const SizedBox(height: 12),
                       Text(l.tvSignInTitle, style: tt.displaySmall?.copyWith(fontWeight: FontWeight.w600)),
                       const SizedBox(height: 28),

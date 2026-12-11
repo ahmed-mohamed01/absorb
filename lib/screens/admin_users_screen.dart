@@ -24,6 +24,7 @@ import '../utils/app_platform.dart';
 import '../utils/share_origin.dart';
 import '../widgets/tints.dart';
 import '../widgets/fork/theme/surfaces.dart' show kForkCentreCovers; // Fork
+import '../services/fork/lectern_ids.dart'; // Fork
 
 class AdminUsersScreen extends StatefulWidget {
   final List<dynamic> users;
@@ -844,7 +845,7 @@ class _UserDetailScreenState extends State<_UserDetailScreen> {
     final serverUrl = urlCtrl.text.trim();
     if (serverUrl.isEmpty) return;
 
-    final key = await api.createApiKey(name: 'Absorb setup: $username', userId: userId);
+    final key = await api.createApiKey(name: '$forkAppName setup: $username', userId: userId); // Fork
     final token = key?['apiKey'] as String?;
     if (token == null || token.isEmpty) {
       if (mounted) {
@@ -908,7 +909,7 @@ class _UserDetailScreenState extends State<_UserDetailScreen> {
 
     final result = await FilePicker.platform.saveFile(
       dialogTitle: l.adminSetupFileSaveTitle,
-      fileName: 'absorb_setup_$safeName.absorb',
+      fileName: 'lectern_setup_$safeName.absorb', // Fork
       type: FileType.any,
       bytes: bytes,
     );

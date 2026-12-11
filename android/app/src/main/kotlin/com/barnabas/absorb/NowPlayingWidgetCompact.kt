@@ -205,7 +205,7 @@ class NowPlayingWidgetCompact : AppWidgetProvider() {
                 }
             } else {
                 // Idle state
-                views.setTextViewText(R.id.widget_title, "Absorb")
+                views.setTextViewText(R.id.widget_title, "Lectern") // Fork
                 views.setTextViewText(R.id.widget_author, "Not playing")
                 views.setViewVisibility(R.id.widget_author, View.VISIBLE)
                 views.setViewVisibility(R.id.widget_controls, View.GONE)

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'fork/lectern_ids.dart'; // Fork
 
 /// iOS only: present the system dictionary (UIReferenceLibraryViewController -
 /// offline, the user's own downloaded dictionaries, any language). Android has
@@ -73,7 +74,7 @@ class DictionaryService {
       final resp = await http.get(
         Uri.parse(
             'https://en.wiktionary.org/api/rest_v1/page/definition/${Uri.encodeComponent(word)}'),
-        headers: const {'User-Agent': 'Absorb audiobook app'},
+        headers: const {'User-Agent': '$forkAppName audiobook app'}, // Fork
       ).timeout(const Duration(seconds: 8));
       if (resp.statusCode == 404) {
         return DictionaryResult(DictionaryStatus.notFound, word);

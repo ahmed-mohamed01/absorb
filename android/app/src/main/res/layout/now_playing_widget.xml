@@ -42,7 +42,7 @@
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:paddingTop="12dp"
-            android:text="Absorb"
+            android:text="Lectern"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold"

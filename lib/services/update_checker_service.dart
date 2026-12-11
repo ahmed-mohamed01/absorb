@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'update_policy.dart';
+import 'fork/fork_links.dart'; // Fork
 
 class UpdateInfo {
   final String latestVersion;
@@ -47,7 +48,7 @@ int? betaNumberFromReleaseNotes(String notes) {
 }
 
 class UpdateCheckerService {
-  static const _repo = 'pounat/absorb'; // Update this to your repo
+  static const _repo = forkRepoSlug; // Fork: the fork's own releases
   static const _checkInterval = Duration(hours: 12);
   static const _dismissedKey = 'update_dismissed_version';
   static const _lastCheckKey = 'update_last_check';

@@ -183,7 +183,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
   /// Names Absorb on the highlights and sessions it saves, on servers that
   /// show it. Older ones refuse a field they don't know.
   Future<Map<String, String>> _clientName() async =>
-      (await _features()).contains('client-name') ? {'clientName': ApiService.clientName} : const {};
+      (await _features()).contains('client-name') ? {'clientName': forkLecternText(ApiService.clientName)} : const {}; // Fork
 
   Future<Set<String>> _features() async {
     final origin = ApiService._originOf(_cleanBaseUrl) ?? _cleanBaseUrl;
@@ -483,7 +483,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final model = [ApiService.deviceManufacturer, ApiService.deviceModel]
         .where((s) => s.isNotEmpty)
         .join(' ');
-    final label = model.isEmpty ? 'Absorb' : 'Absorb on $model';
+    final label = forkLecternText(model.isEmpty ? 'Absorb' : 'Absorb on $model'); // Fork
     return label.length > 100 ? label.substring(0, 100) : label;
   }
 
@@ -6117,7 +6117,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final name = [ApiService.deviceManufacturer, ApiService.deviceModel]
         .where((s) => s.isNotEmpty)
         .join(' ');
-    return name.isEmpty ? 'Absorb' : name;
+    return name.isEmpty ? forkAppName : name; // Fork
   }
 
   Future<void> _rememberSessionDevice(String bookId, String startedAtIso) async {
@@ -6756,7 +6756,7 @@ class BookOrbitApiService extends ApiService implements BookOrbitTokenSource {
     final out = <String, Map<String, String>>{};
     try {
       final prefs = await SharedPreferences.getInstance();
-      for (final (key, client) in [(_sessionDevicesKey, ApiService.clientName), (_watchSessionsKey, 'AbsorbWear')]) {
+      for (final (key, client) in [(_sessionDevicesKey, forkLecternText(ApiService.clientName)), (_watchSessionsKey, 'AbsorbWear')]) { // Fork
         final raw = prefs.getString(key);
         if (raw == null) continue;
         for (final e in (jsonDecode(raw) as Map<String, dynamic>).entries) {

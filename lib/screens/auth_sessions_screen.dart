@@ -8,6 +8,7 @@ import '../models/auth_session.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/desktop_page_body.dart';
 import '../widgets/overlay_toast.dart';
+import '../services/fork/lectern_ids.dart'; // Fork
 
 class AuthSessionsScreen extends StatefulWidget {
   const AuthSessionsScreen({super.key});
@@ -226,6 +227,7 @@ class AuthSessionTile extends StatelessWidget {
     final userAgent = session.userAgent ?? '';
     if (userAgent.startsWith('AbsorbWear/')) return 'AbsorbWear';
     if (userAgent.startsWith('Absorb/')) return 'Absorb';
+    if (userAgent.startsWith('$forkAppName/')) return forkAppName; // Fork
     return session.deviceInfo?.deviceLabel ??
         session.deviceInfo?.browserName ??
         unknownDeviceLabel;

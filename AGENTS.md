@@ -52,6 +52,12 @@ python3 scripts/fork/surface.py
 python3 scripts/fork/drift.py --target upstream/main
 ```
 
+1a. Run the Lectern rename check before the merge and again after it. Upstream's new "Absorb", `absorb://` and `com.barnabas.absorb` merge without conflicts; rename each with a hook or leave it on purpose, and rerun `dart run scripts/fork/make_lectern_strings.dart` when it says so:
+
+```bash
+python3 scripts/fork/lectern_check.py --target upstream/main
+```
+
 2. Each hit is an upstream change to code the fork replaced. Port it to the fork replacement, or decide it does not apply. Then bump that row: `python3 scripts/fork/drift.py --bump <upstream file> --to upstream/main`. Never bump a row you have not reviewed; `--bump-all` is blocked for agents.
 2a. Judge "does not apply" on merit, not on what the fork already has. Compare the fork's code with upstream's new code part by part, on anything that matters for the app, at least: correctness and edge cases; what the user sees and feels (looks, motion, accessibility); offline, slow and error handling; performance, memory and battery; security; compatibility with the official apps and the server; consistency with the rest of upstream; and upkeep (simpler code, smaller merge surface, test coverage). Take every part upstream does as well or better; keep the fork's only where it is better, and say how. Never lose a fork feature to do it (Flip turns, timing-index read-along): when adopting upstream whole would drop one, port upstream's fixes and improvements into the fork code instead. Drop the fork version only when upstream covers its features too (see "Upstream first").
 2b. Confirm before you decide. List every drift hit and every conflict beyond a one-line hook, each with your recommendation (port, or does not apply, and why), then stop and wait for the user's answer. Do not port, bump rows or commit the merge before it. A subagent reports this list to the session that started it, which asks the user.

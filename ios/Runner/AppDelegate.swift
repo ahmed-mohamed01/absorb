@@ -367,12 +367,12 @@ let flutterEngine = FlutterEngine(name: "SharedEngine", project: nil, allowHeadl
       "com.barnabas.absorb.widget.skipForward",
       "com.barnabas.absorb.host.takeover",
     ]
-    for name in names {
+    for name in names.map(forkLecternSignal) { // Fork
       CFNotificationCenterAddObserver(
         center, observer,
         { (_, observer, name, _, _) in
           guard let observer = observer,
-                let rawName = name?.rawValue as String? else { return }
+                let rawName = (name?.rawValue as String?).map(forkUpstreamSignal) else { return } // Fork
           NSLog("[WidgetDebug] AppDelegate received Darwin notification: %@", rawName)
           let appDelegate = Unmanaged<AppDelegate>.fromOpaque(observer).takeUnretainedValue()
 
@@ -733,7 +733,7 @@ let flutterEngine = FlutterEngine(name: "SharedEngine", project: nil, allowHeadl
         }
         result(true)
       case "getGroupContainerPath":
-        if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.barnabas.absorb") {
+        if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.ahmed.lectern") { // Fork
           NSLog("[WidgetDebug] getGroupContainerPath resolved: %@", url.path)
           result(url.path)
         } else {

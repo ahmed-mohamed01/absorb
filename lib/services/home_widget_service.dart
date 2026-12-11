@@ -27,6 +27,7 @@ import 'android_auto_service.dart';
 import 'app_icon_service.dart';
 import 'fork/open_routes_model.dart';
 import 'fork/stats_widget_presence.dart';
+import 'fork/lectern_ids.dart'; // Fork
 
 const String _androidWidgetName = 'NowPlayingWidget';
 const String _androidWidgetCompactName = 'NowPlayingWidgetCompact';
@@ -39,7 +40,7 @@ const String _androidWidgetPackage = 'com.barnabas.absorb';
 const String _iOSWidgetName = 'NowPlayingWidget';
 const String _iOSArtWidgetName = 'NowPlayingArtWidget';
 const String _iOSStatsWidgetName = 'StatsWidget';
-const String _appGroupId = 'group.com.barnabas.absorb';
+const String _appGroupId = forkAppGroup; // Fork
 const Duration _statsThrottle = Duration(minutes: 15);
 
 class HomeWidgetService {

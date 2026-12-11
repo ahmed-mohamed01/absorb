@@ -49,6 +49,7 @@ import 'fork/request_views.dart'; // Fork
 import 'fork/tts_settings.dart'; // Fork
 import 'fork/refresh_retry.dart'; // Fork
 import 'fork/server_cover_shapes.dart'; // Fork
+import 'fork/lectern_ids.dart'; // Fork
 
 part 'bookorbit_api_service.dart';
 part 'bookorbit_admin_api.dart';
@@ -275,7 +276,7 @@ class ApiService {
   // The installed application id. The dev flavor installs beside the stable
   // app under its own id, so anything that names the package at runtime (the
   // cover content provider's authority) reads this rather than assuming.
-  static String packageName = 'com.barnabas.absorb'; // set by initVersion()
+  static String packageName = forkAppId; // set by initVersion() // Fork
 
   /// Version plus build (e.g. "1.9.1+198") for logs. `appVersion` stays clean
   /// because it's also sent to the server as clientVersion.
@@ -677,7 +678,7 @@ class ApiService {
   bool get hasRefreshToken => _refreshToken?.isNotEmpty == true;
   bool get isLegacyToken => _isLegacyToken;
 
-  static String get userAgent => 'Absorb/$appVersionFull';
+  static String get userAgent => '$forkAppName/$appVersionFull'; // Fork
 
   Map<String, String> get _headers => {
         ...customHeaders,
@@ -2283,7 +2284,7 @@ class ApiService {
   /// The device descriptor ABS attaches to playback sessions. Shared by the
   /// /play session calls and the client-owned local-session calls.
   Map<String, dynamic> get _deviceInfo => {
-        'clientName': clientName,
+        'clientName': forkLecternText(clientName), // Fork
         'clientVersion': appVersion,
         'deviceId': deviceId,
         'deviceName': '${deviceManufacturer.isNotEmpty ? "$deviceManufacturer " : ""}$deviceModel'.trim(),
@@ -2296,7 +2297,7 @@ class ApiService {
   /// device id and would otherwise rename this phone's listening too.
   Map<String, dynamic> get _readingDeviceInfo => {
         ..._deviceInfo,
-        'clientName': 'Absorb (ebook)',
+        'clientName': '$forkAppName (ebook)', // Fork
         'deviceId': '$deviceId-ebook',
       };
 

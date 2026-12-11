@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../utils/server_url.dart';
 import 'server_backend.dart';
+import 'fork/lectern_ids.dart'; // Fork
 
 class SetupLinkData {
   final String serverUrl;
@@ -40,12 +41,12 @@ class SetupLinkException implements Exception {
 }
 
 class SetupLinkService {
-  static const scheme = 'absorb';
+  static const scheme = forkScheme; // Fork
   static const host = 'setup';
   static const _maxEncodedLength = 16000;
 
   static bool isSetupLink(Uri uri) =>
-      uri.scheme.toLowerCase() == scheme && uri.host.toLowerCase() == host;
+      forkIsSetupScheme(uri.scheme) && uri.host.toLowerCase() == host; // Fork
 
   static Uri createLink(Map<String, dynamic> payload) {
     parsePayload(payload);
@@ -109,7 +110,7 @@ class SetupLinkService {
 
   static SetupLinkData parseLink(Uri uri) {
     if (!isSetupLink(uri) || uri.pathSegments.length != 1) {
-      throw const SetupLinkException('Not an Absorb setup link');
+      throw const SetupLinkException('Not a $forkAppName setup link'); // Fork
     }
 
     final encoded = uri.pathSegments.single;

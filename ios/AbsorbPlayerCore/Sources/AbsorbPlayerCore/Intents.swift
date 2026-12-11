@@ -4,7 +4,7 @@ import Foundation
 
 /// App group used by the host app, the widget extension, and these
 /// intents. Hardcoded so the package has no setup at the call site.
-public let absorbAppGroup = "group.com.barnabas.absorb"
+public let absorbAppGroup = "group.com.ahmed.lectern" // Fork
 
 // MARK: - Helpers
 
@@ -12,6 +12,7 @@ public let absorbAppGroup = "group.com.barnabas.absorb"
 /// the package so widget intents (and any future Siri/Live Activity
 /// intents) share the same wakeup mechanism.
 public func postAbsorbDarwinNotification(_ name: String) {
+  let name = forkLecternSignal(name) // Fork
   NSLog("[WidgetDebug] postDarwinNotification: %@", name)
   let center = CFNotificationCenterGetDarwinNotifyCenter()
   CFNotificationCenterPostNotification(center, CFNotificationName(name as CFString), nil, nil, true)

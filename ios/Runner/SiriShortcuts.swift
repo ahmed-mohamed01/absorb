@@ -12,11 +12,11 @@ enum SiriIntentError: Error, CustomLocalizedStringResourceConvertible {
 
   var localizedStringResource: LocalizedStringResource {
     switch self {
-    case .nothingPlaying: return "Nothing is playing in Absorb."
-    case .nothingToResume: return "There's nothing to resume in Absorb yet."
+    case .nothingPlaying: return "Nothing is playing in Lectern." // Fork
+    case .nothingToResume: return "There's nothing to resume in Lectern yet." // Fork
     case .noTimer: return "There's no sleep timer running."
-    case .notAnswering: return "Absorb didn't answer in time. Try again in a moment."
-    case .couldNotPlay: return "Absorb couldn't start that book."
+    case .notAnswering: return "Lectern didn't answer in time. Try again in a moment." // Fork
+    case .couldNotPlay: return "Lectern couldn't start that book." // Fork
     }
   }
 }
@@ -91,7 +91,7 @@ struct ResumeListeningIntent: AudioPlaybackIntent {
 @available(iOS 16.0, *)
 struct PauseListeningIntent: AudioPlaybackIntent {
   static let title: LocalizedStringResource = "Pause Listening"
-  static let description = IntentDescription("Pauses what Absorb is playing.")
+  static let description = IntentDescription("Pauses what Lectern is playing.") // Fork
   static let openAppWhenRun = false
 
   init() {}
@@ -209,7 +209,7 @@ struct SleepAtChapterEndIntent: AppIntent {
   func perform() async throws -> some IntentResult & ProvidesDialog {
     let reply = await SiriControl.run("sleepChapterEnd")
     _ = try SiriControl.requireOk(reply, orElse: .nothingPlaying)
-    return .result(dialog: "Absorb will stop at the end of this chapter.")
+    return .result(dialog: "Lectern will stop at the end of this chapter.") // Fork
   }
 }
 

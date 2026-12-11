@@ -260,7 +260,7 @@ abstract final class PositionSyncCopy {
   static String queueAhead(int n) => n == 0 ? 'Next in line' : (n == 1 ? '1 job ahead' : '$n jobs ahead');
   static const stoppingTitle = 'Stopping…';
   static const reviewTitle = 'Ready for review';
-  static const safeToClose = 'Safe to close. Absorb shows progress on the sync button.'; // local
+  static const safeToClose = 'Safe to close. Lectern shows progress on the sync button.'; // local
   static const tagCreating = 'Creating'; // local
   static const tagQueued = 'Queued'; // local
   static const tagReview = 'Review'; // local

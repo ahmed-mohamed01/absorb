@@ -4,6 +4,8 @@
 // Dart.
 library;
 
+import 'lectern_ids.dart';
+
 // Quotes and brackets end a link: messages wrap links in them.
 final _urlInText = RegExp('https?://[^\\s<>"\'«»“”‘’]+', caseSensitive: false);
 final _trailing = RegExp(r'[).,;:!?\]}。、，！？]+$');
@@ -72,9 +74,9 @@ bool onServer(Uri server, Iterable<String?> addresses) => addresses.any((a) {
     });
 
 /// The text another app shared into Absorb, which the Android share target
-/// forwards as `absorb://book?link=<text>&t=<ms>`.
+/// forwards as `lectern://book?link=<text>&t=<ms>`.
 String? sharedTextFromAppLink(Uri uri) {
-  if (uri.scheme != 'absorb' || uri.host != 'book') return null;
+  if (uri.scheme != forkScheme || uri.host != 'book') return null;
   final text = uri.queryParameters['link'];
   return (text == null || text.isEmpty) ? null : text;
 }

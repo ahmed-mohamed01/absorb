@@ -14,7 +14,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.barnabas.absorb"
+    namespace = "com.barnabas.absorb" // Fork: kept as upstream (Kotlin package, class names) to keep merges small
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -42,12 +42,12 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.barnabas.absorb"
+        applicationId = "com.ahmed.lectern" // Fork: Lectern, beside the official app
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        resValue("string", "app_name", "Absorb")
+        resValue("string", "app_name", "Lectern") // Fork
         buildConfigField(
             "int",
             "ABSORB_BASE_VERSION_CODE",
@@ -74,7 +74,7 @@ android {
         create("dev") {
             dimension = "distribution"
             applicationIdSuffix = ".dev"
-            resValue("string", "app_name", "Absorb Dev")
+            resValue("string", "app_name", "Lectern Dev") // Fork
             proguardFiles("proguard-flutter-keep.pro")
         }
         // GMS-free build for F-Droid: no Chromecast, Wear bridge, or in-app updater.

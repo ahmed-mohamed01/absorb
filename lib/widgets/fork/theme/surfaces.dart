@@ -58,7 +58,7 @@ Widget forkPageTitle(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
-        'ABSORB',
+        'LECTERN',
         style: theme.textTheme.labelSmall?.copyWith(letterSpacing: 4),
       ),
       const SizedBox(height: 3),

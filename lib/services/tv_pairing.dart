@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'fork/lectern_ids.dart'; // Fork
 
 /// What the phone hands a TV so it can sign in on its own: an API key made
 /// for it, or a username and password. Either way the TV ends up with a
@@ -106,7 +107,7 @@ class TvPairLink {
   const TvPairLink(this.address, this.key);
 
   static bool isTvLink(Uri uri) =>
-      uri.scheme.toLowerCase() == 'absorb' && uri.host.toLowerCase() == host;
+      uri.scheme.toLowerCase() == forkScheme && uri.host.toLowerCase() == host; // Fork
 
   static TvPairLink? parse(Uri uri) {
     if (!isTvLink(uri)) return null;
@@ -252,7 +253,7 @@ class TvPairServer {
       if (req.method == 'GET' && req.uri.path == '/') {
         res.headers.contentType = ContentType.html;
         res.headers.set('Cache-Control', 'no-store');
-        res.write(_page);
+        res.write(forkLecternText(_page)); // Fork
       } else if (req.method == 'POST' && req.uri.path == '/pair') {
         await _pair(req);
       } else {

@@ -10,7 +10,7 @@ import '../book_detail_sheet.dart' show showBookDetailSheet;
 import '../overlay_toast.dart';
 
 // Fork-owned: opens a BookOrbit book link shared into Absorb (the Android
-// share target, ForkShareReceiver.kt, forwards it as absorb://book?link=).
+// share target, ForkShareReceiver.kt, forwards it as lectern://book?link=).
 // The hook is one line in main.dart's AuthGate. See FORK_NOTES.md.
 
 const _kNotABookLink = "That link isn't a BookOrbit book.";

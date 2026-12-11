@@ -5,7 +5,7 @@ import SwiftUI
 import AVFAudio
 import ImageIO
 
-private let appGroup = "group.com.barnabas.absorb"
+private let appGroup = "group.com.ahmed.lectern" // Fork
 
 // Deep-link URL used only by the play button when no session is loaded, so
 // the app launches and can cold-resume the last-played item. Must use the
@@ -249,7 +249,7 @@ struct NowPlayingProvider: TimelineProvider {
         let entry = NowPlayingEntry(
             date: .now,
             hasBook: hasBook,
-            title: title.isEmpty ? "Absorb" : title,
+            title: title.isEmpty ? "Lectern" : title, // Fork
             author: author.isEmpty ? (hasBook ? "" : "Not playing") : author,
             isPlaying: isPlaying,
             positionS: max(0, posS),

@@ -71,10 +71,10 @@ void main() {
   });
 
   test('sharedTextFromAppLink reads the forwarded text', () {
-    final link = Uri.parse('absorb://book?link=${Uri.encodeComponent('Dune https://e.net/book/1')}');
+    final link = Uri.parse('lectern://book?link=${Uri.encodeComponent('Dune https://e.net/book/1')}');
     expect(sharedTextFromAppLink(link), 'Dune https://e.net/book/1');
-    expect(sharedTextFromAppLink(Uri.parse('absorb://setup?x=1')), isNull);
-    expect(sharedTextFromAppLink(Uri.parse('absorb://book')), isNull);
+    expect(sharedTextFromAppLink(Uri.parse('lectern://setup?x=1')), isNull);
+    expect(sharedTextFromAppLink(Uri.parse('lectern://book')), isNull);
   });
 
   group('parseBookShareLink wrappers', () {
@@ -121,7 +121,7 @@ void main() {
 
   group('isFreshAppLink', () {
     final now = DateTime.fromMillisecondsSinceEpoch(1000000000);
-    Uri at(int ms) => Uri.parse('absorb://book?link=x&t=$ms');
+    Uri at(int ms) => Uri.parse('lectern://book?link=x&t=$ms');
     test('a link handed over moments ago is fresh', () {
       expect(isFreshAppLink(at(1000000000 - 5000), now), isTrue);
     });
@@ -129,8 +129,8 @@ void main() {
       expect(isFreshAppLink(at(1000000000 - 3 * 60 * 1000), now), isFalse);
     });
     test('a link with no or a bad time is not', () {
-      expect(isFreshAppLink(Uri.parse('absorb://book?link=x'), now), isFalse);
-      expect(isFreshAppLink(Uri.parse('absorb://book?link=x&t=soon'), now), isFalse);
+      expect(isFreshAppLink(Uri.parse('lectern://book?link=x'), now), isFalse);
+      expect(isFreshAppLink(Uri.parse('lectern://book?link=x&t=soon'), now), isFalse);
     });
   });
 

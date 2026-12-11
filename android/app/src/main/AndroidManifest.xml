@@ -43,12 +43,12 @@
                 <action android:name="com.ryanheise.audioservice.NOTIFICATION_CLICK"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
-            <intent-filter android:label="Absorb sign-in">
+            <intent-filter android:label="Lectern sign-in"> <!-- Fork -->
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="absorb" android:host="setup"/>
-                <data android:scheme="absorb" android:host="tv"/>
+                <data android:scheme="lectern" android:host="setup"/> <!-- Fork -->
+                <data android:scheme="lectern" android:host="tv"/> <!-- Fork -->
             </intent-filter>
             <!-- The Google TV / Android TV home screen entry. -->
             <intent-filter>
@@ -193,7 +193,7 @@
             </intent-filter>
         </activity-alias>
 
-        <activity android:name=".ForkShareReceiver" android:exported="true" android:label="Open in Absorb" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar"> <!-- Fork -->
+        <activity android:name=".ForkShareReceiver" android:exported="true" android:label="Open in Lectern" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar"> <!-- Fork -->
             <intent-filter> <!-- Fork -->
                 <action android:name="android.intent.action.SEND"/> <!-- Fork -->
                 <category android:name="android.intent.category.DEFAULT"/> <!-- Fork -->
@@ -214,7 +214,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="absorb" android:host="oauth" />
+                <data android:scheme="lectern" android:host="oauth" /> <!-- Fork -->
             </intent-filter>
             <intent-filter android:label="flutter_web_auth_2">
                 <action android:name="android.intent.action.VIEW" />

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'expressive.dart';
 
 import 'absorb_wave_icon.dart';
+import 'fork/lectern_mark.dart'; // Fork
+import '../services/fork/lectern_ids.dart'; // Fork
 
 class AuthLoadingScreen extends StatelessWidget {
   static const screenKey = Key('authLoadingScreen');
@@ -17,10 +19,11 @@ class AuthLoadingScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (kForkLecternIcon) ForkLecternMark(size: 48, color: primary) else // Fork
             AbsorbWaveIcon(size: 48, color: primary),
             const SizedBox(height: 20),
             Text(
-              'A B S O R B',
+              forkAppWordmark, // Fork
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 color: primary,
                 letterSpacing: 6,

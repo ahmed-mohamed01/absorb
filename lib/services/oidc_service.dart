@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'dart:io' show HttpClient, HttpHeaders;
 import 'api_service.dart';
+import 'fork/lectern_ids.dart'; // Fork
 
 /// Manages the OIDC/OAuth2 PKCE flow for audiobookshelf SSO login.
 class OidcService {
@@ -45,7 +46,7 @@ class OidcService {
   // was shared with it before, and Android hands a shared scheme to whichever
   // app answers first. A server allows this one under Settings > Authentication
   // > Mobile redirect URIs, so a rejection gets its own message below.
-  static const _redirectUri = 'absorb://oauth';
+  static const _redirectUri = '$forkScheme://oauth'; // Fork
   static const redirectUri = _redirectUri;
   static const _clientId = 'Audiobookshelf-App';
 
@@ -159,7 +160,7 @@ class OidcService {
     }
 
     debugPrint('[OIDC] Opening Custom Tab for: $providerUrl');
-    return _openBrowser(providerUrl, 'absorb');
+    return _openBrowser(providerUrl, forkScheme); // Fork
   }
 
   /// BookOrbit only takes this return address from an app (unless its admin

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../utils/text_file_download.dart';
 import '../build_info.dart';
 import 'api_service.dart';
+import 'fork/lectern_ids.dart'; // Fork
 
 class LogService {
   static final LogService _instance = LogService._();
@@ -384,14 +385,14 @@ class LogService {
 
       await Share.shareXFiles(
         [XFile(sanitizedFile.path)],
-        subject: 'Absorb Log Report',
-        text: 'Send to: $supportEmail\n\n$info',
+        subject: '$forkAppName Log Report', // Fork
+        text: info, // Fork: no upstream support address
         sharePositionOrigin: sharePositionOrigin,
       );
     } else {
       await Share.share(
-        'Send to: $supportEmail\n\n$info\n(No log file found — is logging enabled?)',
-        subject: 'Absorb Log Report',
+        '$info\n(No log file found — is logging enabled?)', // Fork
+        subject: '$forkAppName Log Report', // Fork
         sharePositionOrigin: sharePositionOrigin,
       );
     }
@@ -431,7 +432,7 @@ class LogService {
     final uri = Uri(
       scheme: 'mailto',
       path: supportEmail,
-      query: _encodeMailtoQuery({'subject': 'Absorb Feedback', 'body': info}),
+      query: _encodeMailtoQuery({'subject': '$forkAppName Feedback', 'body': info}), // Fork
     );
     await launchUrl(uri);
   }

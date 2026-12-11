@@ -8,6 +8,7 @@ import '../services/server_backend.dart';
 import '../utils/server_url.dart';
 import 'tv_focusable.dart';
 import 'tv_text_field.dart';
+import '../services/fork/lectern_ids.dart'; // Fork
 
 /// Signing in on the TV itself, for when no phone is handy: the server,
 /// which kind it is, and the account, each typed with the TV's keyboard.
@@ -103,7 +104,7 @@ class _TvLoginScreenState extends State<TvLoginScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Absorb', style: tt.titleLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
+                Text(forkAppName, style: tt.titleLarge?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)), // Fork
                 const SizedBox(height: 8),
                 Text(l.tvLoginTitle, style: tt.headlineMedium?.copyWith(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 28),

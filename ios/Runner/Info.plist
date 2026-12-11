@@ -7,7 +7,7 @@
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
 		<key>CFBundleDisplayName</key>
-		<string>Absorb</string>
+		<string>Lectern</string>
 		<key>CFBundleExecutable</key>
 		<string>$(EXECUTABLE_NAME)</string>
 		<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
-		<string>Absorb</string>
+		<string>Lectern</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
@@ -89,7 +89,7 @@
 			<string>com.barnabas.absorb.episodeNotifCheck</string>
 		</array>
 		<key>NSSiriUsageDescription</key>
-		<string>Siri can play, pause and find your audiobooks and podcasts in Absorb.</string>
+		<string>Siri can play, pause and find your audiobooks and podcasts in Lectern.</string>
 		<key>INIntentsSupported</key>
 		<array>
 			<string>INPlayMediaIntent</string>
@@ -103,15 +103,15 @@
 		<array>
 			<dict>
 				<key>INAlternativeAppName</key>
-				<string>Absorb Audiobooks</string>
+				<string>Lectern Audiobooks</string>
 				<key>INAlternativeAppNamePronunciationHint</key>
-				<string>ab sorb audio books</string>
+				<string>lec tern audio books</string>
 			</dict>
 			<dict>
 				<key>INAlternativeAppName</key>
-				<string>Absorb Player</string>
+				<string>Lectern Player</string>
 				<key>INAlternativeAppNamePronunciationHint</key>
-				<string>ab sorb player</string>
+				<string>lec tern player</string>
 			</dict>
 		</array>
 		<key>NSUserActivityTypes</key>
@@ -129,25 +129,25 @@
 				<key>CFBundleTypeRole</key>
 				<string>Viewer</string>
 				<key>CFBundleURLName</key>
-				<string>com.barnabas.absorb.setup</string>
+				<string>com.ahmed.lectern.setup</string>
 				<key>CFBundleURLSchemes</key>
 				<array>
-					<string>absorb</string>
+					<string>lectern</string>
 				</array>
 			</dict>
 		</array>
 		<key>UIStatusBarHidden</key>
 		<false/>
 		<key>NSMotionUsageDescription</key>
-		<string>Absorb uses motion to detect shaking, which can reset or extend your sleep timer.</string>
+		<string>Lectern uses motion to detect shaking, which can reset or extend your sleep timer.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Absorb may use the microphone for audio features.</string>
+		<string>Lectern may use the microphone for audio features.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Absorb needs access to your photo library to save or select images.</string>
+		<string>Lectern needs access to your photo library to save or select images.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Absorb does not use the camera. This entry is required because a third-party library Absorb depends on references the camera API.</string>
+		<string>Lectern does not use the camera. This entry is required because a third-party library Lectern depends on references the camera API.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
-		<string>Absorb does not use your location. This entry is required because a third-party library Absorb depends on references the location API.</string>
+		<string>Lectern does not use your location. This entry is required because a third-party library Lectern depends on references the location API.</string>
 		<key>ITSAppUsesNonExemptEncryption</key>
 		<false/>
 		<key>UIApplicationShortcutItems</key>

@@ -20,6 +20,7 @@ import '../services/settings_sync_service.dart';
 import '../services/user_account_service.dart';
 import 'bookorbit_set_password_screen.dart';
 import '../widgets/absorb_wave_icon.dart';
+import '../widgets/fork/lectern_mark.dart'; // Fork
 import '../widgets/bookorbit_forgot_password_dialog.dart';
 import '../widgets/overlay_toast.dart';
 import '../widgets/setup_link_login.dart';
@@ -31,6 +32,9 @@ import '../services/wording.dart';
 import '../utils/app_platform.dart';
 import '../utils/server_url.dart';
 import '../widgets/fork/login_backend_link.dart'; // Fork
+import '../services/fork/fork_links.dart'; // Fork
+import '../services/fork/lectern_ids.dart'; // Fork
+import '../services/fork/fork_backup.dart'; // Fork
 
 part 'fork/login_backend.dart'; // Fork
 
@@ -616,7 +620,7 @@ class _LoginScreenState extends State<LoginScreen>
                               ),
                             ),
                             child: Center(
-                              child: AbsorbWaveIcon(
+                              child: kForkLecternIcon ? ForkLecternMark(size: 44, color: cs.primary) : AbsorbWaveIcon( // Fork
                                 size: 44,
                                 color: cs.primary,
                               ),
@@ -1091,7 +1095,7 @@ class _LoginScreenState extends State<LoginScreen>
         Wrap(children: [
           TextButton.icon(
             onPressed: () => launchUrl(
-              Uri.parse('https://github.com/pounat/absorb'),
+              Uri.parse(forkRepoUrl), // Fork
               mode: LaunchMode.externalApplication,
             ),
             icon: const Icon(Icons.code_rounded, size: 16),
@@ -1102,6 +1106,7 @@ class _LoginScreenState extends State<LoginScreen>
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
           ),
+          if (forkShowUpstreamSupport) ...[ // Fork
           TextButton.icon(
             onPressed: () => LogService().contactEmail(),
             icon: const Icon(Icons.email_outlined, size: 16),
@@ -1125,6 +1130,7 @@ class _LoginScreenState extends State<LoginScreen>
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
           ),
+          ], // Fork
         ]),
       ]),
     );
@@ -1301,11 +1307,11 @@ class _LoginScreenState extends State<LoginScreen>
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(isSetup ? l.loginSignIn : l.loginRestoreBackupTitle),
-          content: Text(isSetup
+          content: forkRestoreContent(data, Text(isSetup // Fork
               ? (firstUsername.isNotEmpty ? l.loginSignInAs(firstUsername) : l.loginSignInToServer)
               : (hasAccounts
                   ? l.loginRestoreBackupWithAccounts(accountCount)
-                  : l.loginRestoreBackupNoAccounts)),
+                  : l.loginRestoreBackupNoAccounts))), // Fork
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -1396,7 +1402,7 @@ class _LoginScreenState extends State<LoginScreen>
                   minLines: 2,
                   maxLines: 4,
                   decoration: InputDecoration(
-                    hintText: 'absorb://setup/...',
+                    hintText: '$forkScheme://setup/...', // Fork
                     errorText: errorText,
                     suffixIcon: IconButton(
                       tooltip: l.loginPasteLink,

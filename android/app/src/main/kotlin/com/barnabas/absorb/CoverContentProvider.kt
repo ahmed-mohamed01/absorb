@@ -198,7 +198,7 @@ class CoverContentProvider : ContentProvider() {
         connection.connectTimeout = 5000
         connection.readTimeout = 5000
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "Absorb Android Auto")
+        connection.setRequestProperty("User-Agent", "Lectern Android Auto") // Fork
         customHeaders.forEach { (key, value) -> connection.setRequestProperty(key, value) }
         try {
             val code = connection.responseCode
@@ -241,7 +241,7 @@ class CoverContentProvider : ContentProvider() {
             connection.connectTimeout = 5000
             connection.readTimeout = 5000
             connection.setRequestProperty("x-refresh-token", refreshToken)
-            connection.setRequestProperty("User-Agent", "Absorb Android Auto")
+            connection.setRequestProperty("User-Agent", "Lectern Android Auto") // Fork
             customHeaders.forEach { (key, value) -> connection.setRequestProperty(key, value) }
             try {
                 if (connection.responseCode != 200) {

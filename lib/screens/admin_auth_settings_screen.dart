@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/absorb_page_header.dart';
 import '../widgets/overlay_toast.dart';
+import '../services/fork/lectern_ids.dart'; // Fork
 
 /// Password and OpenID Connect sign-in settings, the same fields as the web's
 /// Settings > Authentication page. Read with GET /api/auth-settings and saved
@@ -21,7 +22,7 @@ class AdminAuthSettingsScreen extends StatefulWidget {
 class _AdminAuthSettingsScreenState extends State<AdminAuthSettingsScreen> {
   // The server's default ROUTER_BASE_PATH. The real one isn't exposed to apps.
   static const _defaultSubfolder = '/audiobookshelf';
-  static const _absorbRedirect = 'absorb://oauth';
+  static const _absorbRedirect = '$forkScheme://oauth'; // Fork
   static const _guideUrl =
       'https://audiobookshelf.org/docs/documentation/server-management/oidc-authentication';
   // Same checks the server and the web page apply.

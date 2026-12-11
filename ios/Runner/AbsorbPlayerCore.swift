@@ -24,7 +24,7 @@ final class AbsorbPlayerCore: NSObject, AbsorbPlayerCoreProtocol, @unchecked Sen
 
   static var logSink: ((String) -> Void)?
 
-  private static let appGroup = "group.com.barnabas.absorb"
+  private static let appGroup = "group.com.ahmed.lectern" // Fork
 
   private let queue = DispatchQueue(label: "com.barnabas.absorb.nativecore")
 

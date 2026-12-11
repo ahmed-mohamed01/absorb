@@ -45,6 +45,7 @@ import '../utils/duration_format.dart';
 import '../l10n/app_localizations.dart';
 import '../main.dart' show rootNavigatorKey;
 import '../widgets/overlay_toast.dart' show showNavigatorOverlayToast;
+import 'fork/lectern_ids.dart'; // Fork
 export 'player_settings.dart';
 
 String playbackDownloadKey(String itemId, String? episodeId) =>
@@ -146,7 +147,7 @@ class AudioPlayerHandler extends BaseAudioHandler with SeekHandler {
   /// Our own widget sends its play button through the media session like a
   /// headset would; the package tells them apart.
   static bool _isOwnPackage(String? pkg) =>
-      pkg != null && pkg.startsWith('com.barnabas.absorb');
+      pkg != null && (pkg.startsWith('com.barnabas.absorb') || pkg.startsWith(forkAppId)); // Fork
 
   static Future<void> _logAbsorbDiag(String tag) async {
     _logAbsorbDiagFromSnapshot(tag, await _absorbDiagSnapshot());
@@ -3119,7 +3120,7 @@ class AudioPlayerService extends ChangeNotifier {
           builder: () => AudioPlayerHandler(),
           config: AudioServiceConfig(
             androidNotificationChannelId: 'com.audiobookshelf.app.channel.audio',
-            androidNotificationChannelName: 'Absorb',
+            androidNotificationChannelName: forkAppName, // Fork
             // Keep foreground service alive when paused — prevents Android from
             // killing audio after notification interruptions on locked screen.
             androidStopForegroundOnPause: false,

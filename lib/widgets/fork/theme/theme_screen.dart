@@ -166,7 +166,7 @@ class ForkCustomThemeScreen extends StatelessWidget {
             'Background',
             trailing: boLabel(s.pickedBackground),
             note: absorbOnlyBackgrounds.containsKey(s.pickedBackground)
-                ? '${boLabel(s.pickedBackground)} only shows in Absorb. BookOrbit shows Vinyl.'
+                ? '${boLabel(s.pickedBackground)} only shows in Lectern. BookOrbit shows Vinyl.'
                 : null,
             child: _Backgrounds(state: s),
           ),

@@ -74,7 +74,7 @@ object BookOrbitSessionRenewer {
                 doOutput = true
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", "Absorb/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "Lectern/${BuildConfig.VERSION_NAME}") // Fork
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
                 if (webSession) {
                     setRequestProperty("Cookie", "refresh_token=" + refresh.removePrefix(WEB_REFRESH_PREFIX))

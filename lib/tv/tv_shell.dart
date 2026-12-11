@@ -21,6 +21,7 @@ import 'tv_library_screen.dart';
 import 'tv_now_playing_bar.dart';
 import 'tv_pair_screen.dart';
 import 'tv_search_screen.dart';
+import '../services/fork/lectern_ids.dart'; // Fork
 
 enum _TvTab { home, library, search, settings }
 
@@ -508,7 +509,7 @@ class _TvSettings extends StatelessWidget {
         const SizedBox(height: 10),
         Text(l.tvAutoNightHint, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
         const SizedBox(height: 40),
-        Text('Absorb ${ApiService.appVersionFull}', style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+        Text('$forkAppName ${ApiService.appVersionFull}', style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)), // Fork
       ],
     );
   }
