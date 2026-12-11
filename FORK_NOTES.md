@@ -141,6 +141,7 @@ Upstream code the fork replaces. `scripts/fork/drift.py` lists upstream commits 
 | `lib/widgets/fork/reader_long_press.dart` | `forkIsLongPress`: a finger held over `kForkLongPress` (400 ms, the swipe gate's time) may be selecting a word. `forkHeldPressTaps` decides what its lift does: a tap only when no word got selected, in the app or on the page (`absorbHasSelection`), and no tap when the page cannot be asked. Without it a long press on a word in a side tap zone turned the page (seen in Flip). |
 | `scripts/fork/lectern_check.py` | The Lectern rename check for syncs: upstream ids back in the tree, rename hooks that a merge dropped (widget signal swap, update channel), translated strings the generated override misses, and (`--target`) lines upstream added that name Absorb, use `absorb://` or `com.barnabas.absorb` (method channels excepted). Exit 1 when anything is found. |
 | `.github/README.md` | Lectern's front page on GitHub. GitHub shows a README in `.github/` ahead of the root one, so upstream's `README.md` stays untouched and merges cleanly. The repo is `ahmed-mohamed01/lectern` (renamed from `absorb` in December 2026; GitHub redirects the old name). |
+| `.github/FUNDING.yml` (deleted) | Removed so the repo shows no Sponsor button pointing at upstream's donations. If an upstream sync changes it, keep it deleted. |
 | `scripts/fork/drift.py` | The drift check: lists upstream commits that changed code the fork replaces (the Copies and bypasses table), `--bump` marks a row reviewed, `--check` confirms every row still resolves. |
 | `scripts/fork/surface.py` | The merge surface: fork lines in upstream files, per file; `--staged --gate` refuses a commit that grows it without a `Fork-Surface:` trailer. |
 | `scripts/fork/settings_gate.py` | The fork settings gate: `--gate` refuses a commit that adds a settings row outside the Lectern page and the pages it opens, or a `ForkSettings` setter with no Lectern change, unless the message has a user-approved `Settings-Placement:` trailer. Rows moved within the commit pass. |
@@ -705,7 +706,7 @@ Left as upstream has them on purpose, so upstream syncs merge cleanly. None of t
 - Internal widget links `absorb://widget/...` on Android: they go to MainActivity by explicit intent, so the scheme never reaches another app.
 - The "Absorb" theme and corners in Theme: the name of upstream's look, not the app.
 - Play-verb strings ("Absorb", "Absorb Again", "Fully Absorb"): the fork shows plain wording.
-- `README.md`, `PRIVACY_POLICY.md`, `.github/FUNDING.yml` (upstream's donation link) and `fastlane/metadata`: upstream's own pages and store listings. Lectern's README is `.github/README.md`. The bug report template asks for the Lectern version and server (`.github/ISSUE_TEMPLATE/bug_report.md`, two lines).
+- `README.md`, `PRIVACY_POLICY.md` and `fastlane/metadata`: upstream's own pages and store listings. Lectern's README is `.github/README.md`. The bug report template asks for the Lectern version and server (`.github/ISSUE_TEMPLATE/bug_report.md`, two lines).
 - CI (`.github/workflows`, `codemagic.yaml`) still names `com.barnabas.absorb` and upstream's team: the fork has no release pipeline yet.
 
 ## Local only (never committed)
