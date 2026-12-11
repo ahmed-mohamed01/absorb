@@ -5,6 +5,7 @@ import '../services/app_icon_service.dart';
 import '../utils/app_icon_palette.dart';
 import '../utils/app_platform.dart';
 import 'overlay_toast.dart';
+import 'fork/lectern_icon.dart'; // Fork
 
 const _isDevBuild = bool.fromEnvironment('DEV_BUILD');
 
@@ -45,6 +46,7 @@ class _AppIconPainter extends CustomPainter {
     final k = size.width / 1024;
     final shape = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(size.width * 0.225));
     canvas.drawRRect(shape, Paint()..color = Color(option.background));
+    if (kForkLecternIcon) return forkPaintLecternIcon(canvas, size, option); // Fork
     for (var i = 0; i < appIconBars.length; i++) {
       final b = appIconBars[i];
       final bar = RRect.fromLTRBR(
