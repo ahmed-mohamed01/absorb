@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ahmed-mohamed01/lectern/fork/assets/icon/app_icon.png" width="112" alt="Lectern icon: an open book on a book stand">
+</p>
+
 # Lectern
 
 An audiobook and ebook app for BookOrbit and [Audiobookshelf](https://www.audiobookshelf.org/) servers, for Android.
