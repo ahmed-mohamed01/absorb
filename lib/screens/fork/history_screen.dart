@@ -70,15 +70,15 @@ const _kLoadFailed = "Couldn't load your history.";
 String? _bookIdOf(ForkHistoryRead read) => read.bookId == null ? null : '${read.bookId}';
 
 /// What the Stats tab shows on BookOrbit.
-enum ForkStatsPane { stats, activity, awards }
+enum ForkStatsPane { activity, stats, awards }
 
-/// The Stats tab's pane. Kept while the app runs.
-final forkStatsPane = ValueNotifier<ForkStatsPane>(ForkStatsPane.stats);
+/// The Stats tab's pane: Activity until another is picked. Kept while the app runs.
+final forkStatsPane = ValueNotifier<ForkStatsPane>(ForkStatsPane.activity);
 
 // Counts day refreshes so Stats can catch up when selected.
 int forkActivityLiveRevision = 0;
 
-/// Stats | Activity | Awards, on BookOrbit above the Stats screen's content.
+/// Activity | Stats | Awards, on BookOrbit above the Stats screen's content.
 /// The back button a pushed Stats page shows above its header, placed as
 /// upstream's Stats pane places it.
 Widget forkStatsBackButton() => Align(
@@ -98,8 +98,8 @@ class ForkStatsTabs extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 16),
     child: ForkSegmented<ForkStatsPane>(
       segments: const [
-        ForkSegment(ForkStatsPane.stats, 'Stats', icon: Icons.insights_rounded),
         ForkSegment(ForkStatsPane.activity, 'Activity', icon: Icons.calendar_month_rounded),
+        ForkSegment(ForkStatsPane.stats, 'Stats', icon: Icons.insights_rounded),
         ForkSegment(ForkStatsPane.awards, 'Awards', icon: Icons.emoji_events_rounded),
       ],
       selected: forkStatsPane.value,
