@@ -13,6 +13,7 @@ import '../../services/audio_player_service.dart';
 import '../../services/chromecast_service.dart';
 import '../../utils/app_platform.dart';
 import '../../utils/duration_format.dart';
+import 'held_insets.dart';
 import 'mini_player_rules.dart';
 import 'player_route.dart';
 
@@ -861,7 +862,7 @@ Widget forkShellScaffold({
   required Widget body,
   required Widget bottomNavigationBar,
   bool Function(ScrollNotification)? onPageScroll,
-}) => BackdropGroup(
+}) => ForkHeldInsets(child: BackdropGroup(
   // The card, the tab pill and the pages' switchers blur one shared copy
   // of the page.
   child: Scaffold(
@@ -880,7 +881,7 @@ Widget forkShellScaffold({
   floatingActionButtonLocation: const _ForkOnNav(),
   floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
   ),
-);
+));
 
 /// The snack bar lift's place: straight on the nav, so its height is the
 /// card's.

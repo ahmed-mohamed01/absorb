@@ -481,6 +481,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
 
   /// Pictures the page once it has settled, so the next curl starts at once.
   void _forkQueueCurlShot() {
+    _forkQueueClosePicture();
     // Picturing the pages around this one lays it over the finished page.
     if (!_curlOn || _forkBookEnd.shown) return;
     _curlShotTimer?.cancel();
@@ -488,7 +489,10 @@ extension _ForkReaderAdditions on EbookReaderViewState {
     // page ahead is left to picture: start it at once, as the next swipe is
     // often under way before 300 ms are up, and then waits on it.
     final soon = _forkLandings[this] != null;
-    _curlShotTimer = Timer(Duration(milliseconds: soon ? 60 : 300), () async {
+    final after = soon
+        ? const Duration(milliseconds: 60)
+        : _forkPictureAfter(const Duration(milliseconds: 300));
+    _curlShotTimer = Timer(after, () async {
       // Closed: dispose cancelled the timer, so nothing may arm it again.
       if (!mounted) return;
       // One picturing at a time: while the next page is pictured, the page
@@ -499,6 +503,8 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       }
       if (!mounted || _curling || !_curlOn || _forkBookEnd.shown) return;
       _shooting = true;
+      final opening = _forkClose.opening;
+      _forkClose.pictured = _forkClose.settled;
       try {
         final cfi = _currentCfi;
         final looks = _shotLooks;
@@ -518,7 +524,16 @@ extension _ForkReaderAdditions on EbookReaderViewState {
           _nextShot = left;
           _nextShotCfi = cfi;
         }
-        if (_picturesAhead && cfi != null && _nextShotCfi != cfi) {
+        if (opening) {
+          // Picturing holds up the main thread, so the pages either side
+          // wait for the opening screen to fade.
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          if (!mounted || _currentCfi != cfi || looks != _shotLooks) return;
+        }
+        if (_picturesAhead &&
+            cfi != null &&
+            !_curling &&
+            _nextShotCfi != cfi) {
           final peek = _peeking = _pictureNextPage(cfi, shot, looks);
           await peek;
           if (identical(_peeking, peek)) _peeking = null;
@@ -800,7 +815,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   void _forkRetakeShotsAfterRepaint() {
     for (final ms in const [950, 2650]) {
       Future.delayed(Duration(milliseconds: ms), () {
-        if (mounted) _refreshCurlShot();
+        if (mounted) _forkRetakeShots();
       });
     }
   }
@@ -840,6 +855,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       identical(image, _forkLandings[this]?.here) ||
       identical(image, _forkLandings[this]?.left) ||
       identical(image, _curlShot) ||
+      identical(image, _forkClose.picture.image) ||
       identical(image, _nextShot) ||
       _shotBefore.values.any((shot) => identical(shot, image)) ||
       _curl.holds(image);
@@ -849,6 +865,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   void _forkFreePictures() {
     _forkPictures[this]?.freeAll();
     _forkBookEnd.dispose();
+    _forkClose.timer?.cancel();
     _forkReleaseWebView();
   }
 
@@ -943,6 +960,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   void _forkRelocated(EpubLocation value) {
     _forkEndRelocated();
     _forkConstellationsRelocated();
+    _forkPageMoved();
     if (_curling) {
       // Turning off the start page drops a jump still waiting for its saved
       // percentage, now, as it would have.

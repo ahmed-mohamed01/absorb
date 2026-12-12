@@ -83,6 +83,7 @@ import 'fork/constellations.dart'; // Fork
 import 'fork/guide_from_book.dart'; // Fork
 import 'fork/tts_kit.dart'; // Fork
 import 'fork/finished_page.dart'; // Fork
+import 'fork/reader_route.dart' show ForkPageStill, ForkOpeningScreen; // Fork
 
 part 'fork/ebook_reader_settings.dart';
 part 'fork/ebook_reader_turns.dart'; // Fork
@@ -90,6 +91,7 @@ part 'fork/ebook_reader_constellations.dart'; // Fork
 part 'fork/ebook_reader_guide_links.dart'; // Fork
 part 'fork/ebook_reader_tts.dart'; // Fork
 part 'fork/ebook_reader_end.dart'; // Fork
+part 'fork/ebook_reader_close.dart'; // Fork
 
 typedef _ReaderAction = ({
   IconData icon,
@@ -7696,7 +7698,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
                   child: SizedBox(
                     width: forkWholePixels(cons.maxWidth, ctx),
                     height: forkWholePixels(cons.maxHeight, ctx),
-                    child: viewer,
+                    child: _forkCloseable(viewer), // Fork
                   ),
                 ),
               ),
@@ -8435,6 +8437,7 @@ class EbookReaderViewState extends State<EbookReaderView> with WidgetsBindingObs
     final fgDim = fg.withValues(alpha: 0.6);
     final accent = _accentOn(bg, fg, cs.primary);
 
+    _forkShowOpenError(); // Fork
     // Hold the heavy WebView until the open animation finishes — mounting it
     // mid-transition (e.g. for an already-cached book) stutters the slide-in.
     if (_loading || !_entered) {
