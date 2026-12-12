@@ -51,6 +51,45 @@ class ForkPlayerHeader extends StatelessWidget {
   }
 }
 
+/// The playback buttons' row, kept no wider than the top buttons by
+/// [forkPlayerControlsInset].
+class ForkPlayerControlsInset extends StatefulWidget {
+  final double grow;
+  final bool playButton;
+  final Widget child;
+  const ForkPlayerControlsInset({super.key, required this.grow, required this.playButton, required this.child});
+
+  @override State<ForkPlayerControlsInset> createState() => _ForkPlayerControlsInsetState();
+}
+
+class _ForkPlayerControlsInsetState extends State<ForkPlayerControlsInset> {
+  bool _longSkip = false;
+
+  @override void initState() {
+    super.initState();
+    _load();
+    PlayerSettings.settingsChanged.addListener(_load);
+  }
+
+  @override void dispose() {
+    PlayerSettings.settingsChanged.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final on = await PlayerSettings.getLongSkipButtons();
+    if (mounted && on != _longSkip) setState(() => _longSkip = on);
+  }
+
+  @override Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Padding(
+      padding: EdgeInsets.symmetric(horizontal: forkPlayerControlsInset(
+        grow: widget.grow, width: constraints.maxWidth, longSkip: _longSkip, playButton: widget.playButton)),
+      child: widget.child,
+    ),
+  );
+}
+
 /// [content] under the full player's [header], or alone when [header] is
 /// null (the card, and the card growing).
 Widget forkOverHeader(Widget? header, Widget content) =>

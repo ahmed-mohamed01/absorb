@@ -110,8 +110,8 @@ class _WavyScrubberPainter extends CustomPainter {
     required this.phase,
   }) : super(repaint: phase);
 
-  static const _stroke = 4.0;
-  static const _amplitude = 3.0;
+  static const _stroke = 6.0;
+  static const _amplitude = 3.5;
   static const _wavelength = 28.0;
   // Clear space either side of the thumb, as Material's wavy slider leaves.
   static const _thumbGap = 5.0;
@@ -121,7 +121,7 @@ class _WavyScrubberPainter extends CustomPainter {
     final cy = size.height / 2;
     final w = size.width;
     final p = progress.clamp(0.0, 1.0);
-    final thumbW = isDragging ? 6.0 : 4.0;
+    final thumbW = isDragging ? 8.0 : 6.0;
     final thumbH = isDragging ? size.height : size.height * 0.75;
     // The thumb stays inside the bar at both ends.
     final x = w <= thumbW ? w / 2 : (p * w).clamp(thumbW / 2, w - thumbW / 2);

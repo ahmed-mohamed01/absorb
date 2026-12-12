@@ -19,6 +19,7 @@ class CardEdgeProgressBar extends StatefulWidget {
   final List<dynamic> chapters;
   final String? itemId;
   final ValueNotifier<bool>? expandedNotifier;
+  final double? thinHeight; // Fork
 
   const CardEdgeProgressBar({
     super.key,
@@ -30,6 +31,7 @@ class CardEdgeProgressBar extends StatefulWidget {
     required this.chapters,
     this.itemId,
     this.expandedNotifier,
+    this.thinHeight, // Fork
   });
 
   @override
@@ -281,7 +283,7 @@ class _CardEdgeProgressBarState extends State<CardEdgeProgressBar>
         ).value;
 
         final totalHeight = lerpDouble(_hitTargetHeight, _expandedHeight, expandT)!;
-        final barHeight = lerpDouble(_thinHeight, 8.0, expandT)!;
+        final barHeight = lerpDouble(widget.thinHeight ?? _thinHeight, 8.0, expandT)!; // Fork
         final displayProgress = _dragValue ?? bookProgress;
 
         final interactive = active && _scrubberMode.allowsBookSeeking;

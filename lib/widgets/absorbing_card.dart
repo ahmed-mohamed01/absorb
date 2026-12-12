@@ -146,6 +146,7 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
   /// spare height goes to making them bigger, the rest stays as breathing
   /// room between the rows.
   void _noteGrowRoom(double height, double others, double buttons, double grownBy) {
+    if (kForkPlayerButtonsStayCardSize) return; // Fork
     final normal = buttons / grownBy;
     if (normal <= 0) return;
     final spare = height - others - normal;
@@ -1089,8 +1090,8 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
           final wide = cardConstraints.maxWidth > cardConstraints.maxHeight;
           // Grown into the full player, the times and the chapter bar move
           // out to the cover's edges.
-          final alignG = (wide || desktopPresentation || _rectangleCovers) ? 0.0 : g;
-          final grownInset = 4 + (cardConstraints.maxWidth - 8) * 0.025;
+          final alignG = (wide || desktopPresentation || (_rectangleCovers && !kForkPlayerBarsFollowButtons)) ? 0.0 : g; // Fork
+          final grownInset = kForkPlayerBarsFollowButtons ? kForkPlayerBarInset : 4 + (cardConstraints.maxWidth - 8) * 0.025; // Fork
           final statsInset = 24 + (grownInset - 24) * alignG;
           // The playback buttons and the button grid get bigger in the full
           // player, by as much as the spare height allows and no more than a
@@ -1188,6 +1189,7 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
                           ? (constraints.maxWidth * 0.9).clamp(0.0, 780.0).toDouble()
                           // A little more of the width as it grows into the
                           // full player.
+                          : g > 0 ? constraints.maxWidth * forkPlayerCoverShare(g) // Fork
                           : constraints.maxWidth * (0.85 + 0.1 * g);
                       final rawH = constraints.maxHeight.isFinite ? constraints.maxHeight : maxW;
                       final maxH = rawH - 24;
@@ -1385,6 +1387,7 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
 
           final controlsRow = Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: ForkPlayerControlsInset(grow: g, playButton: !_coverPlayButton, // Fork
                   child: CardPlaybackControls(
                     player: widget.player,
                     accent: accent,
@@ -1397,6 +1400,7 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
                     playFocusNode: _tvPlayFocus,
                     grow: growG,
                   ),
+                  ), // Fork
                 );
 
           final buttonGrid = MediaQuery(
@@ -1599,6 +1603,7 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
                   chapters: _chapters,
                   itemId: _itemId,
                   expandedNotifier: _edgeBarExpanded,
+                  thinHeight: forkPlayerBookBarHeight(g, compact), // Fork
                 )
               : null;
 
@@ -1629,7 +1634,7 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
             );
           }
 
-          final coverMaxW = (cardConstraints.maxWidth - 8) * (0.85 + 0.1 * g);
+          final coverMaxW = (cardConstraints.maxWidth - 8) * (g > 0 ? forkPlayerCoverShare(g) : 0.85 + 0.1 * g); // Fork
           return CustomMultiChildLayout(
             delegate: _CardColumnLayout(
               grow: g,

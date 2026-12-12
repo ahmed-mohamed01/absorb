@@ -52,6 +52,7 @@ import 'transcription_download_prompt.dart';
 import 'remote_text_field.dart';
 import 'tints.dart';
 import 'fork/menu_list.dart'; // Fork
+import 'fork/player_widget_flags.dart'; // Fork
 
 part 'fork/player_icon_bar.dart';
 
