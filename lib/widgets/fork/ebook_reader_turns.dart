@@ -372,8 +372,15 @@ extension _ForkReaderAdditions on EbookReaderViewState {
       // Quick taps each get their own turn: this one hurries along, and the
       // next plays right after it rather than jumping the page.
       if (_pendingTurns.length < 3) _pendingTurns.add(forward);
+      if (!fresh) _forkBookEnd.ownTurnWaits = true;
       _curl.hurry();
       return;
+    }
+    // Turns that waited come back as fresh, as the narration's own do.
+    final own = !fresh || _forkBookEnd.ownTurnWaits;
+    if (_pendingTurns.isEmpty) _forkBookEnd.ownTurnWaits = false;
+    if (_forkBookEnd.takes(forward)) {
+      return _forkEndTurn(forward, auto: !own && (_readAlongOn || _forkTtsActive));
     }
     if (!_curlOn || _curling) {
       // A turn in the middle of a drag stops it and turns at once.
@@ -474,7 +481,8 @@ extension _ForkReaderAdditions on EbookReaderViewState {
 
   /// Pictures the page once it has settled, so the next curl starts at once.
   void _forkQueueCurlShot() {
-    if (!_curlOn) return;
+    // Picturing the pages around this one lays it over the finished page.
+    if (!_curlOn || _forkBookEnd.shown) return;
     _curlShotTimer?.cancel();
     // After a turn its picture of the page landed on is reused, so only the
     // page ahead is left to picture: start it at once, as the next swipe is
@@ -489,7 +497,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
         _queueCurlShot();
         return;
       }
-      if (!mounted || _curling || !_curlOn) return;
+      if (!mounted || _curling || !_curlOn || _forkBookEnd.shown) return;
       _shooting = true;
       try {
         final cfi = _currentCfi;
@@ -541,6 +549,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   Future<void> _forkStartCurlDrag(bool forward, Offset start) async {
     final c = _epubController;
     if (c == null) return;
+    if (_forkBookEnd.takes(forward)) return _forkEndDrag(forward, start);
     final run = ++_curlRun;
     _curling = true;
     _curlDragReady = false;
@@ -781,7 +790,8 @@ extension _ForkReaderAdditions on EbookReaderViewState {
         ) ??
         false;
     _curlDragDecision = complete;
-    if (_curlDragReady) unawaited(_endCurlDrag(forward, complete, _curlRun));
+    _forkBookEnd.letGo = (_curlRun, complete);
+    if (_curlDragReady) _forkCurlLetGo(forward, complete);
     return true;
   }
 
@@ -838,6 +848,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   /// web view's controller.
   void _forkFreePictures() {
     _forkPictures[this]?.freeAll();
+    _forkBookEnd.dispose();
     _forkReleaseWebView();
   }
 
@@ -930,6 +941,7 @@ extension _ForkReaderAdditions on EbookReaderViewState {
   /// to finish: it rebuilds the reader, which held the turn still for a
   /// tenth of a second or more and made it jump to the end.
   void _forkRelocated(EpubLocation value) {
+    _forkEndRelocated();
     _forkConstellationsRelocated();
     if (_curling) {
       // Turning off the start page drops a jump still waiting for its saved
