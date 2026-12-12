@@ -1060,6 +1060,41 @@ class _ForkFabAbove extends FloatingActionButtonLocation {
   int get hashCode => Object.hash(base, room);
 }
 
+/// Round the shell's bottom bar: calls [onGone] once Expressive's floating
+/// pill gives way to the standard bar (Expressive off, E-ink on). Scrolling
+/// shrinks the pill but hides that bar, and on most tabs nothing would bring
+/// back a bar swapped in while the pill was shrunk.
+class ForkPillWatch extends StatefulWidget {
+  final bool floating;
+  final VoidCallback onGone;
+  final Widget child;
+
+  const ForkPillWatch({
+    super.key,
+    required this.floating,
+    required this.onGone,
+    required this.child,
+  });
+
+  @override
+  State<ForkPillWatch> createState() => _ForkPillWatchState();
+}
+
+class _ForkPillWatchState extends State<ForkPillWatch> {
+  @override
+  void didUpdateWidget(ForkPillWatch old) {
+    super.didUpdateWidget(old);
+    if (!old.floating || widget.floating) return;
+    // After the frame: the reveal it moves rebuilds other widgets.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !widget.floating) widget.onGone();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// Fork: the phone shell's bottom layers, the mini player over the nav bar,
 /// sliding away and back with [shown] (the nav's hide-on-scroll) whole,
 /// not clipped. Only the bar takes room from the page, shrinking with
