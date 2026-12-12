@@ -9,18 +9,19 @@ import '../expressive_floating_nav.dart';
 import 'frosted_pill.dart';
 
 /// Fork: `ExpressiveFloatingNav.build` returns this instead of its own pill
-/// (one-line hook). A copy of upstream's build and `_tab` with two
-/// differences: the pill is frosted glass ([ForkFrostedPill]) instead of a
-/// 94% fill, and the picked tab is marked as Library's switcher marks its
-/// own ([ForkSwitcherTab]) instead of with `ExpressiveNavHighlight`'s
-/// rolling shape. Sizes, shrink-on-scroll and the `NativeTabBar` widths are
-/// upstream's; see FORK_NOTES.md, Copies and bypasses.
+/// (one-line hook). A copy of upstream's build and `_tab` with three
+/// differences: there is no gap over the pill, the pill is frosted glass
+/// ([ForkFrostedPill]) instead of a 94% fill, and the picked tab is marked as
+/// Library's switcher marks its own ([ForkSwitcherTab]) instead of with
+/// `ExpressiveNavHighlight`'s rolling shape. Other sizes, shrink-on-scroll
+/// and the `NativeTabBar` widths are upstream's; see FORK_NOTES.md, Copies
+/// and bypasses.
 Widget forkFloatingNav(BuildContext context, ExpressiveFloatingNav nav) {
-  // Upstream's private sizes, copied.
+  // Upstream's private sizes, copied, less its 4 dp gap above the pill: the
+  // mini player's own margin is the gap there, the same as over the card.
   const tall = 64.0;
   const short = 48.0;
   const gapBelow = 8.0;
-  const gapAbove = 4.0;
   const sidePadding = 8.0;
 
   final mq = MediaQuery.of(context);
@@ -33,7 +34,7 @@ Widget forkFloatingNav(BuildContext context, ExpressiveFloatingNav nav) {
   NativeTabBar.pillNarrow = nav.compact ? wide : narrow;
 
   return SizedBox(
-    height: gapAbove + (nav.compact ? short : tall) + gapBelow + mq.padding.bottom,
+    height: (nav.compact ? short : tall) + gapBelow + mq.padding.bottom,
     child: Padding(
       padding: EdgeInsets.only(bottom: gapBelow + mq.padding.bottom),
       child: Align(
